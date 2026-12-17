@@ -3,7 +3,8 @@ import type { MapReply } from '../workers/map-data.ts';
 import { loadProfile, loadSettings } from '../lib/profile.ts';
 import { loadManifest } from '../lib/manifest.ts';
 import { inkColors, paperColors, renderMap } from '../components/map/renderer.ts';
-import { placeLabels } from '../components/map/labels.ts';
+import { placeLabels, type Cluster } from '../components/map/labels.ts';
+import { toScreen, type View } from '../components/map/picking.ts';
 
 declare global {
   interface Window {
@@ -63,13 +64,14 @@ class PustakMap extends HTMLElement {
     const layer = find('[data-labels]');
     const status = find('[data-status]');
     const detail = find('[data-book]');
-    const image = find<HTMLImageElement>('img');
+    const marker = find('[data-selected]');
+    const image = find<HTMLImageElement>('#map-fallback');
     const tools = find('[data-controls]');
     const input = find<HTMLInputElement>('input');
     const results = find('[data-results]');
     const list = find('[data-clusters]');
-    const summary = find<HTMLDetailsElement>('details');
-    stage.hidden = image.hidden = tools.hidden = summary.hidden = true;
+    const summary = find<HTMLDetailsElement>('[data-cluster-list]');
+    stage.hidden = image.hidden = tools.hidden = summary.hidden = marker.hidden = true;
     image.removeAttribute('src');
     layer.replaceChildren();
     results.replaceChildren();
@@ -102,9 +104,13 @@ class PustakMap extends HTMLElement {
     }
     const data = new Worker(new URL('../workers/map-data.ts', import.meta.url), { type: 'module' });
     let search: Worker | undefined;
-    let hoverToken = 0;
+    let token = 0;
     let searchToken = 0;
     let timer = 0;
+    let selected = -1;
+    let points: Uint16Array | undefined;
+    let view: View | undefined;
+    const clusters = new Map<number, Cluster>();
     session.signal.addEventListener('abort', () => {
       clearTimeout(timer);
       data.terminate();
@@ -113,20 +119,59 @@ class PustakMap extends HTMLElement {
       this.renderer = undefined;
       delete window.__pustakMap;
     }, { once: true });
-    const inspect = (id: number) => {
-      const token = ++hoverToken;
+
+    const positionMarker = () => {
+      marker.hidden = true;
+      if (!view || !points || selected < 0) return;
+      const [x, y] = toScreen(view, points[selected * 3], points[selected * 3 + 1]);
+      if (x < 0 || y < 0 || x > view.width || y > view.height) return;
+      marker.style.left = `${x}px`;
+      marker.style.top = `${y}px`;
+      marker.hidden = false;
+    };
+    const showBook = (id: number, title: string) => {
+      const name = document.createElement('strong');
+      name.dir = 'auto';
+      name.textContent = title;
+      const link = document.createElement('a');
+      link.href = `/book/?id=${id}`;
+      link.textContent = 'Open book';
+      link.className = 'button';
+      detail.replaceChildren(name, link);
+      const cluster = points && clusters.get(points[id * 3 + 2]);
+      if (cluster) {
+        const description = document.createElement('details');
+        description.open = true;
+        const heading = document.createElement('summary');
+        heading.textContent = `${cluster.label} · ${cluster.count.toLocaleString()} books`;
+        const terms = document.createElement('p');
+        terms.textContent = (cluster.terms ?? [cluster.label]).join(' · ');
+        description.append(heading, terms);
+        detail.append(description);
+      }
+    };
+    const selectBook = (id: number, title?: string) => {
+      selected = id;
+      positionMarker();
       clearTimeout(timer);
+      ++token;
+      if (title) showBook(id, title);
+      else {
+        detail.textContent = 'Looking up the selected book.';
+        data.postMessage({ type: 'rows', purpose: 'hover', ids: [id], token });
+      }
+    };
+    const inspect = (id: number) => {
+      if (selected >= 0) return;
+      clearTimeout(timer);
+      const request = ++token;
       detail.textContent = '';
       if (id >= 0) timer = window.setTimeout(() => {
-        data.postMessage({ type: 'rows', purpose: 'hover', ids: [id], token });
+        data.postMessage({ type: 'rows', purpose: 'hover', ids: [id], token: request });
       }, 85);
     };
-    const open = (id: number) => {
-      data.postMessage({ type: 'rows', purpose: 'hover', token: ++hoverToken, ids: [id] });
-      location.assign(`/book/?id=${id}`);
-    };
 
-    const query = () => {
+    input.addEventListener('input', () => {
       ++searchToken;
       results.replaceChildren();
       const q = input.value.trim();
@@ -145,11 +190,8 @@ class PustakMap extends HTMLElement {
         };
         search.onerror = () => { status.textContent = 'Book search is unavailable.'; };
         search.postMessage({ type: 'init' });
-      } else {
-        search.postMessage({ type: 'query', q, limit: 6 });
-      }
-    };
-    input.addEventListener('input', query, options);
+      } else search.postMessage({ type: 'query', q, limit: 6 });
+    }, options);
     data.onerror = () => { status.textContent = 'The map files could not be loaded.'; };
     data.onmessage = ({ data: message }: MessageEvent<MapReply>) => {
       if (session.signal.aborted) return;
@@ -157,7 +199,10 @@ class PustakMap extends HTMLElement {
         status.textContent = message.message;
       } else if (message.type === 'rows') {
         if (message.purpose === 'hover') {
-          if (message.token === hoverToken) detail.textContent = message.titles[0]?.[1] ?? '';
+          if (message.token !== token) return;
+          const row = message.titles[0];
+          if (row && selected === row[0]) showBook(row[0], row[1]);
+          else detail.textContent = row?.[1] ?? '';
           return;
         }
         if (message.token !== searchToken) return;
@@ -171,12 +216,15 @@ class PustakMap extends HTMLElement {
             input.value = title;
             ++searchToken;
             results.replaceChildren();
+            selectBook(id, title);
             this.renderer?.fly(id);
           });
           results.append(button);
         }
       } else if (message.type !== 'fallback') {
+        points = message.points;
         for (const cluster of message.clusters) {
+          clusters.set(cluster.id, cluster);
           const item = document.createElement('li');
           const swatch = document.createElement('i');
           swatch.setAttribute('aria-hidden', 'true');
@@ -188,15 +236,36 @@ class PustakMap extends HTMLElement {
         summary.hidden = false;
         stage.hidden = tools.hidden = false;
         const labels = placeLabels(layer, message.clusters);
-        try {
+        const drawMap = () => {
+          this.renderer?.destroy();
           this.renderer = renderMap(canvas, gl, message.points, {
-            draw(view, count, highlighted) {
-              labels(view);
+            draw(current, count, highlighted) {
+              view = current;
+              labels(current);
+              positionMarker();
               window.__pustakMap = { count, highlighted };
             },
-            inspect, open,
+            inspect, open: selectBook,
           });
           this.renderer.setBooks(this.profile?.books.map(book => book.id) ?? []);
+        };
+        try {
+          drawMap();
+          for (const button of this.querySelectorAll<HTMLButtonElement>('[data-zoom]')) {
+            button.addEventListener('click', () => {
+              canvas.dispatchEvent(new KeyboardEvent('keydown', { key: button.dataset.zoom }));
+            }, options);
+          }
+          find('[data-reset]').addEventListener('click', () => {
+            selected = -1;
+            clearTimeout(timer);
+            ++token;
+            ++searchToken;
+            input.value = detail.textContent = '';
+            results.replaceChildren();
+            marker.hidden = true;
+            drawMap();
+          }, options);
           status.textContent = '';
         } catch {
           stage.hidden = tools.hidden = true;

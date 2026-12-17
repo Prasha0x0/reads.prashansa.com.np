@@ -22,14 +22,21 @@ async function importExample(page: Page) {
   await expect(cards(page).first()).toBeVisible();
 }
 
+async function manage(page: Page) {
+  const button = page.getByRole('button', { name: 'Manage library' });
+  if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
+}
+
 async function backup(page: Page) {
+  await manage(page);
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export my data' }).click();
   return readFile((await (await download).path())!, 'utf8');
 }
 
 async function clear(page: Page) {
-  await page.getByRole('button', { name: 'Delete everything' }).click();
+  await manage(page);
+  await page.getByRole('button', { name: 'Delete data from this browser' }).click();
   const confirm = page.getByRole('button', { name: 'Confirm deletion' });
   await expect(confirm).toBeVisible();
   await confirm.click();
@@ -41,11 +48,27 @@ test.describe.configure({ timeout: 120_000 });
 test('import_example_shows_picks_with_reasons', async ({ page }) => {
   await importExample(page);
   await expect(page.locator('[data-summary]')).toHaveText(/matched [1-9]\d* of \d+ books/);
+  await expect(page.locator('[data-based]')).toHaveText(/Based on [1-9]\d* matched books?/);
   const why = cards(page).locator('details').filter({ has: page.locator('li') }).first();
   await why.locator('summary').click();
   const reasons = why.locator('li');
   expect(await reasons.count()).toBeLessThanOrEqual(3);
   await expect(reasons.first()).toHaveText(/\S+ \((similar in content|readers like you also read it)\)/);
+});
+
+test('show_more_preserves_order_and_focus', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await importExample(page);
+  const initial = await order(page);
+  const more = page.getByRole('button', { name: 'Show more picks' });
+  if (await more.isHidden()) {
+    expect(initial.length).toBeLessThanOrEqual(12);
+    return;
+  }
+  expect(initial).toHaveLength(12);
+  await more.click();
+  expect((await order(page)).slice(0, initial.length)).toEqual(initial);
+  await expect(cards(page).nth(initial.length).getByRole('link')).toBeFocused();
 });
 
 test('thumbs_down_removes_and_reorders_under_100ms', async ({ page }) => {
@@ -76,7 +99,9 @@ test('gems_slider_changes_order', async ({ page, request }) => {
   expect(model, 'A default version is required').toBeDefined();
   await importExample(page);
   const before = await order(page);
-  await page.getByLabel('Familiar ... Hidden gems').press('End');
+  const range = page.getByLabel('Familiar ... Hidden gems');
+  await range.press('End');
+  await expect(range).toHaveAttribute('aria-valuetext', 'Hidden gems');
   await expect(page.locator('output[for=gems]')).toHaveText('100%');
   test.skip((model!.params.w_gems ?? 0) <= 0, 'The default release has no positive w_gems to change ranking.');
   await expect.poll(() => order(page)).not.toEqual(before);
@@ -104,7 +129,7 @@ test('export_profile_json_roundtrip', async ({ page }) => {
   await page.getByLabel('Library export').setInputFiles({
     name: 'pustak-library.json', mimeType: 'application/json', buffer: Buffer.from(first, 'utf8'),
   });
-  await expect(page.getByText('Your library has been restored.')).toBeVisible();
+  await expect(page.locator('pustak-import [role=status]')).toHaveText('Your library has been restored.');
   expect(JSON.parse(await backup(page))).toEqual(JSON.parse(first));
 });
 
@@ -114,8 +139,13 @@ test('starting_shelves_shown_before_input', async ({ page, context }) => {
     if (new URL(request.url()).pathname.startsWith('/models/')) requests.push(request.url());
   });
   await page.goto('/', { waitUntil: 'networkidle' });
-  await expect(page.locator('pustak-shelves .shelf a').first()).toBeVisible();
+  const first = page.locator('pustak-shelves .shelf a').first();
+  await expect(first).toBeVisible();
+  await expect(page.locator('.picks-panel')).toBeHidden();
   expect(requests).toEqual([]);
+  await first.click();
+  await expect(page.getByRole('heading', { name: 'Your picks' })).toBeVisible();
+  await expect(cards(page).first()).toBeVisible({ timeout: 90_000 });
 });
 
 test('thin_profile_notice_shown', async ({ page }) => {
@@ -130,9 +160,10 @@ test('thin_profile_notice_shown', async ({ page }) => {
 test('messy_row_renders', async ({ page, context, request }) => {
   const manifest = await (await request.get('/models/manifest.json')).json();
   const files = manifest.catalogue.files as { path: string; sha256: string; bytes: number; start?: number }[];
-  const file = files.find(file => file.start === 0 && file.path.startsWith('shared/catalogue.'));
-  expect(file, 'Catalogue part zero is required').toBeDefined();
-  const response = await request.get(`/models/${file!.path}`);
+  const found = files.find(file => file.start === 0 && file.path.startsWith('shared/catalogue.'));
+  expect(found, 'Catalogue part zero is required').toBeDefined();
+  const file = found!;
+  const response = await request.get(`/models/${file.path}`);
   expect(response.ok()).toBeTruthy();
   const rows = await response.json();
   const title = 'पहाडको यात्रामा भेटिएका कथाहरू';
@@ -141,11 +172,11 @@ test('messy_row_renders', async ({ page, context, request }) => {
   row[3] = '';
   row[4] = row[5] = null;
   const body = Buffer.from(JSON.stringify(rows), 'utf8');
-  file!.sha256 = createHash('sha256').update(body).digest('hex');
-  file!.bytes = body.length;
-  file!.path = `shared/catalogue.${file!.sha256.slice(0, 10)}.0.json`;
+  file.sha256 = createHash('sha256').update(body).digest('hex');
+  file.bytes = body.length;
+  file.path = `shared/catalogue.${file.sha256.slice(0, 10)}.0.json`;
   await context.route('**/models/manifest.json', route => route.fulfill({ json: manifest }));
-  await context.route(`**/models/${file!.path}`, route => route.fulfill({ body, contentType: 'application/json' }));
+  await context.route(`**/models/${file.path}`, route => route.fulfill({ body, contentType: 'application/json' }));
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto('/');
   await page.evaluate(async id => {
@@ -172,6 +203,7 @@ test('private_mode_without_indexeddb_still_works', async ({ page }) => {
 
 test('no_external_requests_setting', async ({ page, context }) => {
   await page.goto('/');
+  await manage(page);
   await page.getByLabel('No external requests').check();
   const origin = new URL(page.url()).origin;
   const thirdParties: string[] = [];
@@ -205,6 +237,8 @@ test('keyboard_only_flow', async ({ page }) => {
   ]);
   await chooser.setFiles(example);
   await expect(page.locator('pustak-picks')).toHaveAttribute('data-pass', '2', { timeout: 90_000 });
+  await tabTo('[data-manage]');
+  await page.keyboard.press('Enter');
   await tabTo('pustak-profile > details > summary');
   await page.keyboard.press('Enter');
   await expect(page.locator('[data-books] select').first()).toBeVisible();

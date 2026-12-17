@@ -1,10 +1,63 @@
 ---
 import Base from '../layouts/Base.astro';
+import '../styles/pages.css';
 ---
-<Base title="Page not found" description="Return to the book search to find another way to your shelf." noindex>
-  <section class="empty-page">
+<Base title="Page not found" description="Search the catalogue or return to your picks." noindex>
+  <section class="empty-page recovery">
     <h1>Page not found</h1>
-    <p>This address does not lead to a page in Pustak.</p>
-    <a class="button primary" href="/#book-search"><svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg>Search for a book</a>
+    <label for="recovery-query">Search the catalogue</label>
+    <input id="recovery-query" type="search" autocomplete="off" placeholder="Title or author" />
+    <p role="status" data-recovery-status></p>
+    <ul data-recovery-results></ul>
+    <a href="/">Back to picks</a>
   </section>
 </Base>
+<script>
+  import { bookLink, lookup } from '../client/catalogue.ts';
+  import { loadManifest } from '../lib/manifest.ts';
+
+  const input = document.querySelector<HTMLInputElement>('#recovery-query')!;
+  const results = document.querySelector('[data-recovery-results]')!;
+  const status = document.querySelector('[data-recovery-status]')!;
+  let search: Worker | undefined;
+  let ready = false;
+  let revision = 0;
+  function query() {
+    const q = input.value.trim();
+    if (q && ready) search?.postMessage({ type: 'query', q, limit: 6 });
+  }
+  input.addEventListener('input', () => {
+    ++revision;
+    results.replaceChildren();
+    status.textContent = '';
+    if (!input.value.trim()) return;
+    if (search) { query(); return; }
+    search = new Worker(new URL('../workers/search.ts', import.meta.url), { type: 'module' });
+    const failed = () => { status.textContent = 'Search could not load. Return to picks to browse.'; };
+    search.onerror = failed;
+    search.onmessage = async ({ data }) => {
+      if (data.type === 'ready') { ready = true; query(); return; }
+      if (data.type === 'error') { failed(); return; }
+      if (data.type !== 'results' || data.q !== input.value.trim()) return;
+      const current = ++revision;
+      try {
+        const ids = data.hits.map((hit: { id: number }) => hit.id) as number[];
+        const { built } = await loadManifest();
+        const rows = await lookup({ kind: 'rows', ids }, built);
+        if (current !== revision) return;
+        const items = ids.flatMap(id => {
+          const row = rows.get(id);
+          if (!row) return [];
+          const item = document.createElement('li');
+          item.append(bookLink(row));
+          return [item];
+        });
+        results.replaceChildren(...items);
+        status.textContent = items.length ? `${items.length} results` : 'No matching books.';
+      } catch {
+        if (current === revision) failed();
+      }
+    };
+    search.postMessage({ type: 'init' });
+  });
+</script>

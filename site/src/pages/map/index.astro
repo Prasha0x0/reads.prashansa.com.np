@@ -1,32 +1,46 @@
 ---
 import Base from '../../layouts/Base.astro';
+import '../../styles/pages.css';
 ---
 <Base title="Taste map" description="Explore groups of books with similar subjects and descriptions.">
   <div class="page-intro">
     <h1>Taste map</h1>
-    <p>Each point is a book. Books with similar subjects and descriptions sit close together.</p>
+    <p>Each point is a book. Nearby books share subjects or have similar descriptions.</p>
   </div>
   <pustak-map>
     <div data-controls hidden>
-      <label for="find-map-book">Search to fly to a book</label>
-      <input id="find-map-book" type="search" autocomplete="off" />
-      <div data-results></div>
-      <p id="map-help">Drag to pan. Scroll or pinch to zoom. With the map focused, use the arrow keys
-        and + or - to explore. Tap a book or press Enter to open the selected book.</p>
-      <p><i class="reader-dot" aria-hidden="true"></i> Your books appear as larger green points.
-        Point colours show the clusters listed below.</p>
+      <div class="map-search">
+        <label for="find-map-book">Find a book</label>
+        <input id="find-map-book" type="search" autocomplete="off" />
+        <div data-results></div>
+      </div>
+      <div class="map-tools">
+        <span class="reader-key"><i aria-hidden="true"></i>Your books</span>
+        <div role="group" aria-label="Map view">
+          <button type="button" data-zoom="+" aria-label="Zoom in">+</button>
+          <button type="button" data-zoom="-" aria-label="Zoom out">−</button>
+          <button type="button" data-reset>Reset</button>
+        </div>
+      </div>
+      <details class="map-help">
+        <summary>Map controls</summary>
+        <p id="map-help">Drag to pan. Scroll or pinch to zoom. With the map focused, use the
+          arrow keys to pan and + or - to zoom. Tap a point or press Enter to select a book.
+          Choose Open book to read its details.</p>
+      </details>
     </div>
     <p data-status role="status"></p>
     <div data-stage hidden>
       <canvas id="taste-map" tabindex="0" role="application" aria-label="Interactive taste map"
         aria-describedby="map-help">Explore the cluster list below.</canvas>
       <div data-labels aria-hidden="true"></div>
+      <i data-selected hidden aria-hidden="true"></i>
       <div class="center-mark" aria-hidden="true"></div>
     </div>
     <img hidden id="map-fallback" alt="Static map of the catalogue, with a dot for each book and clusters in shades of grey."
       width="1024" height="1024" />
-    <p data-book role="status"></p>
-    <details hidden>
+    <div data-book role="status"></div>
+    <details data-cluster-list hidden>
       <summary>Clusters and book counts</summary>
       <ul data-clusters></ul>
     </details>
@@ -36,43 +50,3 @@ import Base from '../../layouts/Base.astro';
 <script>
   import '../../client/map-page.ts';
 </script>
-<style>
-  pustak-map { display: block; margin-top: 1.5rem; }
-  [data-controls] { padding: var(--gap); border-radius: var(--panel); background: var(--sage); }
-  [data-controls] p { margin-top: .75rem; font-size: var(--small); }
-  input, [data-results] { max-width: 32rem; }
-  [data-results] { display: grid; gap: .25rem; }
-  [data-results] :global(button) { text-align: start; justify-content: start; }
-  [data-stage] {
-    position: relative;
-    height: clamp(19rem, 60svh, 42rem);
-    margin-block: 1rem;
-    background: var(--paper);
-    border: 1px solid var(--edge);
-    border-radius: var(--radius);
-  }
-  canvas { width: 100%; height: 100%; touch-action: none; cursor: grab; border-radius: inherit; }
-  canvas:active { cursor: grabbing; }
-  [data-labels] { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-  [data-labels] :global(span) {
-    position: absolute; left: 0; top: 0; visibility: hidden;
-    background: var(--card); color: var(--ink); padding: .15rem .4rem;
-    border-radius: var(--jacket); font-size: var(--note); line-height: 1.3;
-    max-width: 13rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  .center-mark {
-    display: none; pointer-events: none; position: absolute; left: 50%; top: 50%;
-    transform: translate(-50%, -50%); width: 1rem; height: 1rem; border: 1px solid var(--ink);
-    border-radius: 50%; box-shadow: 0 0 0 1px var(--paper);
-  }
-  canvas:focus-visible ~ .center-mark { display: block; }
-  [data-book] { min-height: 1.5em; }
-  [data-status]:not(:empty) { margin-block: 1rem; }
-  img { height: auto; }
-  [data-clusters] { columns: 15rem; list-style: none; padding: 0; }
-  [data-clusters] :global(li) { break-inside: avoid; padding-block: .25rem; }
-  .reader-dot, [data-clusters] :global(i) {
-    display: inline-block; width: .75rem; height: .75rem; margin-right: .35rem;
-    border-radius: 50%; background: var(--accent);
-  }
-</style>

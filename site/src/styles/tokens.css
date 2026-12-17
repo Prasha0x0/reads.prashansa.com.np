@@ -1,34 +1,24 @@
-/*
-  White paper (#fcfcf9), bottle-green ink (#182e27), a celadon search panel
-  (#e4efe5) and a deep green action colour (#215d48) leave the strongest
-  colours to the books. At night these become #161e1b, #edf4ed, #243a30
-  and #a3dec1. Manrope handles controls and metadata; Georgia sets titles.
-  Type steps: 13, 14, 16, 20, 32 and 52px. Space runs from 4 to 64px.
-  Covers have 4px corners, controls 8px and panels 16px. Shelf rows snap
-  on phones and form four to six columns on larger screens. Every jacket
-  reserves a 2:3 frame. Only vote reordering moves, for 120ms, with
-  reduced motion respected.
-*/
 :root {
   color-scheme: light dark;
-  --paper: light-dark(#fcfcf9, #161e1b);
-  --card: light-dark(#ffffff, #1d2823);
-  --ink: light-dark(#182e27, #edf4ed);
-  --muted: light-dark(#506159, #b7c6ba);
-  --accent: light-dark(#215d48, #a3dec1);
-  --on-accent: light-dark(#ffffff, #10291e);
-  --line: light-dark(#ccd7ce, #425348);
-  --edge: light-dark(#708177, #8da396);
-  --sage: light-dark(#e4efe5, #243a30);
-  --peach: light-dark(#f0dbd6, #47322f);
-  --sky: light-dark(#dae7ee, #293d48);
+  --paper: light-dark(#faf9f6, #191b19);
+  --card: light-dark(#fff, #242824);
+  --ink: light-dark(#242522, #f4f2eb);
+  --muted: light-dark(#595a53, #c1c3ba);
+  --accent: light-dark(#225e47, #a9dfbf);
+  --on-accent: light-dark(#fff, #14271a);
+  --line: light-dark(#d7d6ce, #474a44);
+  --edge: light-dark(#777970, #999d92);
+  --sage: light-dark(#eeede7, #30332e);
+  --selection: light-dark(#dfede2, #304637);
+  --peach: light-dark(#e4d8cf, #483d36);
+  --sky: light-dark(#d8dfe3, #374148);
   --display: Georgia, Cambria, 'Times New Roman', serif;
   --body: Manrope, system-ui, sans-serif;
   --small: .875rem;
   --note: .8125rem;
   --title: clamp(2rem, 4.6vw, 3.25rem);
   --gutter: clamp(1rem, 3.4vw, 3rem);
-  --section: clamp(2rem, 5vw, 4rem);
+  --section: clamp(2rem, 4vw, 3.5rem);
   --gap: clamp(.75rem, 1.8vw, 1.5rem);
   --wide: 77.5rem;
   --measure: 65ch;

@@ -1,50 +1,59 @@
 ---
 import Base from '../../layouts/Base.astro';
 import Cover from '../../components/Cover.astro';
+import '../../styles/pages.css';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+
 const available = existsSync(resolve('public/models/manifest.json'));
 ---
 <Base title="Book details" description="Read about a work in the shared catalogue and find related books.">
   <pustak-book data-available={String(available)}>
     <article class="book-page">
-      <h1 data-title>Book details</h1>
+      <div class="work-heading">
+        <div data-jacket hidden><Cover /></div>
+        <div class="work-identity">
+          <h1 data-title dir="auto">Book details</h1>
+          <p data-byline dir="auto"></p>
+          <p data-genre hidden></p>
+        </div>
+        <div class="actions" data-actions hidden>
+          <button class="primary" type="button" data-shelf="read">I've read it</button>
+          <button type="button" data-shelf="to_read">Want to read</button>
+        </div>
+      </div>
       <p data-status role="status">Choose a title from a shelf or search for a book.</p>
       <a class="button" data-search-link href="/#book-search">Search books</a>
       <div data-details hidden>
-        <div class="book-heading book-overview">
-          <Cover />
-          <div class="book-copy">
-            <p data-byline></p>
-            <div class="actions">
-              <button class="primary" type="button" data-shelf="read">I've read it</button>
-              <button type="button" data-shelf="to_read">Want to read</button>
-            </div>
-            <section data-description hidden>
-              <h2>Description</h2>
-              <p class="description-preview"></p>
-              <details>
-                <summary><span class="more">Read more</span><span class="less">Read less</span></summary>
-                <p></p>
-              </details>
-            </section>
-            <details class="subjects">
-              <summary>Subjects</summary>
-              <p data-subjects class="muted"></p>
+        <div class="work-notes">
+          <section data-description hidden>
+            <h2>Description</h2>
+            <p class="description-preview"></p>
+            <details>
+              <summary><span class="more">Read more</span><span class="less">Read less</span></summary>
+              <p></p>
             </details>
-            <section data-wiki hidden><h2>From Wikipedia</h2><p></p></section>
-          </div>
+          </section>
+          <details class="subjects">
+            <summary>Subjects</summary>
+            <p data-subjects class="muted"></p>
+          </details>
+          <section data-wiki hidden><h2>From Wikipedia</h2><p></p></section>
         </div>
-        <section data-cf><h2>Readers also loved</h2><p role="status"></p><ul class="cover-grid"></ul></section>
-        <section data-text><h2>Similar in content</h2><p role="status"></p><ul class="cover-grid"></ul></section>
+        <section data-cf>
+          <h2>Readers also loved</h2>
+          <p class="shelf-method">These neighbours come from patterns in readers’ shelves and ratings.</p>
+          <p role="status"></p><ul class="cover-grid"></ul>
+        </section>
+        <section data-text>
+          <h2>Similar in content</h2>
+          <p class="shelf-method">These books have similar catalogue descriptions or subjects.</p>
+          <p role="status"></p><ul class="cover-grid"></ul>
+        </section>
       </div>
     </article>
   </pustak-book>
 </Base>
-<style>
-  [data-title] { margin-bottom: 1rem; }
-  .subjects:has([data-subjects]:empty) { display: none; }
-</style>
 <script>
   import '../../client/book-page.ts';
 </script>

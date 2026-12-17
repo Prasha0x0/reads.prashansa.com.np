@@ -11,21 +11,25 @@ uniform vec2 center, scale;
 uniform float size, ratio;
 uniform vec3 palette[6], accent;
 out vec3 color;
+flat out int outlined;
 void main() {
   vec2 position = (point.xy / 65535.0 - center) * scale;
   gl_Position = vec4(position, -0.5 * reader, 1.0);
   gl_PointSize = (size + reader * 5.0) * ratio;
   color = reader > 0.0 ? accent : palette[int(point.z) % 6];
+  outlined = int(reader);
 }`;
 
 const fragment = `#version 300 es
 precision mediump float;
 in vec3 color;
+flat in mediump int outlined;
 out vec4 pixel;
 void main() {
   vec2 p = gl_PointCoord - 0.5;
-  if (dot(p,p) > 0.25) discard;
-  pixel = vec4(color, 1.0);
+  float radius2 = dot(p,p);
+  if (radius2 > 0.25) discard;
+  pixel = vec4(outlined != 0 && radius2 > 0.12 ? vec3(0.08,0.11,0.09) : color, 1.0);
 }`;
 
 function makeProgram(gl: WebGL2RenderingContext) {
@@ -135,7 +139,7 @@ export function renderMap(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext,
     gl.uniform1f(loc.size, Math.min(8, 2 + Math.log2(view.zoom)));
     gl.uniform1f(loc.ratio, ratio);
     gl.uniform3fv(loc.palette, (dark ? inkColors : paperColors).flatMap(rgb));
-    gl.uniform3fv(loc.accent, rgb(dark ? '#a9d7bd' : '#285c49'));
+    gl.uniform3fv(loc.accent, rgb('#a3dec1'));
     gl.drawArrays(gl.POINTS, 0, flags.length);
     callbacks.draw(view, flags.length, highlighted);
   }

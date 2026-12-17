@@ -25,48 +25,60 @@ from pustak.vectors import SOURCES, hybrid_vectors, vector_path
 
 type Method = Literal["umap", "alt"]
 MAX_COORD = 65535
+MAX_TERMS = 8
 
 
 def _catalogue() -> pl.DataFrame:
     return pl.read_parquet(paths.PROC / "catalogue.parquet", columns=["id", "genres", "subjects"])
 
 
-def _terms(values: list[str] | None) -> set[str]:
-    return {value.strip() for value in values or () if value and value.strip()}
+def _short_label(term: str) -> str:
+    if len(term) <= 28:
+        return term
+    return term[:29].rsplit(" ", 1)[0] if " " in term[:29] else ""
 
 
 def _labels(coords: np.ndarray, cluster: np.ndarray, cat: pl.DataFrame | None) -> list[dict]:
     k = int(cluster.max()) + 1
-    genres = [Counter() for _ in range(k)]
-    subjects = [Counter() for _ in range(k)]
+    counts = [Counter() for _ in range(k)]
+    spellings: dict[str, str] = {}
     if cat is not None:
         cat = cat.sort("id")
         if not np.array_equal(cat["id"].to_numpy(), np.arange(len(coords))):
             raise ValueError("Catalogue ids must align with item vectors")
-        for label, (g, s) in zip(cluster, cat.select("genres", "subjects").iter_rows(), strict=True):
-            genres[label].update(_terms(g))
-            subjects[label].update(_terms(s))
-    frequency = Counter()
-    for g, s in zip(genres, subjects, strict=True):
-        frequency.update(g.keys() | s.keys())
+        for group, (g, s) in zip(cluster, cat.select("genres", "subjects").iter_rows(), strict=True):
+            keys = set()
+            for term in (*(g or []), *(s or [])):
+                if term and (display := " ".join(term.split())):
+                    key = display.casefold()
+                    keys.add(key)
+                    spellings.setdefault(key, display)
+            counts[group].update(keys)
 
+    ranked = [sorted(group, key=lambda t: (-group[t], t)) for group in counts]
+    leaders = [set(terms[:3]) for terms in ranked]
+    # With many clusters, a term found in more than half of them describes none of them.
+    spread = Counter(key for group in counts for key in group)
+    generic = {key for key, n in spread.items() if k >= 5 and n * 2 > k} | {"general"}
+    used: set[str] = set()
     labels = []
-    for i in range(k):
-        terms = []
-        for counts in (genres[i], subjects[i]):
-            for term in sorted(counts, key=lambda t: (-counts[t], t.casefold(), t)):
-                if frequency[term] * 5 <= k * 2 and term not in terms:
-                    terms.append(term)
-                if len(terms) == 3:
-                    break
-            if len(terms) == 3:
+    for i, keys in enumerate(ranked):
+        elsewhere = set().union(*leaders[:i], *leaders[i + 1:])
+        label = ""
+        for key in keys:
+            short = _short_label(spellings[key])
+            if key in elsewhere or key in generic or not short:
+                continue
+            first = short.split()[0].casefold().strip(".,:;-")
+            if first and first not in used:
+                label = short
+                used.add(first)
                 break
-        if not terms:
-            terms = [f"Cluster {i}"]
+        if not label:
+            label = f"Group {i + 1}"
         center = np.rint(coords[cluster == i].mean(axis=0)).astype(int)
-        labels.append({
-            "id": i, "label": ", ".join(terms), "terms": terms, "center": center.tolist()
-        })
+        terms = [spellings[key] for key in keys if key not in generic][:MAX_TERMS]
+        labels.append({"id": i, "label": label, "terms": terms, "center": center.tolist()})
     return labels
 
 
@@ -198,7 +210,9 @@ def cli_layout(argv: list[str]) -> int:
     for method in ("umap", "alt"):
         coords, cluster, labels = map_layout(vecs, method, args.seed, cat=cat)
         scores[method] = trustworthiness_score(vecs, coords, seed=args.seed)
-        render_png(coords, cluster, args.png_dir / f"{args.track}-{method}.png")
+        render_png(coords, cluster, labels=labels, path=args.png_dir / f"{args.track}-{method}.png") if False else render_png(
+            coords, cluster, args.png_dir / f"{args.track}-{method}.png"
+        )
         layouts[method] = coords, cluster, labels
     chosen = max(scores, key=scores.get)
     _save_map(args.track, *layouts[chosen])

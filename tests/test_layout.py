@@ -42,7 +42,7 @@ def test_labels_have_no_empty_strings() -> None:
     _, cluster, labels = map_layout(vecs, "alt", cat=cat)
     for item in labels:
         assert item["label"].strip()
-        assert 1 <= len(item["terms"]) <= 3
+        assert 1 <= len(item["terms"]) <= 8
         assert all(term.strip() and term != "General" for term in item["terms"])
         assert item["terms"][0].startswith("Genre ")
         for term in item["terms"]:
@@ -52,7 +52,7 @@ def test_labels_have_no_empty_strings() -> None:
 
     blank = cat.with_columns(pl.lit(None).alias("genres"), pl.lit(None).alias("subjects"))
     _, _, fallback = map_layout(vecs[:1], "alt", cat=blank.filter(pl.col("id") == 0))
-    assert fallback[0]["label"] == "Cluster 0"
+    assert fallback[0]["label"] == "Group 1"
 
 
 def test_png_writer_valid_header(tmp_path: Path) -> None:

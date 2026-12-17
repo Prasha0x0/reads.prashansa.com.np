@@ -65,7 +65,7 @@ files. Here `H` represents a full hash and `h` represents its ten-digit prefix.
   "schema":1,
   "built":"2026-12-17T00:00:00+00:00",
   "catalogue":{"n":1,"files":[{"path":"shared/catalogue.h.0.json","bytes":43,"sha256":"H","start":0,"rows":1}]},
-  "versions":{"open":{"default":true,"dim":384,"params":{"cf":"rp3beta","dim":256,"k_neigh":20,"weights":"binary","min_weight":2,"w_cf":0.5,"w_txt":0.4,"w_pop":0.1},"pop_max":3.2,"files":{"vec":[{"path":"open/vec.h.0.bin","sha256":"H","bytes":416,"start":0,"rows":1}]},"runs":["example-run"],"card":"models/cards/encoder-open.md"}},
+  "versions":{"open":{"default":true,"dim":384,"params":{"cf":"rp3beta","dim":256,"k_neigh":20,"weights":"binary","min_weight":2,"w_cf":0.5,"w_txt":0.4,"w_pop":0.1},"pop_max":3.2,"files":{"vec":[{"path":"open/vec.h.0.json","sha256":"H","bytes":416,"start":0,"rows":1}]},"runs":["example-run"],"card":"models/cards/encoder-open.md"}},
   "previous":[]
 }
 ```
@@ -146,11 +146,18 @@ offset. A thumbs up supplies a response of +1 and a thumbs down supplies -1.
 
 `map.<hash>.bin` stores `[x,y,cluster]` for each work. Both axes range from
 0 through 65535. Positive y points up. `clusters.<hash>.json` is an array in
-cluster id order. `id` is an integer, `label` is display text, `terms` is a
-string array and `center` is `[x,y]` in the same units as the points.
+cluster id order. `id` is an integer and `center` is `[x,y]` in map units.
+`terms` lists distinct catalogue genres and subjects in descending order of
+the number of cluster books carrying each term. Case variants count once per
+work. Ties use case-folded text order. Older exports have a shorter term list.
+
+`label` uses one frequent term outside the top three of every other cluster.
+Labels use distinct opening words. The exporter shortens a long term on a
+word boundary to fit 28 characters. When no term fits, the label uses the
+cluster number. Count the work triples with each cluster id to get book counts.
 
 ```json
-[{"id":0,"label":"Fiction","terms":["Fiction"],"center":[12000,31000]}]
+[{"id":0,"label":"River journeys","terms":["Fiction","River journeys"],"center":[12000,31000]}]
 ```
 
 `versions[t].files.map_png` contains one record for `<version>/map.<hash>.png`.
@@ -221,15 +228,31 @@ follow catalogue part boundaries. Create the search index in the search worker.
 When adding full documents, use the id to avoid duplicate search results.
 
 `shelves.<hash>.json` contains an array of objects with display strings `title`
-and `rule` and an ordered integer array `ids`. Each shelf takes the first 24
-eligible works, or all eligible works for a small catalogue. Lower ids win
-ties. The three rules use public sources. The classics shelf uses the
-`already read` shelf count and years before 1950. The South Asian shelf uses
-the catalogue flag and public popularity. The recent shelf uses reading-log
-counts and years from 2016 onward. A small example follows.
+and `rule`. `ids` holds up to 24 integer work ids in display order. The optional
+`facts` array aligns with `ids` by position. Each fact is a string or null.
+Older releases can omit the array. New exports also provide `ranked_ids`, the
+complete eligible ranking before author diversity changes the opening.
+
+| Shelf | Eligibility | Ranking |
+| --- | --- | --- |
+| Most logged as read, published before 1950 | First publication year before 1950 | Open Library already read entries |
+| Nepali and South Asian books | The title or first author contains Devanagari, or the subjects match the rule below | Public popularity |
+| Popular books published since 2016 | First publication year of 2016 or later | Open Library reading-log entries |
+
+For the regional shelf, use case-insensitive substring matches on the full
+subject list. Accept Nepal, Nepali literature, Hindi literature, Indic
+literature or Kathmandu. Also accept India together with Fiction, in the same
+subject or different subjects. The regional fact identifies the matching
+subject, subjects or script evidence.
+
+Sort by descending ranking value, then ascending work id. For the opening six,
+skip a work if any credited author already appears. Compare normalised author
+names and treat missing credits as one group. After six, resume the original
+ranking and skip works already displayed. If fewer than six distinct credits
+can be selected, the display list ends there.
 
 ```json
-[{"title":"Classics readers finish","rule":"Most already read entries for works first published before 1950.","ids":[0]}]
+[{"title":"Nepali and South Asian books","rule":"The title or first author contains Devanagari, or a subject contains Nepal, Nepali literature, Hindi literature, Indic literature or Kathmandu, or the subjects contain both India and Fiction. Subject matches ignore case and can occur within a longer subject. Books are ranked by public popularity.","ids":[4],"facts":["Subject: Kathmandu Valley"],"ranked_ids":[4]}]
 ```
 
 ## Static query encoder

@@ -87,6 +87,72 @@ def _finished(cat: pl.DataFrame) -> list[int]:
     return counts
 
 
+type ShelfItem = tuple[float, int, frozenset[str], str]
+DEVANAGARI = re.compile(r"[\u0900-\u097f]")
+REGIONAL_SUBJECTS = ("nepal", "nepali literature", "hindi literature", "indic literature", "kathmandu")
+SHELF_RULES = (
+    ("Most logged as read, published before 1950",
+     "Works first published before 1950, ranked by Open Library already read entries."),
+    ("Nepali and South Asian books",
+     "The title or first author contains Devanagari, or a subject contains Nepal, "
+     "Nepali literature, Hindi literature, Indic literature or Kathmandu, or the subjects "
+     "contain both India and Fiction. Subject matches ignore case and can occur within a "
+     "longer subject. Books are ranked by public popularity."),
+    ("Popular books published since 2016",
+     "Works first published in 2016 or later, ranked by Open Library reading-log entries."),
+)
+
+
+def _regional_fact(title: str, first_author: str, subjects: list[str]) -> str | None:
+    if DEVANAGARI.search(title):
+        return "Title in Devanagari"
+    if DEVANAGARI.search(first_author):
+        return f"Author in Devanagari: {first_author}"
+    india = fiction = ""
+    for subject in subjects:
+        if not subject:
+            continue
+        folded = subject.casefold()
+        if any(term in folded for term in REGIONAL_SUBJECTS):
+            return f"Subject: {subject}"
+        if not india and "india" in folded:
+            india = subject
+        if not fiction and "fiction" in folded:
+            fiction = subject
+    if india and fiction:
+        if india == fiction:
+            return f"Subject: {india}"
+        return f"Subjects: {india} · {fiction}"
+    return None
+
+
+def _shelf(title: str, rule: str, items: list[ShelfItem]) -> dict:
+    ranked = sorted(items, key=lambda item: (-item[0], item[1]))
+    seen: set[str] = set()
+    opening = []
+    for item in ranked:
+        authors = item[2]
+        if seen.isdisjoint(authors):
+            opening.append(item)
+            seen.update(authors)
+            if len(opening) == 6:
+                break
+    selected = {item[1] for item in opening}
+    display = opening.copy()
+    if len(opening) == 6:
+        for item in ranked:
+            if item[1] not in selected:
+                display.append(item)
+                if len(display) == 24:
+                    break
+    return {
+        "title": title, "rule": rule,
+        "ids": [item[1] for item in display],
+        "facts": [item[3] for item in display],
+        "ranked_ids": [item[1] for item in ranked],
+    }
+
+
 def _shared(writer: Writer, cat: pl.DataFrame) -> None:
     popularity = log_popularity(cat, "open")
     finished = _finished(cat)
@@ -94,7 +160,7 @@ def _shared(writer: Writer, cat: pl.DataFrame) -> None:
     maps = {"isbn": defaultdict(dict), "gr": defaultdict(dict)}
     ambiguous: dict[str, set[tuple[int, int]]] = {"isbn": set(), "gr": set()}
     titles: dict[str, int | None] = {}
-    shelves = [[], [], []]
+    shelves: list[list[ShelfItem]] = [[], [], []]
     for r in cat.iter_rows(named=True):
         i, title = r["id"], r["title"]
         authors = [a for a in r["authors"] or [] if a]
@@ -123,12 +189,17 @@ def _shared(writer: Writer, cat: pl.DataFrame) -> None:
                 mapping = maps[group][bucket]
                 if mapping.setdefault(key, i) != i:
                     ambiguous[group].add((bucket, key))
+        credits = frozenset(norm_author(name) or name.strip().casefold() for name in authors)
+        credits = credits or frozenset({""})
         if year is not None and year < 1950:
-            shelves[0].append((-finished[i], i))
-        if r["south_asian"]:
-            shelves[1].append((-float(popularity[i]), i))
+            fact = f"{finished[i]:,} already read entries · {year}"
+            shelves[0].append((finished[i], i, credits, fact))
+        regional = _regional_fact(title, authors[0] if authors else "", r["subjects"] or [])
+        if regional:
+            shelves[1].append((float(popularity[i]), i, credits, regional))
         if year is not None and year >= 2016:
-            shelves[2].append((-(r["pop_readlog"] or 0), i))
+            count = r["pop_readlog"] or 0
+            shelves[2].append((count, i, credits, f"{count:,} reading-log entries · {year}"))
         if len(rows) == 5000 or i + 1 == cat.height:
             start = i + 1 - len(rows)
             part = f".{start // 5000}"
@@ -158,14 +229,9 @@ def _shared(writer: Writer, cat: pl.DataFrame) -> None:
                     group, wire.idmap_bytes(keys[a:b], ids[a:b], group), "bin", part,
                     bucket=bucket, first=str(keys[a]), last=str(keys[b - 1]),
                 )
-    rules = [
-        ("Classics readers finish", "Most already read entries for works first published before 1950."),
-        ("Nepali and South Asian voices", "South Asian works in public popularity order."),
-        ("Popular this decade", "Most reading-log entries for works first published in 2016 or later."),
-    ]
     writer.table("shelves", [
-        {"title": title, "rule": rule, "ids": [i for _, i in sorted(items)[:24]]}
-        for (title, rule), items in zip(rules, shelves, strict=True)
+        _shelf(title, rule, items)
+        for (title, rule), items in zip(SHELF_RULES, shelves, strict=True)
     ])
 
 
@@ -192,9 +258,9 @@ def _query(
             raise FileNotFoundError(model / "model.safetensors")
         site = scratch / f"query-{track}"
         meta = export_query_files(model, site)
+    q = Writer(writer.root, f"{track}/query")
     if "vectors" in meta and meta["vectors"] != vectors:
         raise ValueError(f"Rebuild the {track} query encoder with --vectors {vectors}")
-    q = Writer(writer.root, f"{track}/query")
     vocab, dim = meta["vocab"], meta["dim"]
     names = {}
     for key in ("tokenizer", "emb", "scale", "weights"):

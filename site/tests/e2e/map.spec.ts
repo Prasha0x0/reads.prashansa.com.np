@@ -34,12 +34,17 @@ async function drawn(page: Page, n: number) {
 
 test('map_draws_n_points', async ({ page, request }) => {
   const m = await manifest(request);
+  await page.setViewportSize({ width: 390, height: 844 });
   await drawn(page, m.catalogue.n);
+  await expect(page.locator('[data-labels] span:visible')).not.toHaveCount(0);
+  expect(await page.locator('[data-labels] span:visible').count()).toBeLessThanOrEqual(3);
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await page.getByRole('button', { name: 'Reset' }).click();
   await page.getByText('Clusters and book counts').click();
   await expect(page.locator('[data-clusters] li').first()).toBeVisible();
 });
 
-test('tap_opens_book', async ({ page, request }) => {
+test('tap_selects_book_before_opening', async ({ page, request }) => {
   const m = await manifest(request);
   const record = selected(m)[1].files.map.find(file => file.path.endsWith('.bin'))!;
   const response = await request.get(`/models/${record.path}`);
@@ -64,6 +69,13 @@ test('tap_opens_book', async ({ page, request }) => {
     }
   }
   await page.touchscreen.tap(tapX, tapY);
+  const detail = page.locator('[data-book]');
+  await expect(detail.locator('strong')).toHaveText(/\S/);
+  await expect(detail.locator('summary')).toContainText('books');
+  await expect(detail.locator('details p')).not.toBeEmpty();
+  const open = detail.getByRole('link', { name: 'Open book' });
+  await expect(open).toHaveAttribute('href', `/book/?id=${nearest}`);
+  await open.click();
   await expect(page).toHaveURL(new RegExp(`/book/\\?id=${nearest}$`));
 });
 

@@ -5,18 +5,14 @@ import '../styles/layout.css';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-interface Props {
-  title: string;
-  description: string;
-  noindex?: boolean;
-}
+interface Props { title: string; description: string; noindex?: boolean }
 const { title, description, noindex } = Astro.props;
-const navigation = [['/', 'Picks'], ['/map/', 'Map'], ['/how/', 'How it works'], ['/about/', 'About']];
 const file = resolve('public/models/manifest.json');
 const versions: Record<string, { default: boolean; card: string }> = existsSync(file)
   ? JSON.parse(readFileSync(file, 'utf8')).versions : {};
 const preferred = Object.keys(versions).find(key => versions[key].default) ?? Object.keys(versions)[0];
 const label = (key: string) => key === 'goodreads' ? 'Goodreads' : 'Open';
+const current = (href: string) => Astro.url.pathname === href ? 'page' : undefined;
 ---
 <!doctype html>
 <html lang="en">
@@ -53,24 +49,34 @@ const label = (key: string) => key === 'goodreads' ? 'Goodreads' : 'Open';
       <div class="wrap bar">
         <a class="brand" href="/">Pustak</a>
         <nav aria-label="Main navigation">
-          {navigation.map(([href, text]) => (
-            <a href={href} aria-current={Astro.url.pathname === href ? 'page' : undefined}>{text}</a>
-          ))}
+          <a href="/" aria-current={current('/')}>Picks</a>
+          <a href="/map/" aria-current={current('/map/')}>Map</a>
         </nav>
-        <div class="settings">
-          <pustak-version data-default={preferred}>
-            <label for="reader-version">Version</label>
-            <select id="reader-version" disabled={!preferred}>
-              <option value="">{preferred ? `${label(preferred)} (default)` : 'Catalogue pending'}</option>
-              {Object.keys(versions).map(key => <option value={key}>{label(key)}</option>)}
-            </select>
-          </pustak-version>
-          <a href="/about/#versions">Terms</a>
-          <label hidden id="theme-label" for="theme">Theme</label>
-          <select hidden id="theme">
-            <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
-          </select>
-        </div>
+        <details class="site-menu">
+          <summary>Menu</summary>
+          <div class="menu-body">
+            <nav aria-label="More destinations">
+              <a href="/how/" aria-current={current('/how/')}>How it works</a>
+              <a href="/about/" aria-current={current('/about/')}>About</a>
+            </nav>
+            <div class="settings">
+              <pustak-version data-default={preferred}>
+                <label for="reader-version">Version
+                  <select id="reader-version" disabled={!preferred}>
+                    <option value="">{preferred ? `${label(preferred)} (default)` : 'Catalogue pending'}</option>
+                    {Object.keys(versions).map(key => <option value={key}>{label(key)}</option>)}
+                  </select>
+                </label>
+              </pustak-version>
+              <a href="/about/#versions">Terms</a>
+              <label hidden id="theme-label" for="theme">Theme
+                <select id="theme">
+                  <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        </details>
       </div>
     </header>
     <div class="wrap" data-cover-notice hidden>
@@ -96,14 +102,30 @@ const label = (key: string) => key === 'goodreads' ? 'Goodreads' : 'Open';
       import '../client/covers.ts';
       import '../client/register-sw.ts';
       import '../client/version-switch.ts';
+      import { ready, settings, updateSettings } from '../client/store.ts';
+      const menu = document.querySelector<HTMLDetailsElement>('.site-menu')!;
+      const wide = matchMedia('(min-width: 60rem)');
+      const sizeMenu = () => { menu.open = wide.matches; };
+      sizeMenu();
+      wide.addEventListener('change', sizeMenu);
+      menu.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !wide.matches && menu.open) {
+          menu.open = false;
+          menu.querySelector('summary')!.focus();
+        }
+      });
       const theme = document.querySelector<HTMLSelectElement>('#theme')!;
-      theme.value = document.documentElement.dataset.theme ?? 'system';
-      theme.hidden = false;
-      document.getElementById('theme-label')!.hidden = false;
+      const syncTheme = () => {
+        theme.value = settings.theme;
+        if (settings.theme === 'system') delete document.documentElement.dataset.theme;
+        else document.documentElement.dataset.theme = settings.theme;
+        try { localStorage.setItem('pustak-theme', settings.theme); } catch {}
+        document.getElementById('theme-label')!.hidden = false;
+      };
+      void ready.then(syncTheme);
+      document.addEventListener('pustak:settings-changed', syncTheme);
       theme.addEventListener('change', () => {
-        if (theme.value === 'system') delete document.documentElement.dataset.theme;
-        else document.documentElement.dataset.theme = theme.value;
-        try { localStorage.setItem('pustak-theme', theme.value); } catch {}
+        void updateSettings({ theme: theme.value as typeof settings.theme }).catch(syncTheme);
       });
     </script>
   </body>

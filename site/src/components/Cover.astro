@@ -8,8 +8,8 @@ interface Props {
 const { title = '', author = '' } = Astro.props;
 ---
 <div class="cover-box" data-cover>
-  <img alt="" width="240" height="360" loading="lazy" decoding="async"
-    referrerpolicy="no-referrer" src={title ? typographicCover(title, author) : undefined} />
+  <img alt="" width="300" height="450" decoding="async" referrerpolicy="no-referrer"
+    src={title ? typographicCover(title, author) : undefined} />
 </div>
 
 <style>
@@ -17,8 +17,8 @@ const { title = '', author = '' } = Astro.props;
     width: min(100%, 15rem);
     aspect-ratio: 2 / 3;
     overflow: hidden;
-    border-radius: var(--radius);
-    background-color: var(--sage);
+    border-radius: var(--jacket);
+    background: var(--card);
   }
   img {
     display: block;

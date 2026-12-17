@@ -3,123 +3,133 @@ import Base from '../layouts/Base.astro';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-type RecordFile = { path: string };
-type VersionInfo = { default: boolean; card: string };
-type Shelf = { title: string; rule: string; ids: number[] };
+type Shelf = { title: string; rule: string; ids: number[]; fact?: Record<string, string> };
+type Book = { work: string; title: string; authors: string; year: number | null; coverId: number | null };
 const root = resolve('public/models');
 const read = (path: string) => JSON.parse(readFileSync(resolve(root, path), 'utf8'));
 const available = existsSync(resolve(root, 'manifest.json'));
 const manifest = available ? read('manifest.json') : null;
-const versions = Object.entries<VersionInfo>(manifest?.versions ?? {});
+const versions = Object.entries<{ default: boolean; card: string }>(manifest?.versions ?? {});
 const preferred = versions.find(([, version]) => version.default);
-const files: RecordFile[] = Object.values(manifest?.catalogue?.files ?? {}).flat() as RecordFile[];
+const files = Object.values(manifest?.catalogue?.files ?? {}).flat() as { path: string }[];
 const shelfFile = files.find(file => /(?:^|\/)shelves\./.test(file.path));
 const shelfData = shelfFile ? read(shelfFile.path) : [];
 const shelves: Shelf[] = Array.isArray(shelfData) ? shelfData : shelfData.shelves;
 const wanted = new Set(shelves.flatMap(shelf => shelf.ids.slice(0, 6)));
-const links = new Map<number, { work: string; title: string; authors: string }>();
+const books = new Map<number, Book>();
 for (const file of files) {
   if (!wanted.size || !/(?:^|\/)catalogue\./.test(file.path)) continue;
   const part = read(file.path);
   for (const row of Array.isArray(part) ? part : part.rows) {
-    const [id, work, title, authors] = Array.isArray(row) ? row : [row.id, row.work, row.title, row.authors];
-    if (wanted.delete(id)) links.set(id, { work, title, authors });
+    const [id, work, title, authors, year, coverId] = Array.isArray(row) ? row
+      : [row.id, row.work, row.title, row.authors, row.year, row.coverId];
+    if (wanted.delete(id)) books.set(id, { work, title, authors, year, coverId });
   }
 }
 ---
 <Base title="Book picks" description="Find your next book through your own reading or a starting shelf. Your library stays in your browser.">
   <div class="home">
-    <section class="hero" aria-labelledby="home-title">
-      <h1 id="home-title">What will you read next?</h1>
+    <header class="home-head">
+      <div class="reader-line">
+        <h1 id="home-title" tabindex="-1">What will you read next?</h1>
+        <span class="hint" data-based hidden></span>
+        <a href="#unmatched" data-review hidden></a>
+        <button type="button" data-manage aria-expanded="false" aria-controls="library-extra" hidden>Manage library</button>
+      </div>
       <pustak-search data-available={String(available)} data-mood>
         <form role="search">
           <label for="book-search">A book you love, or what you are in the mood for</label>
           <div class="find-row">
-            <input id="book-search" type="search" autocomplete="off" required />
+            <input id="book-search" type="search" placeholder="Search books or a mood" autocomplete="off" required />
             <button class="primary" type="submit"><svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg>Search</button>
           </div>
         </form>
-        <p role="status"></p>
-        <ul hidden></ul>
+        <p role="status"></p><ul hidden></ul>
       </pustak-search>
-      <div class="actions">
-        <pustak-import>
-          <button class="primary" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-upload"/></svg>Import your library</button>
-          <input hidden type="file" accept=".csv,.tsv,.txt,.json" aria-label="Library export" />
-          <span role="status"></span>
-        </pustak-import>
-        <pustak-pick-few><button type="button" aria-pressed="false">Pick a few books</button></pustak-pick-few>
-      </div>
-      <noscript><p>Turn on JavaScript to search or import books. You can browse the starting shelves below.</p></noscript>
-    </section>
-    <section class="picks-panel" aria-labelledby="picks-heading">
-      <h2 id="picks-heading">Your picks</h2>
-      <div data-personal-picks>
-        <p class="hint">Learns from your thumbs up and down during this visit.</p>
-        <div class="pick-layout">
-          <pustak-picks><p>Import your library or pick a few books to begin.</p></pustak-picks>
-          <pustak-sliders>
-            {(['gems', 'varied'] as const).map((name, i) => <div>
-              <label for={name}>{i ? 'Focused ... Varied' : 'Familiar ... Hidden gems'}</label>
-              <input id={name} name={name} type="range" min="0" max="1" step=".05" value="0" />
-              <output for={name}>0%</output>
-            </div>)}
-          </pustak-sliders>
+      <div class="library-tools" id="library">
+        <div class="actions">
+          <pustak-import>
+            <button class="primary" type="button" aria-describedby="import-help"><svg class="icon" aria-hidden="true"><use href="#icon-upload"/></svg>Import your library</button>
+            <input hidden type="file" accept=".csv,.tsv,.txt,.json" aria-label="Library export"
+              title="Goodreads, StoryGraph, LibraryThing and Open Library exports" aria-describedby="import-help" />
+            <p class="hint" id="import-help">Your library file stays in this browser. Works with Goodreads, StoryGraph, LibraryThing and Open Library exports.</p>
+            <span role="status"></span>
+          </pustak-import>
+          <pustak-pick-few class="starter-only"><button type="button" aria-pressed="false">Pick a few books</button></pustak-pick-few>
+        </div>
+        <div class="library-extra" id="library-extra">
+          <pustak-profile aria-label="Your library">
+            <p data-summary role="status"></p>
+            <details><summary>Your books</summary><ul data-books></ul></details>
+            <div data-unmatched id="unmatched"></div>
+          </pustak-profile>
+          <pustak-settings id="settings" aria-label="Settings">
+            <label><input id="external-requests" type="checkbox" aria-describedby="external-help" /> No external requests</label>
+            <p id="external-help" class="hint">Open Library can see which covers your browser requests. This setting also turns off Wikipedia requests on book pages.</p>
+            <label>Theme <select><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+            <div class="actions">
+              <button type="button" id="export" data-export>Export my data</button>
+              <button type="button" id="delete" data-remove>Delete data from this browser</button>
+            </div>
+            <div data-confirm hidden>
+              <p>Delete your books, ratings and settings and clear saved catalogue files from this browser?</p>
+              <button type="button" data-cancel>Keep my data</button>
+              <button type="button" data-delete>Confirm deletion</button>
+            </div>
+            <p data-mode></p><p role="status"></p>
+          </pustak-settings>
+          {preferred && <a href={preferred[1].card}>{preferred[0]} model card</a>}
+          {versions.some(([key]) => key === 'goodreads') && <details>
+            <summary>Goodreads terms</summary>
+            <p>The Goodreads weights come from academic-use data and are released for research and personal, non-commercial use under the <a href="/about/#goodreads">Goodreads caveat</a>.</p>
+          </details>}
         </div>
       </div>
+      <noscript><p>Turn on JavaScript to search or import books. You can browse the starting shelves below.</p></noscript>
+    </header>
+    <section class="picks-panel" aria-label="Picks" id="picks-heading">
+      <div data-personal-picks>
+        <pustak-sliders>
+          {(['gems', 'varied'] as const).map((name, i) => <div>
+            <label for={name}><span>{i ? 'Focused' : 'Familiar'}</span><span>{i ? 'Varied' : 'Hidden gems'}</span></label>
+            <input id={name} name={name} type="range" min="0" max="1" step=".05" value="0"
+              aria-label={i ? 'Focused ... Varied' : 'Familiar ... Hidden gems'} aria-valuetext={i ? 'Focused' : 'Familiar'} />
+            <output hidden for={name}>0%</output>
+          </div>)}
+        </pustak-sliders>
+        <pustak-picks></pustak-picks>
+      </div>
       <pustak-vibe hidden>
-        <p role="status" tabindex="-1"></p>
-        <ol></ol>
-        <button type="button">Back to your picks</button>
+        <p role="status" tabindex="-1"></p><ol></ol><button type="button">Back to your picks</button>
       </pustak-vibe>
     </section>
     <section class="shelves-panel" aria-labelledby="shelves-heading">
       <h2 id="shelves-heading">Starting shelves</h2>
+      <p class="starter-only">Pick a book you liked to get your first picks.</p>
       <pustak-shelves>
         {shelves.map(shelf => <section class="shelf">
-          <h3>{shelf.title}</h3>
-          <p>{shelf.rule}</p>
+          <h3>{shelf.title}</h3><p>{shelf.rule}</p>
           <ul class="cover-grid">{shelf.ids.slice(0, 6).map(id => {
-            const book = links.get(id);
-            return book && <li><a dir="auto" aria-label={book.title} href={`/book/?w=${encodeURIComponent(book.work)}`}>
-              <span class="jacket"><strong>{book.title}</strong>{book.authors && <small>{book.authors}</small>}</span>
-            </a></li>;
+            const book = books.get(id);
+            if (!book) return null;
+            const title = book.title?.trim() || 'Untitled book';
+            const author = book.authors?.trim() || 'Author unknown';
+            return <li>
+              <a dir="auto" aria-label={title} data-shelf-id={id} href={`/book/?w=${encodeURIComponent(book.work)}`}>
+                <span class="jacket" aria-hidden="true" data-title={title}>
+                  <img alt="" width="160" height="240" loading="lazy" decoding="async"
+                    data-cover={String(book.coverId ?? '')} data-title={title} data-author={author} />
+                </span>
+                <span class="cover-caption">{title}</span>
+              </a>
+              <span class="pick-meta" dir="auto">{author}{book.year != null && ` · ${book.year}`}</span>
+              {shelf.fact?.[id] && <small>{shelf.fact[id]}</small>}
+            </li>;
           })}</ul>
         </section>)}
         {!shelves.length && <p>Shelves will appear with the first catalogue.</p>}
-      </pustak-shelves>
-    </section>
-    <section class="library-panel" aria-labelledby="library-heading">
-      <h2 id="library-heading">Your library</h2>
-      <pustak-profile>
-        <p data-summary role="status"></p>
-        <details><summary>Your books</summary><ul data-books></ul></details>
-        <div data-unmatched></div>
-      </pustak-profile>
-    </section>
-    <section class="settings-panel" aria-labelledby="settings-heading">
-      <h2 id="settings-heading">Settings</h2>
-      <pustak-settings>
-        <label><input type="checkbox" aria-describedby="external-help" /> No external requests</label>
-        <p id="external-help">Covers load from Open Library. Open Library can see which cover images your browser asks for, as with any image on the web. Turn on No external requests to stop this.</p>
-        <label>Theme <select><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
-        <div class="actions">
-          <button type="button" data-export>Export my data</button>
-          <button type="button" data-remove>Delete everything</button>
-        </div>
-        <div data-confirm hidden>
-          <p>Delete your books, ratings and settings from this browser?</p>
-          <button type="button" data-cancel><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg>Keep my data</button>
-          <button type="button" data-delete>Confirm deletion</button>
-        </div>
-        <p data-mode></p>
         <p role="status"></p>
-      </pustak-settings>
-      {preferred && <a href={preferred[1].card}>{preferred[0]} model card</a>}
-      {versions.some(([key]) => key === 'goodreads') && <details>
-        <summary>Goodreads terms</summary>
-        <p>The Goodreads weights come from academic-use data and are released for research and personal, non-commercial use under the <a href="/about/#goodreads">Goodreads caveat</a>.</p>
-      </details>}
+      </pustak-shelves>
     </section>
   </div>
 </Base>
@@ -131,4 +141,61 @@ for (const file of files) {
   import '../client/profile-list.ts';
   import '../client/settings.ts';
   import '../client/picks.ts';
+  import '../client/shelves.ts';
+  import { profile, ready, summary } from '../client/store.ts';
+
+  const home = document.querySelector<HTMLElement>('.home')!;
+  const heading = document.getElementById('home-title')!;
+  const based = home.querySelector<HTMLElement>('[data-based]')!;
+  const review = home.querySelector<HTMLAnchorElement>('[data-review]')!;
+  const manage = home.querySelector<HTMLButtonElement>('[data-manage]')!;
+  manage.hidden = false;
+
+  function openLibrary(open: boolean) {
+    home.toggleAttribute('data-managing', open);
+    manage.setAttribute('aria-expanded', String(open));
+  }
+  manage.onclick = () => openLibrary(!home.hasAttribute('data-managing'));
+
+  function followLibraryLink() {
+    const id = location.hash.slice(1);
+    const target = document.getElementById(id);
+    if (!target?.closest('#library')) return;
+    openLibrary(true);
+    if (id === 'unmatched') {
+      const group = target.querySelector('details');
+      if (group) {
+        group.open = true;
+        group.querySelector('summary')?.focus();
+      }
+    }
+    target.scrollIntoView({ block: 'nearest' });
+  }
+  review.onclick = event => {
+    event.preventDefault();
+    history.replaceState(null, '', '#unmatched');
+    followLibraryLink();
+  };
+  window.addEventListener('hashchange', followLibraryLink);
+  let hasResults = false;
+  function sync() {
+    const personal = Boolean(profile.books.length || summary || hasResults);
+    const entering = personal && !home.hasAttribute('data-personal');
+    const focusPicks = entering && Boolean(document.activeElement?.closest('.library-tools,pustak-shelves'));
+    home.toggleAttribute('data-personal', personal);
+    manage.setAttribute('aria-controls', personal ? 'library' : 'library-extra');
+    heading.textContent = personal ? 'Your picks' : 'What will you read next?';
+    based.hidden = !personal;
+    const count = profile.books.length;
+    based.textContent = `Based on ${count} matched ${count === 1 ? 'book' : 'books'}`;
+    const missing = summary?.unmatched.length ?? 0;
+    review.hidden = !missing;
+    review.textContent = `Review ${missing} unmatched`;
+    if (entering) openLibrary(false);
+    if (focusPicks) heading.focus();
+  }
+  document.addEventListener('pustak:profile-changed', sync);
+  document.addEventListener('pustak:picks', () => { hasResults = true; sync(); });
+  document.addEventListener('pustak:reset-picks', () => { hasResults = false; sync(); });
+  void ready.then(() => { sync(); followLibraryLink(); });
 </script>

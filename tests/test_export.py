@@ -15,7 +15,7 @@ from pustak import paths
 from pustak.cf import save_S
 from pustak.checksite import check_site
 from pustak.encoder import quantize_int8
-from pustak.export import entries, export_site, json_bytes, write_lock
+from pustak.export import _regional_fact, entries, export_site, json_bytes, write_lock
 from pustak.fusion import FusionWeights, Profile, fused_scores, ranked_ids
 
 ISBN = 9780385353311
@@ -36,10 +36,10 @@ def test_vec_roundtrip(tmp_path):
     q = np.array([[1, -127], [0, 42]], np.int8)
     path = tmp_path / "vec.bin"
     wire.write_vec(path, q)
+    np.testing.assert_array_equal(wire.read_vec(path), q)
     assert path.read_bytes()[:32] == (
         b"PUSTAK01\x01\x00\x01\x00\x02\x00\x00\x00\x02\x00\x00\x00" + bytes(12)
     )
-    np.testing.assert_array_equal(wire.read_vec(path), q)
 
 
 def test_idmap_lookup(tmp_path):
@@ -61,8 +61,11 @@ def inputs(tmp_path, monkeypatch):
     cat = pl.DataFrame({
         "id": list(range(n)), "work": [f"OL{i}W" for i in range(n)],
         "title": ["River" if i < 2 else f"Story {i}" for i in range(n)],
-        "authors": [["A. Rai"]] * n, "year": [1930, 2016] * (n // 2),
-        "cover_id": [None] * n, "langs": [["nep"]] * n, "subjects": [["Rivers"]] * n,
+        "authors": [["A. Rai"] if i < 2 or i >= 68 else [f"Writer {chr(65 + i % 19)}"]
+                    for i in range(n)],
+        "year": [1930, 2016] * (n // 2),
+        "cover_id": [None] * n, "langs": [["nep"]] * n,
+        "subjects": [["Rivers"] if i % 5 == 0 else ["Valleys of NEPAL"] for i in range(n)],
         "wikipedia_en": [None] * n, "description": ["A river."] * n,
         "isbn13": [[str(ISBN)]] + [[] for _ in range(n - 1)],
         "goodreads_ids": [[65]] + [[] for _ in range(n - 1)],
@@ -113,6 +116,21 @@ def inputs(tmp_path, monkeypatch):
     return options
 
 
+@pytest.mark.parametrize(("title", "author", "subjects", "expected"), [
+    ("गोदान", "Premchand", [], "Title in Devanagari"),
+    ("Godan", "प्रेमचंद", [], "Author in Devanagari: प्रेमचंद"),
+    ("A", "B", ["Modern Hindi literature"], "Subject: Modern Hindi literature"),
+    ("A", "B", ["INDIC LITERATURE"], "Subject: INDIC LITERATURE"),
+    ("A", "B", ["Kathmandu Valley"], "Subject: Kathmandu Valley"),
+    ("A", "B", ["India travel", "Historical fiction"], "Subjects: India travel · Historical fiction"),
+    ("A", "B", ["Indian fiction"], "Subject: Indian fiction"),
+    ("A", "B", ["India travel"], None),
+    ("A", "B", ["Fiction"], None),
+])
+def test_regional_evidence(title, author, subjects, expected):
+    assert _regional_fact(title, author, subjects) == expected
+
+
 def test_manifest_hashes_match_files(tmp_path, inputs):
     out, into = tmp_path / "export", tmp_path / "models"
     folder = paths.ART / "vectors"
@@ -138,8 +156,20 @@ def test_manifest_hashes_match_files(tmp_path, inputs):
     assert shared["isbn"]["path"].endswith(".03.bin") and shared["gr"]["bucket"] == 1
     assert "river|a rai" not in json.loads((out / shared["titlekey"]["path"]).read_bytes())
     shelves = json.loads((out / shared["shelves"]["path"]).read_bytes())
-    assert all(len(shelf["ids"]) == 24 for shelf in shelves)
+    assert [shelf["title"] for shelf in shelves] == [
+        "Most logged as read, published before 1950", "Nepali and South Asian books",
+        "Popular books published since 2016",
+    ]
     assert [shelf["ids"][0] for shelf in shelves] == [0, 71, 71]
+    cat = pl.read_parquet(paths.PROC / "catalogue.parquet").sort("id").to_dicts()
+    for shelf in shelves:
+        ids = shelf["ids"]
+        assert len(set(ids)) == len(ids) == len(shelf["facts"]) == 24
+        assert len({cat[i]["authors"][0] for i in ids[:6]}) == 6
+        assert all(isinstance(fact, str) and fact for fact in shelf["facts"])
+    regional = shelves[1]
+    assert regional["ranked_ids"] == [i for i in reversed(range(len(cat))) if i % 5]
+    assert all(fact == "Subject: Valleys of NEPAL" for fact in regional["facts"])
 
 
 def test_part_size_limit(tmp_path):
@@ -158,6 +188,8 @@ def test_part_size_limit(tmp_path):
     tracked.write_bytes(b"{}")
     subprocess.run(["git", "-C", str(tmp_path), "add", "-f", str(tracked)], check=True)
     config.write_text('{"assets":{"run_worker_first":false}}', encoding="utf-8")
+    problems = check_site(dist, config) == []
+    assert not problems
     problems = check_site(dist, config)
     assert any("Tracked model" in p for p in problems)
     assert any("run_worker_first" in p for p in problems)
@@ -207,8 +239,9 @@ def test_shard_never_over_20mib():
     assert len(parts) > 1
     end = 0
     for start, data in parts:
+        rows = wire.unpack(data, "cf")[0]
         assert start == end and len(data) <= limit
-        end += wire.unpack(data, "cf")[0]
+        end += rows
     assert end == 40
     spans = list(wire.ranges(40, 12, limit))
     assert spans[0][0] == 0 and spans[-1][1] == 40

@@ -1,6 +1,8 @@
 ---
 import Base from '../../layouts/Base.astro';
 import fontLicence from '../../assets/fonts/OFL.txt?url';
+import '../../styles/pages.css';
+
 const repo = 'https://github.com/Prasha0x0/reads.prashansa.com.np';
 ---
 <Base title="About Pustak" description="Find out what stays on your device, how to delete it and who supplies the books, covers and reading data.">
@@ -8,26 +10,31 @@ const repo = 'https://github.com/Prasha0x0/reads.prashansa.com.np';
     <h1>About Pustak</h1>
     <p>Pustak means “book” in Nepali. It brings a public book catalogue to your browser
       so you can find your next read.</p>
+    <nav class="privacy-links" aria-label="Library settings">
+      <a href="/#external-requests">External requests</a>
+      <a href="/#export">Export your library</a>
+      <a href="/#delete">Delete data from this browser</a>
+    </nav>
     <section>
       <h2>Your library stays on this device</h2>
       <p>Your browser reads your import and makes your picks. It sends no library file, profile,
         rating, vote or search text to any server. Pustak has no account, analytics or cookies.</p>
-      <p>Your profile and settings use IndexedDB in this browser. The profile contains matched
-        books, shelves and ratings. The importer drops review text and private notes.
-        The site also keeps a copy of your theme choice in local storage.</p>
-      <p>A service worker keeps pages, site assets and downloaded model files in the browser cache.
-        You can open the saved pages offline. A feature that needs a file you have yet to download
-        needs a connection.</p>
-      <h3>You control external requests</h3>
-      <p>Covers load from Open Library. Open Library can see which cover images your browser asks for, as with any image on the web. Turn on No external requests to stop this.</p>
-      <p>Open Library can redirect cover requests to the Internet Archive. On a book page, your
-        browser can also request a Wikipedia summary using the article title. No external requests
-        turns off those summaries too.</p>
-      <h3>Delete everything</h3>
-      <p>Choose Delete everything in Settings to remove your saved library, settings and cached files.
-        If your browser blocks deletion, close the Pustak tabs. In your browser's site settings,
-        find this site and choose <strong>Clear site data</strong> or <strong>Delete site data</strong>.
-        You keep the original library file.</p>
+      <h3>External requests</h3>
+      <p>Open Library can see which cover images your browser requests and can redirect those
+        requests to the Internet Archive. A book page can also request a Wikipedia summary using
+        the article title. Turn on “No external requests” to disable both features.</p>
+      <h3>Delete data from this browser</h3>
+      <p>Confirming deletion removes the library, settings and cached files Pustak saved in this
+        browser. You keep your original library file. If deletion is blocked, close the Pustak tabs
+        and clear this site's data in your browser settings.</p>
+      <details>
+        <summary>How Pustak stores your data</summary>
+        <p>IndexedDB holds your settings and your profile of matched books, shelves and ratings.
+          The importer drops review text and private notes. Local storage keeps a copy of your
+          theme choice.</p>
+        <p>A service worker caches pages, site assets and downloaded model files. Saved pages
+          work offline. Features that need another file require a connection to download it.</p>
+      </details>
     </section>
     <section>
       <h2>Where the books and ratings come from</h2>

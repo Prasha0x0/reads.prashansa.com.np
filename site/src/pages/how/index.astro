@@ -1,50 +1,49 @@
 ---
 import Base from '../../layouts/Base.astro';
 import scoreboard from '../../data/scoreboard.json';
+import '../../styles/pages.css';
+
 const repo = 'https://github.com/Prasha0x0/reads.prashansa.com.np';
 const tracks: Record<string, { hybrid?: Record<string, number | null>; baseline?: Record<string, number | null> }> = scoreboard.tracks;
 const metric = 'ndcg@20';
-const hasMetric = Object.values(tracks).some(track =>
-  Object.hasOwn(track.hybrid ?? {}, metric) || Object.hasOwn(track.baseline ?? {}, metric));
+const published = Object.entries(tracks).filter(([, track]) =>
+  Number.isFinite(track.hybrid?.[metric]) || Number.isFinite(track.baseline?.[metric]));
 function display(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? String(value) : 'No result yet';
 }
 ---
-<Base title="How it works" description="See how Pustak uses your shelf, a mood or a vote to find books. Compare its picks with other methods.">
+<Base title="How it works" description="Follow a sample shelf from books you like to a new pick, and see how Pustak evaluates its recommendations.">
   <article class="prose">
     <h1>How it works</h1>
-    <p>Choose a book you love or import your library. Your browser compares your shelf with the
-      catalogue and puts the books you might like near the top of your list.</p>
+    <p>Choose a book you love or import your library. Your browser compares your shelf with
+      the catalogue and ranks books you might like.</p>
     <section>
-      <h2>Each pick starts with your shelf</h2>
-      <p>Open Library supplies titles, authors, subjects and descriptions. Wikidata adds details
-        such as genre and series. The open version learns reading patterns from ratings and from
-        books that appear together on public lists.</p>
-      <figure class="diagram">
-        <svg viewBox="0 0 380 180" role="img" aria-labelledby="flow-title flow-desc">
-          <title id="flow-title">How a pick gets its score</title>
-          <desc id="flow-desc">Book data and your shelf feed the score. The sliders and your votes help order the picks.</desc>
-          <rect x="12" y="12" width="145" height="42" rx="8"/>
-          <rect x="222" y="12" width="145" height="42" rx="8"/>
-          <text x="84" y="39">Book data</text><text x="294" y="39">Your shelf</text>
-          <path d="M84 54v25h106m104-25v25H190v19m-5-7 5 7 5-7"/>
-          <rect x="106" y="101" width="168" height="36" rx="8"/>
-          <text x="190" y="124">Book score</text>
-          <text x="190" y="164">Sliders and votes order your picks</text>
-        </svg>
+      <h2>From a shelf to a pick</h2>
+      <figure class="worked-example">
+        <figcaption>Try a subject match by hand. In this example each liked book contributes
+          a vote to the candidate that shares its subject.</figcaption>
+        <dl>
+          <div><dt>The Secret Garden</dt><dd>Gardens → <cite>The Enchanted April</cite></dd></div>
+          <div><dt>A Room with a View</dt><dd>Travel in Italy → <cite>The Enchanted April</cite></dd></div>
+          <div><dt>Treasure Island</dt><dd>Sea voyages → <cite>Kidnapped</cite></dd></div>
+        </dl>
+        <p><strong>The pick is <cite>The Enchanted April</cite>.</strong> Both the garden
+          and the Italian setting connect it to the sample shelf. Only the sea voyage points to
+          <cite>Kidnapped</cite>.</p>
       </figure>
+      <p>The live scorer compares catalogue text and weights reading patterns, ratings and
+        popularity. Open “Why this pick” to see the books that contributed to a recommendation.</p>
     </section>
     <section>
-      <h2>Reading patterns and shared subjects shape the list</h2>
-      <p>Books gain points when readers often read them alongside books you like. They can
-        also gain points when their descriptions or subjects resemble those on your shelf.
-        Widely read books get a starting advantage. A low rating can move related books down
-        the list. Open “Why this pick” to see which books on your shelf contributed.</p>
+      <h2>What shapes the list</h2>
+      <p>Open Library supplies titles, authors, subjects and descriptions. Wikidata adds genre
+        and series information. The open version learns reading patterns from ratings and books
+        that appear together on public lists. A low rating on your shelf can move related books down.</p>
       <h3>Familiar ... Hidden gems</h3>
-      <p>Move toward Hidden gems to reduce the advantage that popular books get.</p>
+      <p>Move toward Hidden gems to reduce the advantage that widely read books get.</p>
       <h3>Focused ... Varied</h3>
       <p>Move toward Varied to make room for books that differ from the picks already on the list.</p>
-      <h3>Your votes change the order</h3>
+      <h3>Your votes</h3>
       <p>Pustak learns from your thumbs up and down during this visit. You may also see a book
         whose appeal is still uncertain.</p>
     </section>
@@ -55,21 +54,22 @@ function display(value: unknown) {
         the catalogue and lists books with a similar meaning. The words stay on your device.</p>
     </section>
     <section>
-      <h2>We test picks against books readers chose</h2>
+      <h2>How we evaluate picks</h2>
       <p>We hide some books from each test reader's shelf. A method scores higher when it puts
         those books near the top of the list. We tune each method using a separate group of readers.</p>
-      {hasMetric ? (
+      {published.length > 0 ? (
         <table>
-          <caption>Test results for {metric.toUpperCase()}</caption>
+          <caption>Published test results for {metric.toUpperCase()}</caption>
           <thead><tr><th scope="col">Version</th><th scope="col">Pustak</th><th scope="col">Best tuned baseline</th></tr></thead>
           <tbody>
-            {['open', 'goodreads'].map(track => (
-              <tr><th scope="row">{track}</th><td>{display(tracks[track]?.hybrid?.[metric])}</td>
-                <td>{display(tracks[track]?.baseline?.[metric])}</td></tr>
+            {published.map(([name, track]) => (
+              <tr><th scope="row">{name}</th><td>{display(track.hybrid?.[metric])}</td>
+                <td>{display(track.baseline?.[metric])}</td></tr>
             ))}
           </tbody>
         </table>
       ) : <p>This build has no published test scores.</p>}
+      <a href={`${repo}/blob/main/SCOREBOARD.md`}>Scoreboard</a>
     </section>
     <section>
       <h2>Short shelves give fewer clues</h2>
@@ -77,7 +77,6 @@ function display(value: unknown) {
         more on its text. A short or missing description gives fewer clues.</p>
       <div class="actions">
         <a href={repo}>Source code<svg class="icon" aria-hidden="true"><use href="#icon-external"/></svg></a>
-        <a href={`${repo}/blob/main/SCOREBOARD.md`}>Scoreboard</a>
         <a href={`${repo}/tree/main/models/cards`}>Model cards</a>
         <a href={`${repo}/blob/main/data/card.md`}>Dataset card</a>
         <a href={`${repo}/tree/main/decks`}>Talks</a>
