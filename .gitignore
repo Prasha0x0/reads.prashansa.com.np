@@ -1,0 +1,30 @@
+# Data and model work files stay on the hosts (released on Hugging Face and GitHub Releases)
+data/raw/
+data/proc/
+data/queries/*.tmp
+artifacts/
+results/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Site (model files come from a GitHub Release, listed in site/models.lock.json)
+node_modules/
+site/public/models/
+site/dist/
+site/.astro/
+site/.wrangler/
+.wrangler/
+
+# Decks (renders are made on demand)
+decks/render/
+decks/node_modules/
+
+# Local settings and secrets
+.env/
+.dev.vars
+*.log

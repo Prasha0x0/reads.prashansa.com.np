@@ -1,0 +1,171 @@
+{
+  "schema": 1,
+  "about": "Targets that `pustak scoreboard --check` decides. The values may only become stricter. Each change needs a reason in docs/EVALUATION.md. Ids match the spec (section 8).",
+  "tracks": ["open", "goodreads"],
+  "targets": [
+    {
+      "id": "M1",
+      "level": "beat",
+      "kind": "model_vs_best_baseline",
+      "tracks": ["open", "goodreads"],
+      "part": "test",
+      "candidate": "pustak-hybrid",
+      "baselines_by_track": {
+        "open": ["toppop", "itemknn", "rp3beta", "ials", "ease", "sansa", "textknn-base"],
+        "goodreads": ["toppop", "itemknn", "rp3beta", "ials", "sansa", "sasrec", "textknn-base"]
+      },
+      "optional_baselines": ["ease (only when the candidate set has at most 30,000 works)", "beeformer-goodbooks (evaluation only)"],
+      "candidate_set": "split.candidates (works with a train interaction, plus cold items), fold-in masked",
+      "metric": "ndcg@20",
+      "rule": "paired bootstrap 95% interval of (candidate - best tuned baseline) has its lower bound above 0",
+      "bootstrap_resamples": 10000
+    },
+    {
+      "id": "M2",
+      "level": "beat",
+      "kind": "model_vs_model",
+      "tracks": ["open", "goodreads"],
+      "part": "test",
+      "subset": "cold_items",
+      "candidate": "textknn-finetuned",
+      "baseline": "textknn-base",
+      "metric": "recall@50",
+      "rule": "paired bootstrap 95% interval of the difference has its lower bound above 0"
+    },
+    {
+      "id": "M3",
+      "level": "beat",
+      "kind": "slider",
+      "tracks": ["open", "goodreads"],
+      "slider": "gems",
+      "compare": [0.0, 1.0],
+      "min_long_tail_ratio": 2.0,
+      "max_ndcg20_relative_loss": 0.25
+    },
+    {
+      "id": "M4",
+      "level": "beat",
+      "kind": "query_encoder",
+      "track": "default",
+      "metric": "recall@50",
+      "queries": "subject-en",
+      "min_ratio_to_teacher": 0.90,
+      "report_only": ["subject-ne", "subject-hi", "handwritten-en", "handwritten-ne", "handwritten-hi"]
+    },
+    {
+      "id": "M5",
+      "level": "beat",
+      "kind": "bandit",
+      "tracks": ["open", "goodreads"],
+      "steps": 10,
+      "rule": "hit rate of thompson >= hit rate of none",
+      "report_only": ["greedy", "steps 5 and 20"]
+    },
+    {
+      "id": "M6",
+      "level": "required",
+      "kind": "protocol",
+      "rule": "every scored run names a split sha256 that matches config/splits.json, and every tuning run read validation users only"
+    },
+    {
+      "id": "S1",
+      "level": "required",
+      "kind": "site_bytes",
+      "page": "/",
+      "max_html_css_js_compressed_bytes": 61440,
+      "max_font_compressed_bytes": 81920,
+      "not_counted": ["images"],
+      "forbid_before_interaction": ["/models/"]
+    },
+    {
+      "id": "S2",
+      "level": "required",
+      "kind": "lighthouse",
+      "pages": ["/", "/book/", "/map/", "/how/"],
+      "preset": "mobile",
+      "min": {"performance": 95, "accessibility": 100, "best-practices": 100, "seo": 95}
+    },
+    {
+      "id": "S3a",
+      "level": "required",
+      "kind": "site_timing",
+      "metric": "first_pass_picks_ms_after_import",
+      "import_rows": 500,
+      "profile": "h2, Chromium, cpu-throttle-4x, DevTools Fast 4G preset (numbers recorded in the run)",
+      "max_warm_ms": 2000,
+      "max_cold_ms": 15000
+    },
+    {
+      "id": "S3b",
+      "level": "required",
+      "kind": "site_timing",
+      "metric": "full_quality_picks_ms_after_import",
+      "import_rows": 500,
+      "profile": "same as S3a",
+      "max_warm_ms": 3000,
+      "report_only": ["cold"]
+    },
+    {
+      "id": "S4",
+      "level": "required",
+      "kind": "site_timing",
+      "metric": "vibe_query_ms_after_load",
+      "profile": "same as S3a",
+      "max_ms": 300
+    },
+    {
+      "id": "S5",
+      "level": "required",
+      "kind": "site_budget",
+      "scope": "site/dist",
+      "max_file_bytes": 26214399,
+      "max_model_part_bytes": 20971520,
+      "max_files": 15000,
+      "max_dist_bytes": 300000000,
+      "forbid_in_wrangler_config": ["routes", "route", "custom_domain", "run_worker_first"],
+      "forbid_tracked": ["site/public/models/"]
+    },
+    {
+      "id": "S6",
+      "level": "required",
+      "kind": "privacy",
+      "allowed_third_party_hosts": ["covers.openlibrary.org", "archive.org", "*.archive.org", "*.us.archive.org", "*.wikipedia.org"],
+      "with_no_external_setting": []
+    },
+    {
+      "id": "S7",
+      "level": "required",
+      "kind": "offline",
+      "rule": "after one visit, the scripted session works with the network off"
+    },
+    {
+      "id": "S8",
+      "level": "required",
+      "kind": "vs_reference",
+      "reference": "https://movie-recommendation-system-topaz.vercel.app/",
+      "metrics": ["time_to_first_recommendation_ms", "first_load_compressed_bytes"],
+      "rule": "ours is lower on both, measured by the same script on the same host on the same day"
+    },
+    {
+      "id": "R1",
+      "level": "required",
+      "kind": "evidence",
+      "rule": "notebooks/finetune.ipynb ran top to bottom on a free Colab T4 in at most 45 minutes, and quickstart.ipynb ran on a free CPU runtime",
+      "evidence_glob": "measurements/*_colab/*"
+    },
+    {
+      "id": "R2",
+      "level": "required",
+      "kind": "evidence",
+      "rule": "the Deploy to Cloudflare button produced a working copy, or the failure is recorded and the README has the manual route",
+      "evidence_glob": "measurements/*_deploy-button/*"
+    },
+    {
+      "id": "R3",
+      "level": "required",
+      "kind": "numbers_check",
+      "files": ["README.md", "docs/*.md", "models/cards/*.md", "data/card.md", "decks/src/seeds/*.js", "site/src/data/scoreboard.json"],
+      "rule": "every number with a metric name next to it matches SCOREBOARD.md or a run"
+    }
+  ]
+}

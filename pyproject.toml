@@ -1,0 +1,56 @@
+# DRAFT from the planning session. PLAN Task 0.2 completes it, checks the newest versions on the
+# day of setup, and creates uv.lock on a host. Never install with bare pip.
+
+[project]
+name = "pustak"
+version = "0.1.0"
+description = "An open book recommender: data, models, evaluation and the export for a static site"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Prashansa Tuladhar" }]
+requires-python = ">=3.13"
+dependencies = [
+  "duckdb",
+  "httpx",
+  "numpy",
+  "optuna",
+  "polars",
+  "pyarrow",
+  "scikit-learn",
+  "scipy",
+  "typer",
+  "umap-learn",
+  "implicit",
+  "sansa",
+]
+
+[project.optional-dependencies]
+# The GPU host and the fine-tuning notebook. Colab reuses its own torch.
+encoder = [
+  "torch",
+  "sentence-transformers",
+  "transformers",
+  "model2vec",
+  "tokenlearn",
+  "onnx",
+  "onnxruntime",
+]
+release = ["huggingface-hub"]
+
+[project.scripts]
+pustak = "pustak.cli:app"
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[build-system]
+requires = ["uv_build"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

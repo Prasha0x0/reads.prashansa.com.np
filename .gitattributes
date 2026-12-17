@@ -1,0 +1,17 @@
+# LF line endings in every checkout: the scripts run on Linux hosts and in CI.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+
+# Binary files
+*.bin binary
+*.onnx binary
+*.safetensors binary
+*.parquet binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.avif binary
+*.woff2 binary
+*.pptx binary
+*.pdf binary

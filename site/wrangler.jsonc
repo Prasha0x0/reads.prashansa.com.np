@@ -1,0 +1,17 @@
+// The Pustak site: Cloudflare Workers with static assets only (no Worker script).
+// Keep this file free of `routes`, `route`, `custom_domain` and `run_worker_first`:
+// the "Deploy to Cloudflare" button copies this folder into other accounts, and a route on a zone
+// they do not own breaks their deploy. The owner deploys with:
+//   npx wrangler deploy --domain reads.prashansa.com.np
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pustak",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "preview_urls": true,
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash"
+  }
+}
