@@ -6,7 +6,7 @@ const { spawnSync } = require("node:child_process");
 const { buildDeck } = require("./lib.js");
 
 const root = path.resolve(__dirname, "..");
-const deckNames = ["explainer", "roadmap", "sample"];
+const deckNames = ["explainer", "showcase"];
 
 function runQualityChecks(file) {
   const roots = [
@@ -39,9 +39,9 @@ function runQualityChecks(file) {
 }
 
 async function main() {
-  const target = process.argv[2] || "sample";
+  const target = process.argv[2] || "all";
   if (process.argv.length > 3 || ![...deckNames, "all"].includes(target)) {
-    throw new Error("Usage: node src/build.js [explainer|roadmap|sample|all]");
+    throw new Error("Usage: node src/build.js [explainer|showcase|all]");
   }
   const names = target === "all" ? deckNames : [target];
   let built = 0;

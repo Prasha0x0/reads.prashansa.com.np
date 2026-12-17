@@ -27,27 +27,27 @@ Use the project's `tools/export.py` script with PowerPoint and pywin32 to export
 "use strict";
 
 module.exports = {
-  title: "Pustak for new developers",
-  footer: "Pustak  |  Developer workshop",
+  title: "How a book finds its reader",
+  footer: "Pustak  |  How a book finds its reader  |  December 2026",
   sections: [
     {
-      title: "Getting started",
+      title: "Meet the reader",
       slides: [
         {
           type: "title",
-          title: "Follow one order",
-          subtitle: "From an incoming file to a sales report",
+          title: "How a book finds its reader",
+          subtitle: "Follow Mira's shelf from import to a pick.",
           byline: "Prashansa Tuladhar",
-          date: "Developer workshop",
+          date: "December 2026",
           visual: "layers",
-          notes: "Introduce the example and explain which parts are illustrative.",
+          notes: "Mira is fictional. Use her shelf to show how local scoring works.",
         },
         {
           type: "statement",
-          title: "Keep the original file",
-          headline: "A replay begins with the input.",
-          body: "Record the file key and arrival time before processing.",
-          notes: "Explain how to find the original input for a failed run.",
+          title: "Start with a known work",
+          headline: "Mira has read Persuasion.",
+          body: "The import matches her edition to a catalogue work.",
+          notes: "Explain why two editions can share a work id.",
         },
       ],
     },
@@ -60,10 +60,10 @@ module.exports = {
           title: "Two useful identifiers",
           columns: ["Name", "Meaning"],
           rows: [
-            ["File key", "Identifies a stored input"],
-            ["Run ID", "Identifies one processing attempt"],
+            ["Work id", "Identifies a book across editions"],
+            ["Run id", "Identifies a build or measurement"],
           ],
-          notes: "Multiple runs may refer to a single stored file.",
+          notes: "Use a work id to follow a book and a run id to find evidence.",
         },
       ],
     },
@@ -100,9 +100,9 @@ Use a string for ordinary text. Use an array of runs to emphasize selected words
 
 ```js
 body: [
-  { text: "Keep the " },
-  { text: "original file", bold: true, color: "bronze" },
-  { text: " for replay." },
+  { text: "Match the " },
+  { text: "work id", bold: true, color: "green" },
+  { text: " before scoring." },
 ]
 ```
 
@@ -112,10 +112,10 @@ A list of points is an array of text values. A point with multiple runs is a nes
 
 ```js
 items: [
-  "Save the original file.",
+  "Review the imported titles.",
   [
-    { text: "Record the " },
-    { text: "file key", bold: true },
+    { text: "Check the " },
+    { text: "author", bold: true },
     { text: "." },
   ],
 ]
@@ -247,12 +247,12 @@ Use up to 10 title words, 16 subtitle words, 8 byline words and 5 date words. Ke
 ```js
 {
   type: "title",
-  title: "From files to decisions",
-  subtitle: "A guide to the four layers of Pustak",
+  title: "How a book finds its reader",
+  subtitle: "Follow a shelf through Pustak.",
   byline: "Prashansa Tuladhar",
-  date: "Developer workshop",
+  date: "December 2026",
   visual: "layers",
-  notes: "Introduce the audience to the example order file.",
+  notes: "Introduce Mira as a fictional reader.",
 }
 ```
 
@@ -265,10 +265,10 @@ Use up to 3 kicker words, 8 title words and 16 subtitle words. Keep the slide un
 ```js
 {
   type: "section",
-  kicker: "Part 2",
-  title: "Find the delay",
-  subtitle: "Separate work in the queue from work in progress.",
-  notes: "Move from the architecture example to the timing example.",
+  kicker: "Book text",
+  title: "Read the description",
+  subtitle: "Find a link between books that have few readers.",
+  notes: "Move from shared reading records to the words that describe a book.",
 }
 ```
 
@@ -285,14 +285,14 @@ Use up to 8 words per label and 3 words per time value. Keep the slide under 60 
 ```js
 {
   type: "agenda",
-  title: "Our 30-minute plan",
+  title: "From shelf to pick",
   items: [
-    { badge: "A", label: "Follow an order", minutes: 10 },
-    { badge: "B", label: "Measure the delay", minutes: 10 },
-    { badge: "C", label: "Choose a change", minutes: 7 },
-    { badge: "Q", label: "Questions", minutes: 3 },
+    { badge: "A", label: "Match a book", minutes: "Import" },
+    { badge: "B", label: "Score a work", minutes: "Model" },
+    { badge: "C", label: "Read a reason", minutes: "Site" },
+    { badge: "Q", label: "Try a shelf", minutes: "Discussion" },
   ],
-  notes: "Reserve the last three minutes for questions.",
+  notes: "Keep the same reader throughout the example.",
 }
 ```
 
@@ -305,11 +305,11 @@ Use up to 14 headline words and 30 body words. With a side card, aim for 10 head
 ```js
 {
   type: "statement",
-  title: "A replay starts with the source",
-  headline: "Keep every original file.",
-  body: "A stored file lets us repeat a failed transformation.",
-  side: { big: "4", label: "layers to trace" },
-  notes: "Explain why preserving the input makes debugging easier.",
+  title: "A reason starts on the shelf",
+  headline: "Name a book that helped this pick.",
+  body: "Mira can check which work contributed to the score.",
+  side: { big: "Why?", label: "Open the reason" },
+  notes: "Trace the named work back to the score.",
 }
 ```
 
@@ -340,15 +340,15 @@ Use `default` or omit `tone` for neutral cards. Use `highlight` for a focal card
 ```js
 {
   type: "cards",
-  title: "Two kinds of storage",
+  title: "Two ways to find a link",
   columns: 2,
   rows: 1,
   cards: [
-    { heading: "Bronze", body: "Preserve the source file.", icon: "FaDatabase", tone: "bronze" },
-    { heading: "Silver", body: "Store validated events.", icon: "FaFilter", tone: "silver" },
+    { heading: "Reading", body: "Find works that share readers.", icon: "FaBook" },
+    { heading: "Text", body: "Compare descriptions.", icon: "FaFileLines", tone: "highlight" },
   ],
-  caption: "Both layers retain the source identifier.",
-  notes: "Describe how a validated row refers back to the original file.",
+  caption: "A work can gain evidence from both sources.",
+  notes: "Use Persuasion to explain the difference between shared readers and shared words.",
 }
 ```
 
@@ -369,16 +369,16 @@ Use up to 3 heading words and 12 body words for 3 or 4 steps. At 5 or 6 steps, u
 ```js
 {
   type: "steps",
-  title: "Build up to a full run",
+  title: "Import a library",
   steps: [
-    { badge: "S0", heading: "Prepare", body: "Choose a test file." },
-    { badge: "S1", heading: "Validate", body: "Check keys and amounts." },
-    { badge: "S2", heading: "Replay", body: "Repeat the same delivery." },
-    { badge: "S3", heading: "Compare", body: "Verify counts and totals." },
+    { badge: "A", heading: "Open", body: "Choose your library file." },
+    { badge: "B", heading: "Match", body: "Find the work for each row." },
+    { badge: "C", heading: "Review", body: "Check uncertain matches." },
+    { badge: "D", heading: "Read", body: "Open a pick and its reason." },
   ],
-  highlight: 3,
-  caption: "Advance only when the previous check passes.",
-  notes: "Explain the expected outcome at each stage.",
+  highlight: 2,
+  caption: "A good match makes the shelf useful for scoring.",
+  notes: "Explain how a reader can check the title and author.",
 }
 ```
 
@@ -436,27 +436,25 @@ Prefer two or three occupied rows for diagrams with sublabels. With four or five
 ```js
 {
   type: "flow",
-  title: "A file starts background work",
+  title: "Where Mira's shelf meets the model",
   cols: 3,
   rows: 3,
   groups: [
-    { label: "Storage", cols: [0, 2], rows: [0, 0], tone: "silver" },
+    { label: "Public files", cols: [0, 2], rows: [0, 0] },
   ],
   nodes: [
-    { id: "b", label: "Bronze", col: 0, row: 0, tone: "bronze" },
-    { id: "s", label: "Silver", col: 2, row: 0, tone: "silver" },
-    { id: "q", label: "Queue", col: 0, row: 2 },
-    { id: "w", label: "Worker", col: 2, row: 2, tone: "dark" },
+    { id: "parts", label: "Model parts", col: 0, row: 0 },
+    { id: "lookup", label: "Lookup files", col: 2, row: 0 },
+    { id: "score", label: "Scorer", col: 0, row: 2, tone: "highlight" },
+    { id: "profile", label: "Local profile", col: 2, row: 2 },
   ],
   edges: [
-    { from: "b", to: "s" },
-    { from: "b", to: "q", label: "File key", dashed: true },
-    { from: "q", to: "s" },
-    { from: "q", to: "w" },
-    { from: "w", to: "s", dashed: true },
+    { from: "parts", to: "score", label: "Load parts" },
+    { from: "lookup", to: "profile", label: "Match works", dashed: true },
+    { from: "profile", to: "score" },
   ],
-  caption: "A request identifies the file to process.",
-  notes: "The queue carries the file key. The worker reads the original data.",
+  caption: "The scorer reads the profile on Mira's device.",
+  notes: "Locate the point where public files meet the private shelf.",
 }
 ```
 
@@ -465,23 +463,23 @@ A one-row pipeline can use the following arrangement.
 ```js
 {
   type: "flow",
-  title: "How data reaches the app",
+  title: "From a shelf to a reason",
   cols: 5,
   rows: 1,
   nodes: [
-    { id: "source", label: "Source", col: 0, row: 0 },
-    { id: "dti", label: "DTI", col: 1, row: 0, tone: "bronze" },
-    { id: "clean", label: "Clean tables", col: 2, row: 0, tone: "silver" },
-    { id: "metrics", label: "Metrics", col: 3, row: 0, tone: "gold" },
-    { id: "app", label: "App", col: 4, row: 0, tone: "insights" },
+    { id: "file", label: "Library", col: 0, row: 0 },
+    { id: "match", label: "Import", col: 1, row: 0 },
+    { id: "profile", label: "Profile", col: 2, row: 0 },
+    { id: "rank", label: "Score", col: 3, row: 0 },
+    { id: "pick", label: "Pick", col: 4, row: 0, tone: "highlight" },
   ],
   edges: [
-    { from: "source", to: "dti" },
-    { from: "dti", to: "clean" },
-    { from: "clean", to: "metrics" },
-    { from: "metrics", to: "app" },
+    { from: "file", to: "match" },
+    { from: "match", to: "profile" },
+    { from: "profile", to: "rank" },
+    { from: "rank", to: "pick" },
   ],
-  notes: "Follow the source data through each stage to the application.",
+  notes: "Follow one matched work into the scorer and the reason.",
 }
 ```
 
@@ -534,25 +532,25 @@ Use up to 3 words per category or series, 7 words for `unit`, 7 characters for `
 ```js
 {
   type: "chart",
-  title: "The update ran almost as long",
+  title: "Where did a hidden like appear?",
   chart: {
     kind: "barH",
-    categories: ["Full load", "Update"],
-    series: [{ name: "Duration", values: [118, 108] }],
-    unit: "Elapsed minutes",
-    highlight: 1,
-    axisMax: 130,
-    majorUnit: 20,
+    categories: ["Early hits", "Later hits"],
+    series: [{ name: "Works", values: [2, 1] }],
+    unit: "Works in a fictional example",
+    highlight: 0,
+    axisMax: 3,
+    majorUnit: 1,
     valueFormat: "0",
   },
   side: {
-    big: "91.5%",
-    label: "of the full-load duration",
-    body: "The update took 108 minutes against 118 minutes.",
+    big: "Early",
+    label: "More credit per hit",
+    body: "NDCG gives more credit to a hit near the top.",
   },
-  caption: "Compare the two elapsed durations from the same benchmark.",
-  source: "Source: example benchmark.",
-  notes: "Explain the benchmark conditions and its limitations.",
+  caption: "A reader sees an early hit sooner.",
+  source: "Fictional teaching example.",
+  notes: "These counts illustrate the metric. Use run values for a measured result.",
 }
 ```
 
@@ -569,14 +567,14 @@ Use up to 7 characters for `big`, 5 words for `label` and 9 words for `sub`. For
 ```js
 {
   type: "stats",
-  title: "One batch has three possible outcomes",
+  title: "What is on Mira's shelf?",
   stats: [
-    { big: "840", label: "accepted rows" },
-    { big: "110", label: "review cases", tone: "highlight" },
-    { big: "50", label: "rejected rows", tone: "dark" },
+    { big: "5", label: "shelf books" },
+    { big: "2", label: "classics", tone: "highlight" },
+    { big: "1", label: "science book" },
   ],
-  caption: "Illustrative counts from a 1,000-row batch.",
-  notes: "The three outcomes are mutually exclusive and sum to one thousand.",
+  caption: "Mira is a fictional reader.",
+  notes: "The classics and science book are part of the shelf total.",
 }
 ```
 
@@ -591,18 +589,18 @@ Use up to 5 heading words, 9 words per bullet and 16 words for the verdict. Pref
 ```js
 {
   type: "compare",
-  title: "How a repeat delivery changes the result",
+  title: "What changes with the model?",
   left: {
-    heading: "Append every copy",
-    items: ["Write the event twice.", "Count its payment twice."],
+    heading: "Shared catalogue",
+    items: ["Keep matched work ids.", "Reuse the search index."],
   },
   right: {
-    heading: "Check event identity",
-    items: ["Recognize the existing version.", "Keep the payment total stable."],
+    heading: "Selected model",
+    items: ["Load its vectors and neighbours.", "Score the shelf again."],
     tone: "highlight",
   },
-  verdict: "Replay a test file and check the resulting total.",
-  notes: "An event key must distinguish a duplicate from a correction.",
+  verdict: "The same shelf can produce different picks.",
+  notes: "Both versions use the same catalogue. Their reading data differs.",
 }
 ```
 
@@ -633,13 +631,13 @@ Use a column object with `shortPath: true` to remove directory prefixes from dis
 
 ```js
 columns: [
-  "ID",
-  "Finding",
+  "Topic",
+  "Question",
   { label: "Location", shortPath: true },
 ]
 ```
 
-For example, `src/pipelines/orders/ingest_source.py:219` appears as `ingest_source.py:219`. Windows paths with backslashes are supported. Preserve the line reference in the supplied value.
+For example, `docs/ARCHITECTURE.md:1` appears as `ARCHITECTURE.md:1`. Windows paths with backslashes are supported. Preserve the line reference in the supplied value.
 
 The library adds the original locations to the speaker notes of the corresponding page. A location already present in the supplied notes is not repeated.
 
@@ -684,20 +682,20 @@ Keep the slide under 90 visible words or move detailed data into an appendix.
 ```js
 {
   type: "table",
-  title: "Where an update can lose rows",
+  title: "Where to check a claim",
   columns: [
-    "ID",
-    "Finding",
+    "Topic",
+    "Question",
     { label: "Location", shortPath: true },
   ],
   widths: [12, 50, 38],
   rows: [
-    ["R1", "A missing key prevents matching.", "src/orders/ingest_source.py:219"],
-    ["R2", "An empty batch hides a failure.", "src/orders/validate_batch.py:84"],
+    ["Data", "Which source supplied the ratings?", "docs/DATA.md:1"],
+    ["Test", "Which books enter the ranking?", "docs/EVALUATION.md:1"],
   ],
   firstColBold: true,
-  caption: "Illustrative findings for a code review.",
-  notes: "Explain how each condition could affect the example pipeline.",
+  caption: "Start with the guide for the claim.",
+  notes: "The data guide covers rights. The evaluation guide defines the test.",
 }
 ```
 
@@ -710,13 +708,13 @@ Use up to 3 words for a phase label, 4 for the timing and 6 per milestone. For 4
 ```js
 {
   type: "timeline",
-  title: "A three-week experiment",
+  title: "From import to full picks",
   phases: [
-    { label: "Measure", when: "Week 1", items: ["Collect run timings."], tone: "highlight" },
-    { label: "Test", when: "Week 2", items: ["Replay one file."] },
-    { label: "Decide", when: "Week 3", items: ["Review the evidence."], tone: "dark" },
+    { label: "Import", when: "On file selection", items: ["Match the works."], tone: "highlight" },
+    { label: "First picks", when: "After matching", items: ["Use short vectors."] },
+    { label: "Full picks", when: "After parts load", items: ["Replace the whole list."], tone: "dark" },
   ],
-  notes: "The phases are proposals. Confirm owners and dates with the team.",
+  notes: "Explain why the browser can show a complete first list early.",
 }
 ```
 
@@ -731,17 +729,17 @@ Use up to 2 short words per label, 12 words per explanation, 4 words for the cal
 ```js
 {
   type: "chips",
-  title: "Give every record an outcome",
+  title: "Read an import result",
   chips: [
-    { label: "Accept", tone: "ok", text: "The required fields are valid." },
-    { label: "Review", tone: "review", text: "The versions disagree." },
-    { label: "Reject", tone: "retake", text: "The event key is missing." },
+    { label: "Matched", tone: "ok", text: "The row identifies a catalogue work." },
+    { label: "Review", tone: "review", text: "Check the title and author." },
+    { label: "Missing", tone: "retake", text: "The lookup found no work." },
   ],
   callout: {
-    heading: "Keep the reason",
-    body: "Record the decision with the original row.",
+    heading: "Check the edition",
+    body: "A translation can share a work id with another edition.",
   },
-  notes: "Explain the difference between an ambiguous record and an invalid one.",
+  notes: "Use the import review to explain uncertain matches.",
 }
 ```
 
@@ -756,14 +754,14 @@ Use up to 3 words for `lang`, 12 words per explanation point and 60 visible pros
 ```js
 {
   type: "code",
-  title: "Count validated events",
-  lang: "SQL",
-  code: "SELECT COUNT(*) AS events\nFROM silver_orders;",
+  title: "Check the results",
+  lang: "Shell",
+  code: "uv run pustak scoreboard --check --report SCOREBOARD.md",
   explain: [
-    "Read the validated order table.",
-    "Compare the count before and after a replay.",
+    "Collect the finished run metrics.",
+    "Read the target lines and any deferred checks.",
   ],
-  notes: "Check the event definition before treating this as a business count.",
+  notes: "Find the track and run that support a result before using it.",
 }
 ```
 
@@ -776,10 +774,10 @@ Use up to 28 quotation words and 10 attribution words. Keep the slide under 48 w
 ```js
 {
   type: "quote",
-  title: "A question for the design review",
-  quote: "What would happen if the same file arrived twice?",
+  title: "A question about a pick",
+  quote: "Which book on Mira's shelf helped this work reach her list?",
   by: "Workshop discussion prompt",
-  notes: "Invite the group to identify which results should stay unchanged.",
+  notes: "Ask the group where they would look for the contribution.",
 }
 ```
 
@@ -805,16 +803,16 @@ Use up to 3 words per axis label and 3 short words per item. Prefer 4 to 8 items
 ```js
 {
   type: "matrix",
-  title: "Which improvement comes first?",
+  title: "Which reader test comes first?",
   xLabel: "Effort",
   yLabel: "Impact",
   items: [
-    { label: "Queue metrics", x: 0.2, y: 0.8, tone: "dark" },
-    { label: "Worker scaling", x: 0.75, y: 0.75, tone: "insights" },
-    { label: "Rename logs", x: 0.2, y: 0.2, tone: "silver" },
-    { label: "New scheduler", x: 0.8, y: 0.2, tone: "gold" },
+    { label: "Check matches", x: 0.2, y: 0.8, tone: "highlight" },
+    { label: "Repeat training", x: 0.75, y: 0.75 },
+    { label: "Read labels", x: 0.2, y: 0.2 },
+    { label: "Redraw map", x: 0.8, y: 0.2 },
   ],
-  notes: "These positions are discussion estimates. Invite the team to challenge them.",
+  notes: "These positions are workshop estimates. Ask which reader need changes a priority.",
 }
 ```
 
@@ -829,15 +827,15 @@ Use up to 13 words for the headline and 12 per action. With two link cards, keep
 ```js
 {
   type: "closing",
-  title: "Choose the first test",
-  headline: "Agree on one file and one expected result.",
+  title: "Try your own shelf",
+  headline: "Open a book and check its reason.",
   points: [
-    "Choose a representative test batch.",
-    "Record the current total.",
-    "Replay the batch and compare.",
+    "Find a work you have read.",
+    "Review the match.",
+    "Follow one pick back to the shelf.",
   ],
-  links: ["Workshop exercise", "Appendix | Replay checks"],
-  notes: "Ask for an owner and a date for the first controlled replay.",
+  links: ["Project README", "Appendix | Metrics"],
+  notes: "Direct the reader to the README for the live site and notebook.",
 }
 ```
 
@@ -852,15 +850,15 @@ Omit `side` to give the picture the full content width. The library centers the 
 ```js
 {
   type: "image",
-  title: "Find a failed run",
-  image: "assets/app/run-history.png",
-  alt: "The run history lists each run ID, start time and status. One row shows Failed.",
-  caption: "Use the run ID to find the log for this attempt.",
+  title: "Find a book on the map",
+  image: "assets/app/taste-map.png",
+  alt: "A group of nearby work points on the Pustak taste map.",
+  caption: "Select a point to inspect a book.",
   side: [
-    "Find the row with the Failed status.",
-    "Copy its run ID.",
+    "Find a cluster label.",
+    "Open a work near that label.",
   ],
-  notes: "Show how to distinguish two attempts to process the same file.",
+  notes: "Ask whether the description helps explain the location.",
 }
 ```
 
@@ -872,8 +870,8 @@ Each annotation requires `kind`, `text`, `x`, `y` and `w`. The height is fixed a
 
 ```js
 extras: [
-  { kind: "tag", text: "Illustrative data", x: 730, y: 415, w: 175 },
-  { kind: "note", text: "One test batch", x: 50, y: 440, w: 190 },
+  { kind: "tag", text: "Fictional shelf", x: 730, y: 415, w: 175 },
+  { kind: "note", text: "Mira's books", x: 50, y: 440, w: 190 },
 ]
 ```
 
