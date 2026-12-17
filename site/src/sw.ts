@@ -13,6 +13,7 @@ interface Scope {
   clients: { claim(): Promise<void> };
   addEventListener(type: 'install' | 'activate', fn: (event: LifetimeEvent) => void): void;
   addEventListener(type: 'fetch', fn: (event: FetchEvent) => void): void;
+  addEventListener(type: 'message', fn: (event: MessageEvent & LifetimeEvent) => void): void;
 }
 
 const scope = globalThis as unknown as Scope;
@@ -25,8 +26,16 @@ const previousKey = '/models/.previous-manifest';
 const pages = new Set(PRECACHE.filter(path => path.endsWith('/') || path.endsWith('.html')));
 
 function suitable(path: string, response: Response): boolean {
-  if (!response.ok || response.status === 206 || response.redirected || response.type !== 'basic') {
+  const missingPage = path === '/404.html' && response.status === 404;
+  if ((!response.ok && !missingPage) || response.status === 206 || response.type !== 'basic') {
     return false;
+  }
+  if (response.redirected) {
+    const final = new URL(response.url);
+    if (!pages.has(path) || final.origin !== scope.location.origin ||
+        final.pathname.replace(/\/$/, '') !== path.replace(/\.html$/, '').replace(/\/$/, '')) {
+      return false;
+    }
   }
   const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? '';
   if (pages.has(path) || path.endsWith('.html')) return mime === 'text/html';
@@ -49,7 +58,11 @@ function cached(name: string, path: string) {
 
 async function save(name: string, path: string, response: Response) {
   if (!suitable(path, response)) return;
-  await (await caches.open(name)).put(path, response.clone());
+  const copy = response.clone();
+  const value = copy.redirected ? new Response(copy.body, {
+    status: copy.status, statusText: copy.statusText, headers: copy.headers,
+  }) : copy;
+  await (await caches.open(name)).put(path, value);
 }
 
 interface Release {
@@ -89,6 +102,7 @@ let current: Release | undefined;
 let previous: Release | undefined;
 let initialized = false;
 let pending = Promise.resolve();
+let generation = 0;
 
 function ordered<T>(fn: () => Promise<T>) {
   const result = pending.then(fn);
@@ -133,11 +147,16 @@ async function remember(response: Response) {
 }
 
 scope.addEventListener('install', event => {
-  event.waitUntil(Promise.all(PRECACHE.map(async path => {
-    const response = await fetch(path, { cache: 'reload' });
-    if (!suitable(path, response)) throw new Error(`Could not cache ${path}`);
-    await save(shellCache, path, response);
-  })));
+  event.waitUntil((async () => {
+    const settled = await Promise.allSettled(PRECACHE.map(async path => {
+      const response = await fetch(path, { cache: 'reload', signal: AbortSignal.timeout(20_000) });
+      if (!suitable(path, response)) throw new Error(`Unexpected response ${response.status} at ${response.url}`);
+      await save(shellCache, path, response);
+    }));
+    settled.forEach((result, index) => {
+      if (result.status === 'rejected') console.warn('Offline file unavailable', PRECACHE[index], String(result.reason));
+    });
+  })());
 });
 
 scope.addEventListener('activate', event => {
@@ -150,8 +169,34 @@ scope.addEventListener('activate', event => {
   })());
 });
 
+scope.addEventListener('message', event => {
+  const port = event.ports[0];
+  if (!port) return;
+  if (event.data === 'precache-status') {
+    event.waitUntil((async () => {
+      const missing = await Promise.all(PRECACHE.map(async path =>
+        await cached(shellCache, path) ? null : path));
+      port.postMessage({ missing: missing.filter(Boolean) });
+    })());
+  } else if (event.data === 'clear-caches') {
+    generation++;
+    event.waitUntil(ordered(async () => {
+      try {
+        const names = (await caches.keys()).filter(name => name.startsWith('pustak-'));
+        await Promise.all(names.map(name => caches.delete(name)));
+        current = previous = undefined;
+        initialized = false;
+        port.postMessage({ ok: true });
+      } catch {
+        port.postMessage({ ok: false });
+      }
+    }));
+  }
+});
+
 async function networkFirst(request: Request, path: string) {
   const manifest = path === manifestPath;
+  const started = generation;
   let response: Response;
   try {
     response = await fetch(request, { cache: 'no-store' });
@@ -160,12 +205,11 @@ async function networkFirst(request: Request, path: string) {
     if (fallback) return fallback;
     throw error;
   }
-  try {
-    if (manifest) await ordered(() => remember(response));
+  await ordered(async () => {
+    if (generation !== started) return;
+    if (manifest) await remember(response);
     else if (!new URL(request.url).search) await save(shellCache, path, response);
-  } catch {
-    // Quota and storage errors must leave the network response usable.
-  }
+  }).catch(() => {});
   return response;
 }
 
@@ -177,6 +221,7 @@ function owner(path: string) {
 }
 
 async function cacheFirst(request: Request, path: string, model: boolean) {
+  const started = generation;
   const built = model ? await ordered(async () => { await initialize(); return owner(path); })
     .catch(() => undefined) : undefined;
   const name = model ? built && modelPrefix + built : shellCache;
@@ -187,7 +232,7 @@ async function cacheFirst(request: Request, path: string, model: boolean) {
   const response = await fetch(request);
   if (name) {
     await ordered(async () => {
-      if (!model || owner(path) === built) await save(name, path, response);
+      if (started === generation && (!model || owner(path) === built)) await save(name, path, response);
     }).catch(() => {});
   }
   return response;
@@ -201,7 +246,7 @@ scope.addEventListener('fetch', event => {
   if (pages.has(path) || path === manifestPath || path === '/manifest.webmanifest') {
     event.respondWith(networkFirst(request, path));
   } else if (!url.search && (path.startsWith('/_astro/') || path === '/favicon.svg' ||
-      path.startsWith('/icons/') || /^\/models\/(?:shared|open|goodreads)\/.+\.(json|bin)$/.test(path))) {
+      path.startsWith('/icons/') || /^\/models\/(?:shared|open|goodreads)\/.+\.(json|bin|png)$/.test(path))) {
     event.respondWith(cacheFirst(request, path, path.startsWith('/models/')));
   }
 });

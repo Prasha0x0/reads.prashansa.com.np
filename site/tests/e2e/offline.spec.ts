@@ -1,16 +1,34 @@
 import { expect, test, type Page } from '@playwright/test';
 
+test.use({ serviceWorkers: 'allow' });
+
 async function controlled(page: Page) {
   await page.goto('/about/');
+  expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
   await page.keyboard.press('Tab');
+  await page.waitForFunction(async () => Boolean(await navigator.serviceWorker.getRegistration()),
+    undefined, { timeout: 8_000 });
+  await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    if (!registration.active) throw Error('No active offline worker.');
+    const channel = new MessageChannel();
+    const status = new Promise<{ missing: string[] }>((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error('Offline worker did not report its precache.')), 5000);
+      channel.port1.onmessage = event => {
+        clearTimeout(timer);
+        channel.port1.close();
+        resolve(event.data);
+      };
+    });
+    registration.active.postMessage('precache-status', [channel.port2]);
+    const { missing } = await status;
+    if (missing.length) throw Error(`Missing from precache: ${missing.join(', ')}`);
+  });
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 }
 
 test('install caches only page shells and their direct styles and entry scripts', async ({ page }) => {
-  await page.goto('/about/');
-  expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
-  await page.keyboard.press('Tab');
-  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await controlled(page);
   const paths = await page.evaluate(async () => {
     const name = (await caches.keys()).find(key => key.startsWith('pustak-site-'))!;
     return (await (await caches.open(name)).keys()).map(key => new URL(key.url).pathname);

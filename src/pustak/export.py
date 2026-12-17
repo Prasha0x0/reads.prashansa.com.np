@@ -30,7 +30,7 @@ from pustak.vectors import vector_path
 type Manifest = dict
 TRACKS = ("open", "goodreads")
 RELEASES = "https://github.com/Prasha0x0/reads.prashansa.com.np/releases/download"
-HASHED = re.compile(r"[\w-]+\.[0-9a-f]{10}(?:\.[0-9]+)*\.(?:bin|json)")
+HASHED = re.compile(r"[\w-]+\.[0-9a-f]{10}(?:\.[0-9]+)*\.(?:bin|json)|map\.[0-9a-f]{10}\.png")
 
 
 def json_bytes(value: object) -> bytes:
@@ -55,7 +55,8 @@ class Writer:
         if len(data) > wire.LIMIT:
             raise ValueError(f"{group}{part} exceeds 20 MiB")
         entry = _record("", data)
-        name = f"{group}.{entry['sha256'][:10]}{part}.{suffix}"
+        stem = "map" if group == "map_png" else group
+        name = f"{stem}.{entry['sha256'][:10]}{part}.{suffix}"
         entry.update(path=f"{self.folder}/{name}", **fields)
         target = self.root / entry["path"]
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -120,8 +121,6 @@ def _shared(writer: Writer, cat: pl.DataFrame) -> None:
                 else:
                     bucket = key % 64
                 mapping = maps[group][bucket]
-                # A key shared by two works cannot match reliably: drop it from the map
-                # (the import then falls back to the title and author key) and count it.
                 if mapping.setdefault(key, i) != i:
                     ambiguous[group].add((bucket, key))
         if year is not None and year < 1950:
@@ -220,6 +219,8 @@ def _query(
 def _version(
     root: Path, track: str, cat: pl.DataFrame, options: dict, scratch: Path, records: list[dict]
 ) -> dict:
+    from pustak.layout import render_png
+
     ids = list(options.get("runs", []))
     hp = options.get("params")
     if hp is None:
@@ -293,6 +294,9 @@ def _version(
         raise ValueError("Map rows and catalogue ids differ")
     triples = np.column_stack((coords, clusters)).astype("<u2")
     writer.put("map", wire.pack("map", len(v), 3, triples.tobytes()), "bin")
+    png = scratch / f"{track}-map.png"
+    render_png(coords, clusters, png)
+    writer.put("map_png", png.read_bytes(), "png")
     labels = json.loads((folder / "labels.json").read_bytes())
     if track not in labels:
         raise FileNotFoundError(f"Missing cluster labels for {track}")

@@ -76,11 +76,38 @@ class Picks extends HTMLElement {
     this.retry.hidden = false;
   }
 
+  private previewVote(card: HTMLElement, row: CatalogueRow, reward: 0 | 1,
+                      rows: Map<number, CatalogueRow>, picks: Map<number, Pick>) {
+    const index = Array.from(this.grid.children).indexOf(card);
+    const focused = card.contains(document.activeElement);
+    const subjects = new Set(row.subjects);
+    const reasons = new Set(picks.get(row.id)?.reasons.map(reason => reason.book));
+    card.remove();
+    const ranked = [...this.grid.querySelectorAll('article')].map(node => {
+      const id = Number(node.dataset.id);
+      const other = rows.get(id);
+      let overlap = other?.authors && other.authors === row.authors ? 2 : 0;
+      overlap += other?.subjects.filter(subject => subjects.has(subject)).length ?? 0;
+      overlap += picks.get(id)?.reasons.filter(reason => reasons.has(reason.book)).length ?? 0;
+      return { node, overlap };
+    });
+    // Use the visible books' metadata until the scorer has incorporated the vote.
+    ranked.sort((a, b) => reward ? b.overlap - a.overlap : a.overlap - b.overlap);
+    this.grid.replaceChildren(...ranked.map(entry => entry.node));
+    if (focused) {
+      const next = ranked[Math.min(index, ranked.length - 1)]?.node;
+      (next?.querySelector<HTMLElement>(`[data-action="${reward ? 'up' : 'down'}"]`) ?? this.status)
+        .focus({ preventScroll: true });
+    }
+    this.status.textContent = 'Updating picks for your vote.';
+  }
+
   private async render(result: Result) {
     const ticket = ++this.renderNumber;
     const current = () => ticket === this.renderNumber && latest?.req === result.req;
     try {
       const ids = new Set<number>();
+      const picks = new Map(result.picks.map(pick => [pick.id, pick]));
       for (const pick of result.picks) {
         ids.add(pick.id);
         for (const reason of pick.reasons) ids.add(reason.book);
@@ -116,7 +143,6 @@ class Picks extends HTMLElement {
         image.height = 216;
         image.loading = 'lazy';
         image.referrerPolicy = 'no-referrer';
-        // covers.ts owns external covers: it swaps in the Open Library image only when allowed.
         image.dataset.cover = String(row.coverId ?? '');
         image.dataset.title = title;
         image.dataset.author = author;
@@ -148,9 +174,7 @@ class Picks extends HTMLElement {
           button.dataset.action = reward ? 'up' : 'down';
           button.onclick = () => {
             this.voting = true;
-            const next = card.nextElementSibling ?? card.previousElementSibling;
-            card.remove();
-            (next?.querySelector<HTMLElement>(`[data-action="${button.dataset.action}"]`) ?? this.status).focus();
+            this.previewVote(card, row, reward, rows, picks);
             void vote(row.id, reward).catch(() => this.error('Your vote could not be saved.'));
           };
           actions.append(button);

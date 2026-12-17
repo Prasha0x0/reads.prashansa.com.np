@@ -82,20 +82,17 @@ test('reader_books_highlighted', async ({ page, request }) => {
   await expect.poll(() => page.evaluate(() => window.__pustakMap?.highlighted)).toBe(0);
 });
 
-test('no_webgl2_shows_static_png', async ({ page, context, request }) => {
-  const m = await manifest(request);
-  const [version, model] = selected(m);
-  const png = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
-    'base64',
-  );
-  const path = `${version}/map.png`;
-  model.files.map = [
-    ...model.files.map.filter(file => !file.path.endsWith('.png')),
-    { path, bytes: png.length, sha256: createHash('sha256').update(png).digest('hex') },
-  ];
-  await context.route('**/models/manifest.json', route => route.fulfill({ json: m }));
-  await context.route(`**/models/${path}`, route => route.fulfill({ contentType: 'image/png', body: png }));
+test('no_webgl2_shows_static_png', async ({ page, request }) => {
+  const [version, model] = selected(await manifest(request));
+  expect(model.files.map_png).toHaveLength(1);
+  const [record] = model.files.map_png;
+  const path = `/models/${record.path}`;
+  expect(record.path).toBe(`${version}/map.${record.sha256.slice(0, 10)}.png`);
+  const response = await request.get(path);
+  expect(response.ok()).toBeTruthy();
+  const bytes = await response.body();
+  expect(bytes.length).toBe(record.bytes);
+  expect(createHash('sha256').update(bytes).digest('hex')).toBe(record.sha256);
   await page.addInitScript(() => {
     const original = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = new Proxy(original, {
@@ -107,7 +104,8 @@ test('no_webgl2_shows_static_png', async ({ page, context, request }) => {
   await page.goto('/map/');
   const image = page.locator('#map-fallback');
   await expect(image).toBeVisible();
-  await expect(image).toHaveAttribute('src', `/models/${path}`);
-  await expect.poll(() => image.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBe(1);
+  await expect(image).toHaveAttribute('src', path);
+  expect(await image.evaluate(el => [(el as HTMLImageElement).naturalWidth, (el as HTMLImageElement).naturalHeight]))
+    .toEqual([1024, 1024]);
   await expect(page.locator('#taste-map')).toBeHidden();
 });

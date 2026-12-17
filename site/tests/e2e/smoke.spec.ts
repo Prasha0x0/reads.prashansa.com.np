@@ -29,6 +29,8 @@ test('home stays idle until a reader interacts', async ({ page, context }) => {
   });
   await page.goto('/', { waitUntil: 'networkidle' });
   await page.evaluate(() => new Promise<void>(resolve => requestIdleCallback(() => resolve())));
-  await expect(page.getByRole('searchbox')).toBeVisible();
+  await expect(page.getByRole('combobox', {
+    name: 'A book you love, or what you are in the mood for',
+  })).toBeVisible();
   expect(models).toEqual([]);
 });

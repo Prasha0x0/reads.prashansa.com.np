@@ -151,6 +151,39 @@ function deleteDatabase(): Promise<void> {
 
 async function deleteCaches() {
   if (!('caches' in globalThis)) return;
+  const registration = await globalThis.navigator?.serviceWorker?.getRegistration();
+  const installing = registration?.installing;
+  if (installing) {
+    await new Promise<void>(resolve => {
+      const check = () => {
+        if (installing.state === 'installing') return;
+        installing.removeEventListener('statechange', check);
+        resolve();
+      };
+      installing.addEventListener('statechange', check);
+      check();
+    });
+  }
+  const worker = registration?.active;
+  if (worker) {
+    const channel = new MessageChannel();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(Error('Offline worker did not answer.')), 8000);
+        channel.port1.onmessage = event => {
+          clearTimeout(timer);
+          if (event.data?.ok) resolve();
+          else reject(Error('Offline files could not be deleted.'));
+        };
+        worker.postMessage('clear-caches', [channel.port2]);
+      });
+      return;
+    } catch {
+      // A page can still be controlled by a worker from an older deployment.
+    } finally {
+      channel.port1.close();
+    }
+  }
   const names = (await caches.keys()).filter(name => name.startsWith('pustak-'));
   await Promise.all(names.map(name => caches.delete(name)));
 }

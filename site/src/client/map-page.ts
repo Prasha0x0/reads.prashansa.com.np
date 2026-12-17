@@ -1,6 +1,7 @@
 import type { Profile, Settings, Version } from '../lib/types.ts';
 import type { MapReply } from '../workers/map-data.ts';
 import { loadProfile, loadSettings } from '../lib/profile.ts';
+import { loadManifest } from '../lib/manifest.ts';
 import { inkColors, paperColors, renderMap } from '../components/map/renderer.ts';
 import { placeLabels } from '../components/map/labels.ts';
 
@@ -76,6 +77,29 @@ class PustakMap extends HTMLElement {
     input.value = detail.textContent = '';
     status.textContent = 'Loading the taste map.';
     const gl = canvas.getContext('webgl2', { depth: true, alpha: true });
+    if (!gl) {
+      void loadManifest().then(manifest => {
+        if (session.signal.aborted) return;
+        const model = version ? manifest.versions[version] :
+          Object.values(manifest.versions).find(entry => entry?.default);
+        const png = model?.files.map_png?.[0] ?? model?.files.map?.find(file => file.path.endsWith('.png'));
+        if (!png) {
+          status.textContent = 'This browser cannot draw the interactive map. This version has no static image.';
+          return;
+        }
+        image.addEventListener('load', () => {
+          image.hidden = false;
+          status.textContent = 'Static view of the taste map.';
+        }, { once: true, ...options });
+        image.addEventListener('error', () => {
+          status.textContent = 'The static map could not be loaded.';
+        }, { once: true, ...options });
+        image.src = `/models/${png.path}`;
+      }).catch(() => {
+        if (!session.signal.aborted) status.textContent = 'The map files could not be loaded.';
+      });
+      return;
+    }
     const data = new Worker(new URL('../workers/map-data.ts', import.meta.url), { type: 'module' });
     let search: Worker | undefined;
     let hoverToken = 0;
@@ -131,14 +155,6 @@ class PustakMap extends HTMLElement {
       if (session.signal.aborted) return;
       if (message.type === 'error') {
         status.textContent = message.message;
-      } else if (message.type === 'fallback') {
-        if (message.path) {
-          image.src = message.path;
-          image.hidden = false;
-          status.textContent = 'Static view of the taste map.';
-        } else {
-          status.textContent = 'This browser cannot draw the interactive map. This version has no static image.';
-        }
       } else if (message.type === 'rows') {
         if (message.purpose === 'hover') {
           if (message.token === hoverToken) detail.textContent = message.titles[0]?.[1] ?? '';
@@ -159,7 +175,7 @@ class PustakMap extends HTMLElement {
           });
           results.append(button);
         }
-      } else {
+      } else if (message.type !== 'fallback') {
         for (const cluster of message.clusters) {
           const item = document.createElement('li');
           const swatch = document.createElement('i');
@@ -170,7 +186,6 @@ class PustakMap extends HTMLElement {
           list.append(item);
         }
         summary.hidden = false;
-        if (!gl) return;
         stage.hidden = tools.hidden = false;
         const labels = placeLabels(layer, message.clusters);
         try {
@@ -189,7 +204,7 @@ class PustakMap extends HTMLElement {
         }
       }
     };
-    data.postMessage({ type: 'load', version, interactive: Boolean(gl) });
+    data.postMessage({ type: 'load', version, interactive: true });
   }
 }
 

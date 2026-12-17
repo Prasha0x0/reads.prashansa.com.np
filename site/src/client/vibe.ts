@@ -1,46 +1,13 @@
 import '../styles/vibe.css';
 import { lookup } from './catalogue.ts';
 import { ready, settings, score as requestScore } from './store.ts';
+import { loadManifest } from '../lib/manifest.ts';
 import type { Pick, Version } from '../lib/types.ts';
-
-function encode(text: string, version: Version, signal: AbortSignal): Promise<Float32Array> {
-  return new Promise((resolve, reject) => {
-    signal.throwIfAborted();
-    const worker = new Worker(new URL('../workers/query.ts', import.meta.url), { type: 'module' });
-    function finish() {
-      worker.terminate();
-      signal.removeEventListener('abort', abort);
-    }
-    function abort() {
-      finish();
-      reject(signal.reason);
-    }
-    signal.addEventListener('abort', abort, { once: true });
-    worker.onmessage = ({ data }) => {
-      if (data?.type === 'vector') {
-        finish();
-        resolve(data.vector);
-      } else if (data?.type === 'error') {
-        finish();
-        reject(new Error(String(data.what)));
-      }
-    };
-    worker.onerror = worker.onmessageerror = () => {
-      finish();
-      reject(new Error('Mood search could not load. Try again.'));
-    };
-    try {
-      worker.postMessage({ type: 'encode', text, version });
-    } catch (error) {
-      finish();
-      reject(error);
-    }
-  });
-}
 
 export class PustakVibe extends HTMLElement {
   private run?: AbortController;
   private lifetime?: AbortController;
+  private encoder?: Worker;
 
   connectedCallback() {
     this.lifetime = new AbortController();
@@ -51,6 +18,11 @@ export class PustakVibe extends HTMLElement {
     }, { signal });
     document.addEventListener('pustak:settings-changed', () => this.restore(), { signal });
     document.addEventListener('pustak:reset-picks', () => this.restore(), { signal });
+    document.addEventListener('pustak:clearing', () => {
+      this.restore();
+      this.encoder?.terminate();
+      this.encoder = undefined;
+    }, { signal });
     document.querySelector('#book-search')?.addEventListener('input', () => this.restore(), { signal });
   }
 
@@ -64,6 +36,36 @@ export class PustakVibe extends HTMLElement {
   disconnectedCallback() {
     this.lifetime?.abort();
     this.restore();
+    this.encoder?.terminate();
+    this.encoder = undefined;
+  }
+
+  private encode(text: string, version: Version, signal: AbortSignal): Promise<Float32Array> {
+    signal.throwIfAborted();
+    const worker = this.encoder ??= new Worker(new URL('../workers/query.ts', import.meta.url), { type: 'module' });
+    return new Promise((resolve, reject) => {
+      const listeners = new AbortController();
+      const options = { signal: listeners.signal };
+      const fail = (error: unknown) => {
+        listeners.abort();
+        worker.terminate();
+        this.encoder = undefined;
+        reject(error);
+      };
+      signal.addEventListener('abort', () => fail(signal.reason), options);
+      worker.addEventListener('message', ({ data }) => {
+        if (data?.type === 'error') fail(new Error(String(data.what)));
+        if (data?.type === 'vector') {
+          listeners.abort();
+          resolve(data.vector);
+        }
+      }, options);
+      const failed = () => fail(new Error('Mood search could not load. Try again.'));
+      worker.addEventListener('error', failed, options);
+      worker.addEventListener('messageerror', failed, options);
+      try { worker.postMessage({ type: 'encode', text, version }); }
+      catch (error) { fail(error); }
+    });
   }
 
   async search(text: string) {
@@ -79,9 +81,10 @@ export class PustakVibe extends HTMLElement {
     status.focus();
     try {
       await ready;
-      const version = settings.version ?? document.querySelector<HTMLElement>('pustak-version')?.dataset.default;
+      const version = settings.version ?? Object.entries((await loadManifest()).versions)
+        .find(([, entry]) => entry?.default)?.[0];
       if (version !== 'open' && version !== 'goodreads') throw new Error('Choose an available version.');
-      const vector = await encode(text, version, signal);
+      const vector = await this.encode(text, version, signal);
       signal.throwIfAborted();
       if (!vector.some(value => value !== 0)) {
         status.textContent = 'Try other words for this mood.';
@@ -91,8 +94,8 @@ export class PustakVibe extends HTMLElement {
       signal.throwIfAborted();
       if (reply.type !== 'picks') throw new Error('Mood search returned no picks.');
       const picks: Pick[] = reply.picks;
-      const query = { kind: 'rows' as const, built: reply.built, ids: picks.map(pick => pick.id) };
-      const rows = await lookup(query);
+      const request = { kind: 'rows' as const, ids: picks.map(pick => pick.id) };
+      const rows = reply.built ? await lookup(request, reply.built) : await lookup(request);
       signal.throwIfAborted();
       const items = document.createDocumentFragment();
       for (const { id } of picks) {

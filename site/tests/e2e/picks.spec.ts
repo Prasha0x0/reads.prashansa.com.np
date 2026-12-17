@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -10,12 +11,12 @@ test.beforeEach(async ({ request, context }) => {
   const response = await request.get('/models/manifest.json');
   test.skip(response.status() === 404, 'Real picks require the site model export in public/models.');
   expect(response.ok()).toBeTruthy();
-  // Keep book-cover hotlinks off the public network during the tests.
   await context.route(/https:\/\/(?:covers\.openlibrary\.org|[^/]*archive\.org)\//, route => route.abort());
 });
 
 async function importExample(page: Page) {
   await page.goto('/');
+  await page.evaluate(() => customElements.whenDefined('pustak-import').then(() => true));
   await page.getByLabel('Library export').setInputFiles(example);
   await expect(page.locator('pustak-picks')).toHaveAttribute('data-pass', '2', { timeout: 90_000 });
   await expect(cards(page).first()).toBeVisible();
@@ -29,8 +30,10 @@ async function backup(page: Page) {
 
 async function clear(page: Page) {
   await page.getByRole('button', { name: 'Delete everything' }).click();
-  await page.getByRole('button', { name: 'Confirm deletion' }).click();
-  await expect(page.getByText('Your library and settings have been deleted.')).toBeVisible();
+  const confirm = page.getByRole('button', { name: 'Confirm deletion' });
+  await expect(confirm).toBeVisible();
+  await confirm.click();
+  await expect(page.getByText('Your library and settings have been deleted.')).toBeVisible({ timeout: 30_000 });
 }
 
 test.describe.configure({ timeout: 120_000 });
@@ -66,29 +69,30 @@ test('thumbs_down_removes_and_reorders_under_100ms', async ({ page }) => {
   expect(elapsed).toBeLessThan(100);
 });
 
-test('gems_slider_changes_order', async ({ page }) => {
+test('gems_slider_changes_order', async ({ page, request }) => {
+  const manifest = await (await request.get('/models/manifest.json')).json();
+  const versions = Object.values(manifest.versions) as { default: boolean; params: { w_gems?: number } }[];
+  const model = versions.find(version => version.default);
+  expect(model, 'A default version is required').toBeDefined();
   await importExample(page);
   const before = await order(page);
   await page.getByLabel('Familiar ... Hidden gems').press('End');
-  await expect.poll(() => order(page)).not.toEqual(before);
   await expect(page.locator('output[for=gems]')).toHaveText('100%');
+  test.skip((model!.params.w_gems ?? 0) <= 0, 'The default release has no positive w_gems to change ranking.');
+  await expect.poll(() => order(page)).not.toEqual(before);
 });
 
 test('clear_profile_removes_everything', async ({ page }) => {
   await importExample(page);
+  await page.evaluate(() => caches.open('pustak-model-deletion-test').then(() => true));
   await clear(page);
   await expect(cards(page)).toHaveCount(0);
-  const keys = await page.evaluate(() => new Promise<IDBValidKey[]>((resolve, reject) => {
-    const open = indexedDB.open('pustak');
-    open.onsuccess = () => {
-      const db = open.result;
-      const keys = db.transaction('reader').objectStore('reader').getAllKeys();
-      keys.onsuccess = () => { db.close(); resolve(keys.result); };
-      keys.onerror = () => reject(keys.error);
-    };
-    open.onerror = () => reject(open.error);
+  const remaining = await page.evaluate(async () => ({
+    databases: (await indexedDB.databases()).map(info => info.name),
+    caches: (await caches.keys()).filter(name => name.startsWith('pustak-')),
   }));
-  expect(keys).toEqual([]);
+  expect(remaining.databases).not.toContain('pustak');
+  expect(remaining.caches).toEqual([]);
   await page.reload();
   await expect(page.locator('pustak-profile > details > summary')).toHaveText('Your books (0)');
 });
@@ -123,32 +127,35 @@ test('thin_profile_notice_shown', async ({ page }) => {
   await expect(page.getByText('A few books to go on.', { exact: false })).toBeVisible({ timeout: 90_000 });
 });
 
-test('messy_row_renders', async ({ page, request }) => {
+test('messy_row_renders', async ({ page, context, request }) => {
   const manifest = await (await request.get('/models/manifest.json')).json();
-  const files = Object.values(manifest.catalogue.files).flat() as { path: string }[];
-  let found: { id: number; title: string } | undefined;
-  for (const file of files.filter(file => /(?:^|\/)catalogue\./.test(file.path))) {
-    const part = await (await request.get(`/models/${file.path}`)).json();
-    for (const row of Array.isArray(part) ? part : part.rows) {
-      const [id, , title, authors, , coverId] = Array.isArray(row)
-        ? row : [row.id, row.work, row.title, row.authors, row.year, row.coverId];
-      if (!authors?.length && !(coverId > 0) && /\p{Script=Devanagari}/u.test(title)) {
-        found = { id, title };
-        break;
-      }
-    }
-    if (found) break;
-  }
-  expect(found, 'The catalogue fixture needs a Devanagari work without author or cover').toBeDefined();
+  const files = manifest.catalogue.files as { path: string; sha256: string; bytes: number; start?: number }[];
+  const file = files.find(file => file.start === 0 && file.path.startsWith('shared/catalogue.'));
+  expect(file, 'Catalogue part zero is required').toBeDefined();
+  const response = await request.get(`/models/${file!.path}`);
+  expect(response.ok()).toBeTruthy();
+  const rows = await response.json();
+  const title = 'पहाडको यात्रामा भेटिएका कथाहरू';
+  const row = rows[0];
+  row[2] = title;
+  row[3] = '';
+  row[4] = row[5] = null;
+  const body = Buffer.from(JSON.stringify(rows), 'utf8');
+  file!.sha256 = createHash('sha256').update(body).digest('hex');
+  file!.bytes = body.length;
+  file!.path = `shared/catalogue.${file!.sha256.slice(0, 10)}.0.json`;
+  await context.route('**/models/manifest.json', route => route.fulfill({ json: manifest }));
+  await context.route(`**/models/${file!.path}`, route => route.fulfill({ body, contentType: 'application/json' }));
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto('/');
-  await page.evaluate(id => {
+  await page.evaluate(async id => {
+    await customElements.whenDefined('pustak-picks');
     document.dispatchEvent(new CustomEvent('pustak:picks', {
       detail: { picks: [{ id, score: 1, reasons: [] }], pass: 1, thin: true },
     }));
-  }, found!.id);
+  }, row[0]);
   const card = cards(page).first();
-  await expect(card.getByRole('link')).toHaveText(found!.title);
+  await expect(card.getByRole('link')).toHaveText(title);
   await expect(card.getByText('Author unknown')).toBeVisible();
   await expect(card.locator('img')).toHaveAttribute('src', /^data:image\/svg/);
   expect(await card.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(320);
@@ -182,6 +189,7 @@ test('no_external_requests_setting', async ({ page, context }) => {
 
 test('keyboard_only_flow', async ({ page }) => {
   await page.goto('/');
+  await page.evaluate(() => customElements.whenDefined('pustak-import').then(() => true));
   async function tabTo(selector: string) {
     const target = page.locator(selector).first();
     for (let step = 0; step < 600; step++) {
@@ -191,9 +199,11 @@ test('keyboard_only_flow', async ({ page }) => {
     throw Error(`Tab did not reach ${selector}`);
   }
   await tabTo('pustak-import button');
-  const chooser = page.waitForEvent('filechooser');
-  await page.keyboard.press('Enter');
-  await (await chooser).setFiles(example);
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser', { timeout: 5000 }),
+    page.keyboard.press('Enter'),
+  ]);
+  await chooser.setFiles(example);
   await expect(page.locator('pustak-picks')).toHaveAttribute('data-pass', '2', { timeout: 90_000 });
   await tabTo('pustak-profile > details > summary');
   await page.keyboard.press('Enter');

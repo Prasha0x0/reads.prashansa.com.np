@@ -40,7 +40,7 @@ which retains its source bytes.
 | `versions[t].params.prior_prec` | Optional positive precision of the zero-mean session prior. Defaults to 1. |
 | `versions[t].params.noise` | Optional positive observation standard deviation for session feedback. Defaults to 1. |
 | `versions[t].pop_max` | Maximum unscaled log popularity for this version |
-| `versions[t].files` | Object mapping group names to arrays of file records. Groups are `vec64`, `vec`, `vecscale`, `cf`, `pop`, `pca64`, `map`, `clusters` and `query`. |
+| `versions[t].files` | Object mapping group names to arrays of file records. Groups are `vec64`, `vec`, `vecscale`, `cf`, `pop`, `pca64`, `map`, `map_png`, `clusters` and `query`. Older exports may omit `map_png`. |
 | `versions[t].runs` | Array of source run id strings |
 | `versions[t].card` | Model card URL string |
 | `previous` | Optional array of file records kept for readers of the previous release |
@@ -153,6 +153,11 @@ string array and `center` is `[x,y]` in the same units as the points.
 [{"id":0,"label":"Fiction","terms":["Fiction"],"center":[12000,31000]}]
 ```
 
+`versions[t].files.map_png` contains one record for `<version>/map.<hash>.png`.
+The exporter draws this 1024 by 1024 grayscale PNG from the same coordinates
+and cluster ids as the binary map. Read it as a standard PNG. Use it when
+WebGL2 is unavailable. Its hash covers the complete PNG file.
+
 ## Collaborative filtering
 
 `cf.<hash>.<k>.bin` contains whole rows for consecutive source works. Neighbour
@@ -166,8 +171,8 @@ Read one uint8 count `m`. Read `m` unsigned LEB128 deltas. Each byte supplies
 seven low-order data bits. Bit 7 means another byte follows. Start at shift
 zero and increase the shift by seven for each continuation. Start the
 accumulated id at zero for each row. Add each delta to get the next global
-id. The first id can be zero. Later ids strictly increase. Next read `m`
-uint8 weights in the same order. This ends the record.
+id. Then read `m` uint8 weights in the same order. The first id can be zero.
+Later ids strictly increase.
 
 The writer rounds `255 * weight / original_row_max` to the nearest integer
 with even ties. Decode with `byte * stored_row_max / 255`. An empty row has a
