@@ -1,0 +1,6 @@
+n_target = 100000
+south_asian_cap = 5000
+south_asian_langs = ["nep", "hin", "san", "mai", "new"]
+south_asian_subjects = ["nepal"]
+min_title_len = 1
+seed = 20261217

@@ -55,7 +55,7 @@ md5 = "62c13cfac507186dbdd6322953926944"
 # goodbooks-10k, CC BY-SA 4.0. Pin `commit` to the repo's last commit before the first fetch.
 [sources.goodbooks-10k]
 repo = "https://github.com/zygmuntz/goodbooks-10k"
-commit = ""
+commit = "6dd165b555a7b47b2dd36743a425776e641ff50c"
 files = ["ratings.csv", "to_read.csv", "books.csv", "book_tags.csv", "tags.csv", "LICENSE", "README.md"]
 
 # UCSD Goodreads Book Graph: academic use only, do not redistribute.
