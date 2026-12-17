@@ -7,7 +7,8 @@ import hashlib
 import json
 import re
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from importlib import import_module
 from itertools import batched
 from pathlib import Path
@@ -66,7 +67,7 @@ def _teacher_source(track: str, vectors: str) -> Path | str:
     return BASES.get(source, source)
 
 
-def _model_files(directory: Path):
+def _stored_model(directory: Path):
     from safetensors.numpy import load_file
     from tokenizers import Tokenizer
 
@@ -74,28 +75,54 @@ def _model_files(directory: Path):
     config = json.loads((directory / "config.json").read_bytes())
     tokenizer = Tokenizer.from_file(str(directory / "tokenizer.json"))
     tensors = load_file(str(directory / "model.safetensors"))
-    table = tensors["embeddings"].astype(np.float32, copy=False)
+    table = tensors["embeddings"]
+    scale = tensors.get("scale")
     weights = tensors.get("weights")
+    if scale is not None:
+        if table.dtype != np.int8 or scale.dtype != np.float16 or scale.shape != (len(table),):
+            raise ValueError("Expected int8 embeddings and one float16 scale per row")
     if "token_mapping" in tensors:
         mapping = tensors["token_mapping"].reshape(-1)
         table = table[mapping]
+        if scale is not None:
+            scale = scale[mapping]
         if weights is not None and weights.size != len(mapping):
             weights = weights.reshape(-1)[mapping]
     if table.ndim != 2 or table.shape[0] != tokenizer.get_vocab_size():
         raise ValueError("Tokenizer ids and embedding rows must agree")
     if weights is not None:
-        weights = weights.astype(np.float32).reshape(-1)
+        weights = weights.reshape(-1)
         if weights.size != table.shape[0]:
             raise ValueError("Expected one weight per token")
-    return tokenizer, table, weights, bool(config.get("normalize", True))
+    return tokenizer, table, scale, weights, bool(config.get("normalize", True))
+
+
+def _model_files(directory: Path):
+    tokenizer, table, scale, weights, normalize = _stored_model(directory)
+    table = table.astype(np.float32, copy=False)
+    if scale is not None:
+        table *= scale[:, None]
+    if weights is not None:
+        weights = weights.astype(np.float32, copy=False)
+    return tokenizer, table, weights, normalize
 
 
 def _forward(tokenizer, table, weights, normalize: bool, texts: Sequence[str]) -> np.ndarray:
     vectors = np.zeros((len(texts), table.shape[1]), dtype=np.float32)
     unk = getattr(tokenizer.model, "unk_token", None)
-    unknown = tokenizer.token_to_id(unk) if isinstance(unk, str) else None
+    if isinstance(unk, str):
+        unknown = tokenizer.token_to_id(unk)
+    elif tokenizer.model.__class__.__name__ in {"Unigram", "WordLevel"}:
+        model = json.loads(tokenizer.model.__getstate__())
+        unknown = model.get("unk_id")
+        if model.get("unk_token") is not None:
+            unknown = tokenizer.token_to_id(model["unk_token"])
+    else:
+        unknown = None
     for i, encoded in enumerate(tokenizer.encode_batch(list(texts), add_special_tokens=False)):
         ids = np.asarray(encoded.ids, dtype=np.intp)
+        if ids.size and (ids.min() < 0 or ids.max() >= len(table)):
+            raise ValueError("Tokenizer produced an id outside the embedding table")
         if unknown is not None:
             ids = ids[ids != unknown]
         if ids.size:
@@ -114,100 +141,208 @@ def encode_static(model_dir: Path, texts: list[str]) -> np.ndarray:
     return _forward(*_model_files(Path(model_dir)), texts)
 
 
-def _allowlist_regex(tokens: Sequence[str]) -> str:
-    # Factor common prefixes so matching a base token does not scan the vocabulary.
-    trie = {}
-    for token in tokens:
-        node = trie
-        for char in token:
-            node = node.setdefault(char, {})
-        node[None] = {}
+def _processor_ids(processor: dict | None, translate: Callable[[int], int]) -> None:
+    """Visit token ids without changing template sequence ids or type ids."""
+    if not processor:
+        return
+    kind = processor["type"]
+    if kind == "Sequence":
+        for child in processor["processors"]:
+            _processor_ids(child, translate)
+    elif kind == "TemplateProcessing":
+        for entry in processor["special_tokens"].values():
+            entry["ids"] = [translate(i) for i in entry["ids"]]
+    elif kind in {"BertProcessing", "RobertaProcessing"}:
+        for field in ("cls", "sep"):
+            processor[field][1] = translate(processor[field][1])
 
-    def pattern(node: dict) -> str:
-        parts = [re.escape(c) + pattern(child) for c, child in node.items() if c is not None]
-        if not parts:
-            return ""
-        group = "(?:" + "|".join(parts) + ")"
-        return group + "?" if None in node else group
 
-    return "^(?!" + pattern(trie) + "$).+"
+def _prune_tokenizer(document: dict, base, counts: Counter, budget: int, keep_pattern: str):
+    from tokenizers import Tokenizer
+
+    model = document["model"]
+    kind = model["type"]
+    if kind not in {"BPE", "WordPiece", "WordLevel", "Unigram"}:
+        raise ValueError(f"Unsupported tokenizer model type for pruning: {kind}")
+    vocab = base.get_vocab()
+    added = document.get("added_tokens", [])
+    specials = {entry["content"] for entry in added if entry["special"]}
+    processor = document.get("post_processor")
+
+    def keep_special(old_id: int) -> int:
+        token = base.id_to_token(old_id)
+        if token is None:
+            raise ValueError(f"Unknown special token id {old_id}")
+        specials.add(token)
+        return old_id
+
+    _processor_ids(processor, keep_special)
+    padding = document.get("padding")
+    if padding:
+        keep_special(padding["pad_id"])
+    if model.get("unk_token") is not None:
+        specials.add(model["unk_token"])
+    if model.get("unk_id") is not None:
+        keep_special(model["unk_id"])
+
+    forced = specials.union(entry["content"] for entry in added)
+    chars = set()
+    byte_tokens = set()
+    if kind == "BPE":
+        chars = {token for token in vocab if len(token) == 1}
+        byte_tokens = {token for token in vocab if re.fullmatch(r"<0x[0-9A-Fa-f]{2}>", token)}
+        forced.update(chars, byte_tokens)
+    if missing := forced.difference(vocab):
+        raise ValueError(f"Missing required tokenizer entries: {sorted(missing)}")
+    if len(forced) > budget:
+        raise ValueError(
+            f"Vocabulary budget {budget} cannot hold {len(forced)} required tokens "
+            f"(including {len(chars)} single-character and {len(byte_tokens)} byte tokens)"
+        )
+    allowed = re.compile(keep_pattern)
+    regular = sorted(
+        (token for token in vocab if token not in forced and allowed.fullmatch(token)),
+        key=lambda token: (-counts[vocab[token]], vocab[token]),
+    )
+    kept = forced.union(regular[:budget - len(forced)])
+    ordered = sorted(kept, key=lambda token: (token not in specials, vocab[token]))
+    new_ids = {token: i for i, token in enumerate(ordered)}
+    old_ids = [vocab[token] for token in ordered]
+    remap = {old: new for new, old in enumerate(old_ids)}
+
+    if kind == "Unigram":
+        scores = dict(model["vocab"])
+        # Added-only tokens need a model row to reserve their new id.
+        added_score = min(scores.values()) - 10.0
+        model["vocab"] = [[token, scores.get(token, added_score)] for token in ordered]
+        if model.get("unk_id") is not None:
+            model["unk_id"] = remap[model["unk_id"]]
+    else:
+        # These three models store the unknown token by spelling.
+        model["vocab"] = new_ids
+        if kind == "BPE":
+            prefix = model.get("continuing_subword_prefix") or ""
+            merges = []
+            for merge in model["merges"]:
+                left, right = merge.split(" ") if isinstance(merge, str) else merge
+                result = left + right.removeprefix(prefix)
+                if left in kept and right in kept and result in kept:
+                    merges.append(merge)
+            model["merges"] = merges
+    for entry in added:
+        entry["id"] = new_ids[entry["content"]]
+    _processor_ids(processor, remap.__getitem__)
+    if padding:
+        padding["pad_id"] = remap[padding["pad_id"]]
+    tokenizer = Tokenizer.from_str(json.dumps(document, ensure_ascii=False))
+    if tokenizer.get_vocab() != new_ids:
+        raise ValueError("Reloading the pruned tokenizer changed the token ids")
+    stats = {
+        "vocab": len(ordered),
+        "forced_chars": len(chars),
+        "forced_bytes": len(byte_tokens),
+        "devanagari_tokens": sum(bool(re.search(r"[\u0900-\u097f]", t)) for t in ordered),
+    }
+    return tokenizer, old_ids, stats
 
 
 def distil_static(
     model_dir: Path | str, vocab_size: int, dim: int, out: Path, *,
     keep_pattern: str = LATIN_DEVANAGARI,
-) -> Path:
-    """Keep frequent catalogue tokens and retain the teacher's coordinate axes."""
+) -> dict:
+    """Distil the full float table and prune it in the saved tokenizer's id space."""
     from model2vec.distill import distill
-    from transformers import AutoTokenizer
+    from safetensors.numpy import save_file
+    from tokenizers import Tokenizer
 
-    out = Path(out)
+    from pustak.encoder import quantize_int8
+
     if vocab_size <= 0 or dim <= 0:
         raise ValueError("Vocabulary size and dimension must be positive")
-    tokenizer = AutoTokenizer.from_pretrained(
-        str(model_dir), use_fast=True, trust_remote_code=True,
-        local_files_only=Path(model_dir).is_dir(),
-    )
-    base = tokenizer.backend_tokenizer
-    base.no_truncation()
-    base.no_padding()
-    specials = set(tokenizer.all_special_tokens)
-    allowed = re.compile(keep_pattern)
-    vocab = base.get_vocab()
-    if len(specials) > vocab_size:
-        raise ValueError("The vocabulary budget cannot hold the special tokens")
-    counts = Counter()
     cat = pl.read_parquet(paths.PROC / "catalogue.parquet")
-    for batch in batched((work_text(row) for row in cat.iter_rows(named=True)), 128, strict=False):
-        for encoding in base.encode_batch(list(batch), add_special_tokens=False):
-            counts.update(encoding.ids)
-    regular = sorted(
-        (t for t in vocab if t not in specials and allowed.fullmatch(t)),
-        key=lambda t: (-counts[vocab[t]], vocab[t]),
-    )
-    kept = sorted(specials) + regular[:vocab_size - len(specials)]
-    devanagari = re.compile(r"[\u0900-\u097f]")
-    wanted_ne = sum(bool(devanagari.search(t)) for t in kept)
-    if any(devanagari.search(t) for t in regular) and not wanted_ne:
-        raise ValueError("The requested frequency cutoff removes all Devanagari tokens")
-
-    # Some distillers add vocabulary to the base vocabulary. Apply the same limit
-    # to the base rows, before the library constructs the new tokenizer.
-    model = distill(
-        model_name=str(model_dir),
-        vocabulary=kept,
-        token_remove_pattern=_allowlist_regex(kept),
-        pca_dims=None,
-        quantize_to="int8",
-    )
+    if cat.is_empty():
+        raise ValueError("An empty catalogue cannot verify a static encoder")
+    out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=out.parent) as tmp:
-        stage = Path(tmp)
-        model.save_pretrained(str(stage))
-        tok, table, _, _ = _model_files(stage)
-        actual = set(tok.get_vocab())
-        if actual.difference(kept) or specials.difference(actual) or len(actual) > vocab_size:
-            raise ValueError("Distillation did not preserve the requested vocabulary filter")
-        actual_ne = sum(bool(devanagari.search(t)) for t in actual)
-        if wanted_ne and not actual_ne:
-            raise ValueError("Distillation dropped every selected Devanagari token")
+        full = Path(tmp) / "full"
+        stage = Path(tmp) / "pruned"
+        stage.mkdir()
+        model = distill(
+            model_name=str(model_dir), vocabulary=None, pca_dims=None, token_remove_pattern=None,
+            quantize_to="float32", trust_remote_code=True,
+        )
+        model.save_pretrained(str(full))
+        del model
+        original, table, weights, _ = _model_files(full)
         if table.shape[1] < dim:
             raise ValueError("Teacher dimension is smaller than the requested prefix")
-        if table.shape[1] > dim:
-            from safetensors.numpy import load_file, save_file
+        table = table[:, :dim]
+        document = json.loads((full / "tokenizer.json").read_bytes())
+        original.no_truncation()
+        original.no_padding()
+        counts = Counter()
+        texts = (work_text(row) for row in cat.iter_rows(named=True))
+        for batch in batched(texts, 128, strict=False):
+            for encoding in original.encode_batch(list(batch), add_special_tokens=False):
+                counts.update(encoding.ids)
+        tokenizer, old_ids, stats = _prune_tokenizer(
+            document, original, counts, vocab_size, keep_pattern
+        )
+        tokenizer.save(str(stage / "tokenizer.json"))
+        quantized, scale = quantize_int8(table[old_ids])
+        tensors = {
+            "embeddings": np.ascontiguousarray(quantized, dtype=np.int8),
+            "scale": np.asarray(scale, dtype=np.float16).reshape(-1),
+        }
+        if weights is not None:
+            tensors["weights"] = weights[old_ids].astype(np.float16)
+        save_file(tensors, str(stage / "model.safetensors"), metadata={"format": "np"})
+        config = json.loads((full / "config.json").read_bytes())
+        _write_json(stage / "config.json", config | {"normalize": True})
 
-            filename = str(stage / "model.safetensors")
-            tensors = load_file(filename)
-            tensors["embeddings"] = np.ascontiguousarray(tensors["embeddings"][:, :dim])
-            save_file(tensors, filename, metadata={"format": "np"})
-        _write_json(stage / "vocabulary-counts.json", {
-            "vocab": len(actual), "devanagari": actual_ne, "catalogue_tokens": sum(counts.values()),
-        })
+        # Compare in the same coordinate prefix using the actual saved artifacts.
+        original = Tokenizer.from_file(str(full / "tokenizer.json"))
+        pruned = _model_files(stage)
+        sample = cat.sample(n=min(cat.height, 2000), seed=0)
+        cosines = []
+        for rows in sample.iter_slices(128):
+            batch = [work_text(row) for row in rows.iter_rows(named=True)]
+            reference = _forward(original, table, weights, True, batch)
+            actual = _forward(*pruned, batch)
+            cosines.extend(np.einsum("ij,ij->i", reference, actual))
+        mean_cosine = float(np.mean(cosines, dtype=np.float64))
+        if not np.isfinite(mean_cosine):
+            raise ValueError("Nonfinite cosine while verifying the pruned static encoder")
+        stats.update(bytes_int8=tensors["embeddings"].nbytes, mean_cosine_vs_unpruned=mean_cosine)
+        _write_json(stage / "vocabulary-counts.json", stats)
         out.mkdir(parents=True, exist_ok=True)
         for path in stage.iterdir():
-            if path.is_file():
-                path.replace(out / path.name)
-    return out
+            path.replace(out / path.name)
+    return stats
+
+
+@contextmanager
+def _training_checkpoint(directory: Path) -> Iterator[Path]:
+    """Give model2vec float rows with their original pooling weights for Q2."""
+    from safetensors import safe_open
+    from safetensors.numpy import save_file
+
+    with safe_open(str(directory / "model.safetensors"), framework="np") as f:
+        packed = "scale" in f.keys()
+    if not packed:
+        yield directory
+        return
+    with TemporaryDirectory(dir=directory.parent) as tmp:
+        checkpoint = Path(tmp)
+        _, table, weights, _ = _model_files(directory)
+        tensors = {"embeddings": table}
+        if weights is not None:
+            tensors["weights"] = weights
+        save_file(tensors, str(checkpoint / "model.safetensors"), metadata={"format": "np"})
+        for name in ("tokenizer.json", "config.json"):
+            (checkpoint / name).write_bytes((directory / name).read_bytes())
+        yield checkpoint
 
 
 def train_static_pairs(
@@ -238,10 +373,11 @@ def train_static_pairs(
         if pair_class is not None:
             break
     if pair_class is not None:
-        if hasattr(pair_class, "from_pretrained"):
-            student = pair_class.from_pretrained(str(model_dir))
-        else:
-            student = pair_class.from_static_model(StaticModel.from_pretrained(str(model_dir)))
+        with _training_checkpoint(Path(model_dir)) as checkpoint:
+            if hasattr(pair_class, "from_pretrained"):
+                student = pair_class.from_pretrained(str(checkpoint))
+            else:
+                student = pair_class.from_static_model(StaticModel.from_pretrained(str(checkpoint)))
         student.fit(anchors, positives)
         model = student.to_static_model() if hasattr(student, "to_static_model") else student
     else:
@@ -257,10 +393,12 @@ def train_static_pairs(
             )
         if teacher_vecs is None:
             raise ValueError("tokenlearn needs teacher item vectors aligned with catalogue ids")
+        from tokenizers import Tokenizer
+
         model = train(
             texts=anchors,
             embeddings=np.asarray(teacher_vecs)[pairs["positive"].to_numpy()],
-            tokenizer=StaticModel.from_pretrained(str(model_dir)).tokenizer,
+            tokenizer=Tokenizer.from_file(str(Path(model_dir) / "tokenizer.json")),
         )
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -275,8 +413,11 @@ def export_query_files(model_dir: Path, out_dir: Path) -> dict:
 
     model_dir, out_dir = Path(model_dir), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    _, table, weights, normalize = _model_files(model_dir)
-    quantized, scale = quantize_int8(table)
+    _, table, scale, weights, normalize = _stored_model(model_dir)
+    if scale is None:
+        quantized, scale = quantize_int8(table.astype(np.float32, copy=False))
+    else:
+        quantized = table
     files = {"tokenizer": "tokenizer.json"}
     (out_dir / "tokenizer.json").write_bytes((model_dir / "tokenizer.json").read_bytes())
     arrays = {"emb": np.asarray(quantized, dtype="i1"), "scale": np.asarray(scale, dtype="<f2")}
@@ -338,7 +479,7 @@ def evaluate_queries(
             count += 1
             for limit in k:
                 totals[f"recall@{limit}"] += recall_at_k(ranked[i], relevant, limit)
-                totals[f"ndcg@{limit}"] += ndcg_at_k(ranked[i], relevant, limit)
+                totals[f"ndcg@{limit}"] += ndcg_at_k(ranked[i], top := relevant, limit)
             if reference is not None:
                 top = reference[i, :50]
                 totals["teacher_recall@50"] += recall_at_k(top, relevant, 50)
@@ -375,16 +516,21 @@ def cli_query(argv: list[str]) -> int:
     sha = getattr(split, "sha256", None) or split_sha256(directory)
     vecs = np.load(vector_path(track, vectors), mmap_mode="r")
     encoder = _teacher_source(track, vectors)
-    source = {"vectors": vectors, "source": str(encoder) if vectors == "base" else f"encoder-{track}"}
+    source = {
+        "vectors": vectors,
+        "source": str(encoder) if vectors == "base" else f"encoder-{track}",
+    }
     out = paths.ART / "query" / f"{track}-{variant}"
     cat = pl.read_parquet(paths.PROC / "catalogue.parquet")
+    build_stats = {}
     if args.build:
         if variant == "q2":
             from pustak.encoder import make_pairs
 
             initial = out.with_name(f"{track}-q1-40k")
             if not (initial / "model.safetensors").is_file() or not _same_teacher(initial, source):
-                distil_static(encoder, 40000, vecs.shape[1], initial)
+                initial_stats = distil_static(encoder, 40000, vecs.shape[1], initial)
+                build_stats["initial_distillation"] = initial_stats
                 _write_json(initial / "teacher.json", source)
                 if (initial / "site").is_dir():
                     export_query_files(initial, initial / "site")
@@ -393,7 +539,7 @@ def cli_query(argv: list[str]) -> int:
             train_static_pairs(initial, pairs, cat, out, teacher_vecs=vecs)
         else:
             size = 40000 if variant == "q1-40k" else 50000
-            distil_static(encoder, size, vecs.shape[1], out)
+            build_stats = distil_static(encoder, size, vecs.shape[1], out)
         _write_json(out / "teacher.json", source)
     elif not _same_teacher(out, source):
         raise ValueError(f"Rebuild {variant} with --build --vectors {vectors} before evaluation")
@@ -406,8 +552,7 @@ def cli_query(argv: list[str]) -> int:
     if args.build:
         with start_run("query", track, variant, "candidate", source | {"stage": "build"},
                        split_sha256=sha, seeds=[0]) as run:
-            counts = out / "vocabulary-counts.json"
-            run.log(**size_metrics, counts=json.loads(counts.read_bytes()) if counts.exists() else {})
+            run.log(**(size_metrics | build_stats), counts=build_stats)
         if not args.eval:
             return 0
 

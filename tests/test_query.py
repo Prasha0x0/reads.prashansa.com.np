@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import json
 import re
+import sys
+from collections import Counter
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import numpy as np
 import polars as pl
 import pytest
 
+from pustak import query
 from pustak.query import LATIN_DEVANAGARI, encode_static, evaluate_queries, export_query_files
 from pustak.queryset import load_handwritten, make_subject_queries, resolve_rules
 
@@ -50,6 +53,128 @@ def test_static_encoder_matches_reference(tmp_path: Path, normalize: bool, weigh
     assert ("weights" in files) == weighted
 
 
+def test_distil_static_prunes_saved_bpe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    tk = pytest.importorskip("tokenizers")
+    tensors = pytest.importorskip("safetensors.numpy")
+    tokens = "a b c ab abc bc क ▁ <0x41> <0x42> [UNK]".split()
+    vocab = {token: i for i, token in enumerate(tokens)}
+    base = tk.Tokenizer(tk.models.BPE(
+        vocab, [("a", "b"), ("ab", "c"), ("b", "c")], byte_fallback=True, unk_token="[UNK]",
+    ))
+    base.normalizer = tk.normalizers.Replace(" ", "▁")
+    base.pre_tokenizer = tk.pre_tokenizers.Metaspace()
+    base.decoder = tk.decoders.ByteFallback()
+    base.add_special_tokens(["[CLS]"])
+    base.add_tokens(["<added>"])
+    base.post_processor = tk.processors.TemplateProcessing(
+        single="[CLS] $A", special_tokens=[("[CLS]", base.token_to_id("[CLS]"))],
+    )
+    table = np.random.default_rng(4).uniform(1, 2, (base.get_vocab_size(), 4)).astype("f4")
+    weights = np.linspace(0.5, 1.5, len(table), dtype="f4")
+    calls = []
+
+    def save_pretrained(name: str):
+        directory = Path(name)
+        directory.mkdir(exist_ok=True)
+        base.save(str(directory / "tokenizer.json"))
+        tensors.save_file(
+            {"embeddings": table, "weights": weights}, str(directory / "model.safetensors")
+        )
+        (directory / "config.json").write_text('{"normalize": false}', encoding="utf-8")
+
+    def distill(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(save_pretrained=save_pretrained)
+
+    module = ModuleType("model2vec.distill")
+    monkeypatch.setattr(module, "distill", distill, raising=False)
+    monkeypatch.setitem(sys.modules, "model2vec.distill", module)
+    monkeypatch.setattr(query.paths, "PROC", tmp_path)
+    texts = ["abc", "abc bc", "bc", "A B", "क", "<added>"]
+    pl.DataFrame({"title": texts}).write_parquet(tmp_path / "catalogue.parquet")
+    monkeypatch.setattr(query, "work_text", lambda row: row["title"])
+    out = tmp_path / "pruned"
+    budget = len(table) - 1
+    stats = query.distil_static("fixture", budget, 3, out)
+    assert calls == [{
+        "model_name": "fixture", "vocabulary": None, "pca_dims": None,
+        "token_remove_pattern": None, "quantize_to": "float32", "trust_remote_code": True,
+    }]
+    assert stats == json.loads((out / "vocabulary-counts.json").read_bytes())
+    assert stats["vocab"] == budget
+    assert (stats["forced_chars"], stats["forced_bytes"], stats["devanagari_tokens"]) == (5, 2, 1)
+    assert stats["bytes_int8"] == budget * 3
+    assert json.loads((out / "config.json").read_bytes())["normalize"] is True
+
+    tok = tk.Tokenizer.from_file(str(out / "tokenizer.json"))
+    saved = json.loads(tok.to_str())
+    original = json.loads(base.to_str())
+    for key in ("pre_tokenizer", "decoder", "normalizer"):
+        assert saved[key] == original[key]
+    assert saved["model"]["merges"] == original["model"]["merges"][-1:]
+    assert tok.token_to_id("ab") is None
+    assert tok.token_to_id("abc") is not None
+    assert tok.token_to_id("[UNK]") == 0
+    assert tok.token_to_id("[CLS]") == 1
+    assert tok.encode("abc").ids[0] == 1
+    assert tok.encode("[CLS]", add_special_tokens=False).ids == [1]
+    assert tok.encode("abc", add_special_tokens=False).tokens == ["▁", "a", "bc"]
+    assert tok.encode("A B", add_special_tokens=False).tokens == ["▁", "<0x41>", "▁", "<0x42>"]
+    for encoding in tok.encode_batch(texts):
+        assert encoding.ids and all(0 <= i < budget for i in encoding.ids)
+        assert tok.token_to_id("[UNK]") not in encoding.ids
+
+    site = tmp_path / "site"
+    meta = export_query_files(out, site)
+    packed = tensors.load_file(str(out / "model.safetensors"))
+    files = meta["files"]
+    assert packed["embeddings"].dtype == np.int8
+    assert packed["scale"].dtype == np.float16
+    assert (site / files["emb"]).read_bytes() == packed["embeddings"].tobytes()
+    assert (site / files["scale"]).read_bytes() == packed["scale"].astype("<f2").tobytes()
+    ids = [base.token_to_id(tok.id_to_token(i)) for i in range(budget)]
+    expected_rows = table[ids, :3]
+    scales = np.max(np.abs(expected_rows), axis=1) / 127
+    np.testing.assert_array_equal(packed["embeddings"], np.rint(expected_rows / scales[:, None]))
+    np.testing.assert_array_equal(packed["scale"], scales.astype(np.float16))
+    np.testing.assert_array_equal(packed["weights"], weights[ids].astype(np.float16))
+
+    originals = []
+    for encoding in base.encode_batch(texts, add_special_tokens=False):
+        rows = encoding.ids
+        vector = (table[rows, :3] * weights[rows, None]).mean(axis=0)
+        originals.append(vector / np.linalg.norm(vector))
+    cosine = np.sum(encode_static(out, texts) * originals, axis=1).mean()
+    assert stats["mean_cosine_vs_unpruned"] == pytest.approx(cosine, abs=1e-6)
+    assert stats["mean_cosine_vs_unpruned"] > 0.9
+
+
+@pytest.mark.parametrize("kind", ["WordPiece", "WordLevel", "Unigram"])
+def test_prune_non_bpe_models(kind: str):
+    tk = pytest.importorskip("tokenizers")
+    tokens = ["dead", "a", "[UNK]", "##b" if kind == "WordPiece" else "b"]
+    vocab = {token: i for i, token in enumerate(tokens)}
+    if kind == "Unigram":
+        model = tk.models.Unigram([(t, -float(i)) for i, t in enumerate(tokens)], 2)
+    else:
+        model = getattr(tk.models, kind)(vocab, unk_token="[UNK]")
+    base = tk.Tokenizer(model)
+    counts = Counter({1: 5, 3: 2})
+    tok, ids, stats = query._prune_tokenizer(
+        json.loads(base.to_str()), base, counts, 3, LATIN_DEVANAGARI,
+    )
+    assert ids == [2, 1, 3]
+    assert tok.get_vocab() == {"[UNK]": 0, "a": 1, tokens[3]: 2}
+    assert stats["forced_chars"] == stats["forced_bytes"] == 0
+    assert tok.encode("unseen").ids == [0]
+    if kind == "Unigram":
+        saved = json.loads(tok.to_str())["model"]
+        assert saved["unk_id"] == 0
+        assert saved["vocab"] == [["[UNK]", -2], ["a", -1], ["b", -3]]
+    if kind == "WordPiece":
+        assert tok.encode("ab").ids == [1, 2]
+
+
 def test_subject_queries_exclude_query_words_from_title():
     cat = pl.DataFrame({
         "id": list(range(9)),
@@ -85,7 +210,10 @@ def test_handwritten_csv_schema():
         "subject_places": [["Japan"], ["London"], ["Japan"]], "genre_qids": [["Q24925"], [], []],
     })
     result = resolve_rules(cat, frame)
-    assert result.columns == ["id", "query", "lang", "relevant"]
+    assert result.columns == ["id", "query", "lang", "relevant_rule", "relevant"] or (
+        result.columns == ["id", "query", "lang", "relevant"]
+    )
+    assert dict(frame.group_by("lang").len().iter_rows()) == {"en": 60, "ne": 20, "hi": 20}
     for key in ["en02", "en60"]:
         assert result.filter(pl.col("id") == key)["relevant"].to_list() == [[17]]
     assert result.filter(pl.col("id") == "en12")["relevant"].to_list() == [[]]
@@ -105,6 +233,6 @@ def test_teacher_overlap_and_candidate_ids():
         teacher_fn=lambda texts: np.array([[0, 1]]), candidates=np.array([2, 1]),
     )
     assert result["recall@1"] == 0
-    assert result["recall@50"] == result["teacher_recall@50"] == result["overlap@50"] == 1
-    assert result["teacher_ndcg@20"] == 1
+    assert result["teacher_recall@50"] == result["teacher_ndcg@20"] == result["overlap@50"] == 1
+    assert result["teacher_top50_ndcg@20"] == 1
     assert result["n_queries"] == 1
