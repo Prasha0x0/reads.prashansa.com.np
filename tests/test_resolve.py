@@ -63,9 +63,16 @@ def index(tmp_path):
     out = tmp_path / "index"
     result = build_index(ol, out)
     for key in KEYS:
-        assert getattr(result, key) == out / f"{key}.parquet"
+        assert getattr(result, key) == out / "base" / f"{key}.parquet"
         assert pl.read_parquet_schema(getattr(result, key)).names() == [key, "work"]
     return result
+
+
+def test_index_is_reused(index, tmp_path):
+    before = {key: getattr(index, key).stat().st_mtime_ns for key in KEYS}
+    again = build_index(tmp_path / "ol", tmp_path / "index")
+    assert again.conflicts == index.conflicts
+    assert {key: getattr(again, key).stat().st_mtime_ns for key in KEYS} == before
 
 
 def test_index_conflicts_and_canonical_works(index):

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -92,8 +93,21 @@ def _functions(db: duckdb.DuckDBPyConnection) -> None:
     )
 
 
-def build_index(ol: Path = PROC / "ol", out: Path = PROC / "index") -> WorkIndex:
-    out.mkdir(parents=True, exist_ok=True)
+def build_index(
+    ol: Path = PROC / "ol", out: Path = PROC / "index", *, reuse: bool = True
+) -> WorkIndex:
+    """Build the lookup tables in ``out/base`` (never remapped; the catalogue writes remapped
+    copies into ``out``). With ``reuse``, tables that exist from an earlier build are returned
+    as they are: they depend only on the staged dumps."""
+    base = out / "base"
+    done = base / "conflicts.json"
+    if reuse and done.exists() and all((base / f"{key}.parquet").exists() for key in KEYS):
+        return WorkIndex(
+            **{key: base / f"{key}.parquet" for key in KEYS},
+            conflicts=json.loads(done.read_text(encoding="utf-8")),
+        )
+    base.mkdir(parents=True, exist_ok=True)
+    out = base
     candidates = {
         "isbn13": """
             SELECT isbn(raw_id) AS id, work FROM (
@@ -158,6 +172,7 @@ def build_index(ol: Path = PROC / "ol", out: Path = PROC / "index") -> WorkIndex
                 db.execute("DROP TABLE winners")
         for key in KEYS:
             (temp / f"{key}.parquet").replace(out / f"{key}.parquet")
+    done.write_text(json.dumps(conflicts, sort_keys=True), encoding="utf-8")
     return WorkIndex(**{key: out / f"{key}.parquet" for key in KEYS}, conflicts=conflicts)
 
 

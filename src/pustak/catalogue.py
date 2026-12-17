@@ -224,10 +224,17 @@ def _setup_views(db, directory: Path, cfg: CatalogueConfig) -> None:
 def _candidates(db, path: Path) -> None:
     ol._copy_parquet(db, r"""
         WITH ed AS (
-            SELECT work,bool_or(list_has_any(langs,(SELECT list(code) FROM shelf_languages)))
-                   AS shelf_lang,bool_or(list_max(covers)>0) AS cover
+            -- A work belongs to the South Asian shelf by language only when at least half of
+            -- its language-tagged editions are in a shelf language (translations of a global
+            -- bestseller into Hindi or Nepali do not count).
+            SELECT work,
+                   coalesce(
+                       count(*) FILTER (WHERE list_has_any(langs,(SELECT list(code) FROM shelf_languages)))
+                       >= greatest(1, 0.5 * count(*) FILTER (WHERE len(langs)>0)),
+                       false
+                   ) AS shelf_lang,
+                   bool_or(list_max(covers)>0) AS cover
             FROM editions
-            WHERE list_max(covers)>0 OR list_has_any(langs,(SELECT list(code) FROM shelf_languages))
             GROUP BY work
         ), basic AS (
             SELECT w.work,
