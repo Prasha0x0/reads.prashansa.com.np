@@ -509,6 +509,34 @@ def _catalogue_isbns(
     ], dtype=STRINGS)
 
 
+def _goodbooks_years() -> pl.DataFrame:
+    mapping = PROC / "resolve" / "goodbooks.parquet"
+    empty = pl.DataFrame(schema={"work": pl.String, "gb_year": pl.Int16})
+    if not mapping.is_file():
+        return empty
+    path = fetch.raw_path("goodbooks-10k", "books.csv")
+    if not path.is_file():
+        return empty
+    books = pl.scan_csv(path, infer_schema=False)
+    if "original_publication_year" not in books.collect_schema():
+        return empty
+    # The source CSV also spells integer years as decimals, for example 1813.0.
+    year = (
+        pl.col("original_publication_year").str.strip_chars()
+        .str.replace(r"\.0+$", "").cast(pl.Int16, strict=False)
+    )
+    return (
+        books.select(pl.col("book_id").alias("src_id"), year.alias("gb_year"))
+        .filter(pl.col("gb_year").is_between(1, 2030))
+        .join(
+            pl.scan_parquet(mapping).select(pl.col("src_id").cast(pl.String), "work").drop_nulls(),
+            on="src_id",
+        )
+        .group_by("work").agg(pl.col("gb_year").min())
+        .collect()
+    )
+
+
 def enrich_catalogue(path: Path = PROC / "catalogue.parquet", *, out: Path | None = None) -> dict:
     path = Path(path)
     dest = path if out is None else Path(out)
@@ -536,6 +564,22 @@ def enrich_catalogue(path: Path = PROC / "catalogue.parquet", *, out: Path | Non
         list(dict.fromkeys((old or []) + (extra or [])))
         for old, extra in zip(existing_ids, items["gr_work_ids"].to_list(), strict=True)
     ]
+    existing_year = pl.col("year") if "year" in catalogue.columns else pl.lit(None, dtype=pl.Int16)
+    years = (
+        catalogue.select("work", existing_year.alias("ol_year"))
+        .with_columns(items["wd_year"])
+        .join(_goodbooks_years(), on="work", how="left", maintain_order="left", validate="m:1")
+        .with_columns(
+            pl.when(pl.col("ol_year").is_between(1, 2030)).then(pl.col("ol_year")).alias("ol_year")
+        )
+        .select(
+            pl.coalesce("gb_year", "wd_year", "ol_year").cast(pl.Int16).alias("year"),
+            pl.when(pl.col("gb_year").is_not_null()).then(pl.lit("goodbooks"))
+            .when(pl.col("wd_year").is_not_null()).then(pl.lit("wikidata"))
+            .when(pl.col("ol_year").is_not_null()).then(pl.lit("ol"))
+            .otherwise(pl.lit("missing")).alias("source"),
+        )
+    )
     result = catalogue.with_columns(
         items["qid"].alias("wikidata"),
         items["enwiki"].alias("wikipedia_en"),
@@ -544,7 +588,12 @@ def enrich_catalogue(path: Path = PROC / "catalogue.parquet", *, out: Path | Non
         pl.Series("series", series, dtype=pl.String),
         pl.Series("goodreads_work_ids", combined_ids, dtype=IDS),
         _catalogue_isbns(works, catalogue["isbn13"], items["isbn13"]),
+        years["year"],
     )
+    if "subjects" in catalogue.columns:
+        result = result.with_columns(pl.Series(
+            "subjects", [clean_subjects(v) for v in catalogue["subjects"].to_list()], dtype=STRINGS
+        ))
     counts = {
         "with_qid": result["wikidata"].count(),
         "with_genres": (result["genres"].list.len() > 0).sum(),
@@ -553,6 +602,7 @@ def enrich_catalogue(path: Path = PROC / "catalogue.parquet", *, out: Path | Non
     }
     _atomic(result, dest)
     run.log(**counts)
+    run.save_table("year_source", years.group_by("source").len(name="count").sort("source"))
     run.finish()
     return counts
 

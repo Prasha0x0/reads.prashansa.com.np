@@ -86,19 +86,48 @@ _ADMIN = re.compile(
     r"internet archive wishlist|[a-z][a-z0-9_-]*:)",
     re.I,
 )
+_AUTHORITY = re.compile(r"\(OCoLC\)|fst0|fast \(", re.I)
+_CLASSIFICATION = re.compile(r"^[A-Z]{1,3}\d")
+_LIFE_DATES = re.compile(r"\d{4}-(?:\d{4})?\s*$")
+
+
+def _discard_subject(value: str) -> bool:
+    return bool(
+        _ADMIN.match(value)
+        or _AUTHORITY.search(value)
+        or _CLASSIFICATION.match(value)
+        or _LIFE_DATES.search(value)
+        or sum(char.isdigit() for char in value) * 2 > len(value)
+        or (value.casefold().startswith("children's books/") and len(value) >= 40)
+    )
 
 
 def clean_subjects(values: list[str] | None) -> list[str]:
     result: list[str] = []
     seen: set[str] = set()
-    for value in values or ():
-        value = (value or "").strip()
-        key = value.casefold()
-        if value and key not in seen and not _ADMIN.match(value):
-            seen.add(key)
-            result.append(value)
-            if len(result) == 12:
-                break
+    for raw in values or ():
+        value = (raw or "").strip()
+        if not value or _discard_subject(value):
+            continue
+        bisac = " / " in value
+        if bisac:
+            value = value.rsplit(" / ", 1)[1].strip()
+        first, comma, _ = value.partition(",")
+        parts = [value]
+        if comma and first.strip().casefold() in {"fiction", "juvenile fiction"}:
+            parts = value.split(",")
+        for part in parts:
+            part = part.strip()
+            if not 3 <= len(part) <= 60 or _discard_subject(part):
+                continue
+            if bisac or part.isupper():
+                part = part.capitalize()
+            key = part.casefold()
+            if key not in seen:
+                seen.add(key)
+                result.append(part)
+                if len(result) == 12:
+                    return result
     return result
 
 

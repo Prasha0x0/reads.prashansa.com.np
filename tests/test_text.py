@@ -29,9 +29,45 @@ def test_clean_description_html_markdown():
 
 def test_subjects():
     source = ["In Library", " ", "Series:2", "NEPAL ", "nepal", "Accessible Books"]
-    assert clean_subjects(source + [str(n) for n in range(20)]) == [
-        "NEPAL", *[str(n) for n in range(11)]
+    assert clean_subjects(source + [str(n) for n in range(20)]) == ["Nepal"]
+    assert clean_subjects(None) == []
+
+
+def test_subjects_drop_authority_codes_and_life_dates():
+    assert clean_subjects([
+        "Trojan War. fast (OCoLC)fst01157294", "Names (OCoLC) / Biography",
+        "History fst012345", "Names fast (local)", "A823.3", "PZ7", "PR4034",
+        "1234.5a", "Sartre, jean paul, 1905-1980", "Writer, 1970- ",
+        "Sartre, Jean Paul", "World War II",
+    ]) == ["Sartre, Jean Paul", "World War II"]
+
+
+def test_subjects_slashes_and_length_limits():
+    child = "Children's Books/"
+    short = child.ljust(39, "a")
+    assert clean_subjects([
+        "FICTION / Romance / Contemporary Women", "contemporary women",
+        child + "Ages 9-12 Fiction", short, short + "a", "History--Europe",
+        "AB", "Art", "a" * 60, "b" * 61,
+    ]) == [
+        "Contemporary women", child + "Ages 9-12 Fiction", short, "History--Europe",
+        "Art", "a" * 60,
     ]
+
+
+def test_subjects_fiction_lists_case_and_translations():
+    assert clean_subjects([
+        "Fiction, Romance, Historical, Regency", "ROMANCE", "Juvenile fiction, Animals",
+        "Ficci\u00f3n juvenil", "MAGOS", "magos", "Food, Wine", "New York",
+    ]) == [
+        "Fiction", "Romance", "Historical", "Regency", "Juvenile fiction", "Animals",
+        "Ficci\u00f3n juvenil", "Magos", "Food, Wine", "New York",
+    ]
+
+
+def test_subjects_limit_after_splitting_and_deduplication():
+    topics = [f"Topic {i}" for i in range(15)]
+    assert clean_subjects(["Fiction, FICTION, " + ", ".join(topics)]) == ["Fiction", *topics[:11]]
 
 
 def test_work_text_template_stable():

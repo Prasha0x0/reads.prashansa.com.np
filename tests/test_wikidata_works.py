@@ -42,11 +42,13 @@ def test_work_items_batches_and_cache(tmp_path, pauses):
         query = query_text(request)
         queries.append(query)
         assert "VALUES ?ol" in query
+        assert "OPTIONAL { ?item wdt:P577 ?date }" in query
+        assert "MIN(YEAR(?date)) AS ?wd_year" in query
         if '"OL1W"' in query:
             assert '"OL2W"' in query
             return results(binding(
                 "OL1W", genre_qids="wd/Q6|wd/Q5", series_qids="wd/Q8",
-                isbn13="9780306406157", gr_work_ids="81|82", title="Book (novel)",
+                isbn13="9780306406157", gr_work_ids="81|82", title="Book (novel)", wd_year="1813",
             ))
         return results()
 
@@ -54,10 +56,12 @@ def test_work_items_batches_and_cache(tmp_path, pauses):
         keys = ["OL1W", "OL2W", "OL1W", "OL3W"]
         frame = wikidata.work_items(keys, [], cache=cache, session=client, batch=2)
         assert frame.schema == wikidata.WORK_SCHEMA
+        assert frame.schema["wd_year"] == pl.Int16
         assert frame.rows() == [
-            ("OL1W", "Q7", ["Q6", "Q5"], ["Q8"], [81, 82], ["9780306406157"], "Book (novel)"),
-            ("OL2W", None, [], [], [], [], None),
-            ("OL3W", None, [], [], [], [], None),
+            ("OL1W", "Q7", ["Q6", "Q5"], ["Q8"], [81, 82], ["9780306406157"], "Book (novel)",
+             1813),
+            ("OL2W", None, [], [], [], [], None, None),
+            ("OL3W", None, [], [], [], [], None, None),
         ]
         assert len(queries) == 2
         assert pauses == [1]
@@ -67,6 +71,33 @@ def test_work_items_batches_and_cache(tmp_path, pauses):
         wikidata.work_items(["OL2W", "OL4W"], [], session=client, cache=cache)
         assert len(queries) == 3
         assert '"OL4W"' in queries[-1] and '"OL2W"' not in queries[-1]
+
+
+def test_old_cache_refetched_once_per_work(tmp_path, pauses):
+    cache = tmp_path / "works.parquet"
+    schema = {k: v for k, v in wikidata.WORK_SCHEMA.items() if k != "wd_year"}
+    keys = ["OL1W", "OL2W"]
+    pl.DataFrame(
+        [(key, "Q1", [], [], [], [], None) for key in keys], schema=schema, orient="row"
+    ).write_parquet(cache)
+    requests = []
+
+    def respond(request):
+        query = query_text(request)
+        group = [key for key in keys if f'"{key}"' in query]
+        requests.append(group)
+        if group == keys[:1]:
+            return results(binding("OL1W", wd_year="1945"))
+        assert group == keys[1:]
+        return results(binding("OL2W"))
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        first = wikidata.work_items(keys[:1], [], cache=cache, session=client)
+        assert first.select("qid", "wd_year").rows() == [("Q7", 1945)]
+        both = wikidata.work_items(keys, [], cache=cache, session=client)
+        assert both.select("qid", "wd_year").rows() == [("Q7", 1945), ("Q7", None)]
+        assert_frame_equal(wikidata.work_items(keys, [], cache=cache, session=client), both)
+    assert requests == [["OL1W"], ["OL2W"]]
 
 
 def test_work_items_gr_route(tmp_path, pauses):
@@ -79,15 +110,15 @@ def test_work_items_gr_route(tmp_path, pauses):
             return results(binding("OL1W", gr_work_ids="112"))
         assert "VALUES ?gr" in query and "?item wdt:P8383 ?gr" in query
         assert '"113"' in query and '"112"' not in query
-        return results(binding("113", "Q42", gr_work_ids="113|118"))
+        return results(binding("113", "Q42", gr_work_ids="113|118", wd_year="1960"))
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         frame = wikidata.work_items(
             ["OL2W", "OL1W"], [(112, "OL1W"), (113, "OL2W")],
             session=client, cache=tmp_path / "works.parquet",
         )
-    assert frame.select("work", "qid", "gr_work_ids").rows() == [
-        ("OL2W", "Q42", [113, 118]), ("OL1W", "Q7", [112]),
+    assert frame.select("work", "qid", "gr_work_ids", "wd_year").rows() == [
+        ("OL2W", "Q42", [113, 118], 1960), ("OL1W", "Q7", [112], None),
     ]
     assert len(calls) == 2
     assert pauses == [1]
@@ -155,6 +186,9 @@ def built_catalogue(tmp_path, monkeypatch, pauses):
         def log(self, **metrics):
             log.update(metrics)
 
+        def save_table(self, name, df):
+            log[name] = df.rows()
+
         def finish(self):
             log["finished"] = True
 
@@ -196,7 +230,9 @@ def built_catalogue(tmp_path, monkeypatch, pauses):
                 keys, pairs, session=client, cache=tmp_path / "works.parquet"
             ).reverse(),
         )
-        monkeypatch.setattr(wikidata, "genre_labels", lambda ids: original_labels(ids, session=client))
+        monkeypatch.setattr(
+            wikidata, "genre_labels", lambda ids: original_labels(ids, session=client)
+        )
         yield source, original, log
 
 
@@ -205,8 +241,9 @@ def test_enrich_keeps_ids_and_order(built_catalogue):
     dest = path.with_name("enriched.parquet")
     counts = catalogue.enrich_catalogue(path, out=dest)
     enriched = pl.read_parquet(dest)
-    preserved = ["work", "id", "title", "subjects"]
+    preserved = ["work", "id", "title"]
     assert_frame_equal(enriched.select(preserved), original.select(preserved))
+    assert enriched["subjects"].to_list() == [[], [], []]
     assert_frame_equal(pl.read_parquet(path), original)
     assert enriched.select(
         "wikidata", "wikipedia_en", "genre_qids", "genres", "series", "goodreads_work_ids"
@@ -216,7 +253,7 @@ def test_enrich_keeps_ids_and_order(built_catalogue):
         (None, None, [], [], None, []),
     ]
     assert counts == {"with_qid": 1, "with_wikipedia": 1, "with_genres": 1, "with_series": 1}
-    assert log == counts | {"finished": True}
+    assert log == counts | {"finished": True, "year_source": [("missing", 3)]}
 
 
 def test_enrich_drops_conflicting_isbn(built_catalogue):

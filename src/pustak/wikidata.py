@@ -26,6 +26,7 @@ WORK_SCHEMA = {
     "gr_work_ids": pl.List(pl.Int64),
     "isbn13": pl.List(pl.String),
     "enwiki": pl.String,
+    "wd_year": pl.Int16,
 }
 ENDPOINT = "https://query.wikidata.org/sparql"
 
@@ -131,6 +132,7 @@ def _work_query(route: str, ids: list[str]) -> str:
             (GROUP_CONCAT(DISTINCT ?workId; separator="|") AS ?gr_work_ids)
             (GROUP_CONCAT(DISTINCT ?isbn; separator="|") AS ?isbn13)
             (SAMPLE(?enwiki) AS ?title)
+            (MIN(YEAR(?date)) AS ?wd_year)
         WHERE {{
             VALUES ?{route} {{ {values} }}
             ?item wdt:{prop} ?{route} .
@@ -138,6 +140,7 @@ def _work_query(route: str, ids: list[str]) -> str:
             OPTIONAL {{ ?item wdt:P179 ?series }}
             OPTIONAL {{ ?item wdt:P8383 ?workId }}
             OPTIONAL {{ ?item wdt:P212 ?isbn }}
+            OPTIONAL {{ ?item wdt:P577 ?date }}
             OPTIONAL {{
                 ?article schema:about ?item ;
                          schema:isPartOf <https://en.wikipedia.org/> ;
@@ -157,6 +160,10 @@ def _matches(bindings: list[dict], owners: dict[str, list[str]]) -> dict[str, di
     for binding in bindings:
         qid = binding["item"]["value"].rsplit("/", 1)[-1]
         ids = _values(binding, "gr_work_ids")
+        try:
+            year = int(binding["wd_year"]["value"])
+        except (KeyError, ValueError):
+            year = None
         item = {
             "qid": qid,
             "genre_qids": [v.rsplit("/", 1)[-1] for v in _values(binding, "genre_qids")],
@@ -166,6 +173,7 @@ def _matches(bindings: list[dict], owners: dict[str, list[str]]) -> dict[str, di
             )),
             "isbn13": _values(binding, "isbn13"),
             "enwiki": binding.get("title", {}).get("value") or None,
+            "wd_year": year if year is not None and 1 <= year <= 2030 else None,
         }
         for value in _values(binding, "matched"):
             for work in owners.get(value, []):
@@ -187,6 +195,9 @@ def work_items(
         raise ValueError("Expected a positive batch size")
     cache = Path(cache)
     stored = pl.read_parquet(cache) if cache.is_file() else pl.DataFrame(schema=WORK_SCHEMA)
+    if "wd_year" not in stored.columns:
+        # Every row in this parquet predates P577 lookups. Rebuild batches on demand.
+        stored = pl.DataFrame(schema=WORK_SCHEMA)
     keys = list(dict.fromkeys(ol_keys))
     known = set(stored["work"])
     missing = [key for key in keys if key not in known]
@@ -213,7 +224,8 @@ def work_items(
                         if work not in matches or item["qid"] < matches[work]["qid"]:
                             matches[work] = item
                 miss = dict(
-                    qid=None, genre_qids=[], series_qids=[], gr_work_ids=[], isbn13=[], enwiki=None
+                    qid=None, genre_qids=[], series_qids=[], gr_work_ids=[], isbn13=[],
+                    enwiki=None, wd_year=None,
                 )
                 rows = [{"work": work, **matches.get(work, miss)} for work in works]
                 stored = pl.concat([stored, pl.DataFrame(rows, schema=WORK_SCHEMA)])

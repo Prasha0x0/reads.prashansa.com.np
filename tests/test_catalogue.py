@@ -6,6 +6,7 @@ import json
 import duckdb
 import polars as pl
 import pytest
+from polars.testing import assert_frame_equal
 
 from pustak import catalogue as cat
 from pustak import resolve, wikidata
@@ -149,3 +150,74 @@ def test_goodbooks_resolver_input(tmp_path):
         encoding="utf-8",
     )
     assert cat._goodbooks(csv).rows() == [("1", ["9780439023481"], ["501"], "999", "River", "A")]
+
+
+def test_enrich_year_precedence_and_subjects(tmp_path, monkeypatch):
+    works = ["OL3W", "OL1W", "OL4W", "OL2W"]
+    original = pl.DataFrame({
+        "work": works,
+        "id": pl.Series([24, 3, 19, 7], dtype=pl.Int32),
+        "title": ["Pride and Prejudice", "Animal Farm", "Other work", "Ancient work"],
+        "year": pl.Series([1853, 1997, 1969, None], dtype=pl.Int16),
+        "subjects": [
+            ["PR4034", "Fiction, Romance, Historical, Regency", "romance"],
+            ["MAGOS"], ["FICTION / Contemporary Women"], None,
+        ],
+        "goodreads_work_ids": pl.Series([[]] * 4, dtype=cat.IDS),
+        "isbn13": pl.Series([[]] * 4, dtype=cat.STRINGS),
+    })
+    path = tmp_path / "catalogue.parquet"
+    original.write_parquet(path)
+    mapping = tmp_path / "resolve"
+    mapping.mkdir()
+    pl.DataFrame({
+        "src_id": ["7", "2", "1", "9", "6", "4"],
+        "work": [works[1], works[0], works[0], works[3], works[2], None],
+    }).write_parquet(mapping / "goodbooks.parquet")
+    books = tmp_path / "books.csv"
+    books.write_text(
+        "book_id,original_publication_year\n"
+        "1,1820\n2,1813.0\n4,1\n6,2031\n7,\n9,-400.0\n", encoding="utf-8",
+    )
+
+    def raw_path(source, name):
+        assert (source, name) == ("goodbooks-10k", "books.csv")
+        return books
+
+    items = pl.DataFrame([
+        (works[1], "Q1", [], [], [], [], None, 1945),
+        (works[0], "Q2", [], [], [], [], None, 1811),
+    ], schema=wikidata.WORK_SCHEMA, orient="row")
+    tables = {}
+
+    class Run:
+        def log(self, **metrics):
+            pass
+
+        def save_table(self, name, df):
+            tables[name] = df
+
+        def finish(self):
+            pass
+
+    monkeypatch.setattr(cat, "PROC", tmp_path)
+    monkeypatch.setattr(cat.fetch, "raw_path", raw_path)
+    monkeypatch.setattr(cat, "start_run", lambda *args: Run())
+    monkeypatch.setattr(wikidata, "work_items", lambda keys, pairs: items)
+    monkeypatch.setattr(
+        wikidata, "genre_labels", lambda ids: pl.DataFrame(schema=wikidata.LABEL_SCHEMA)
+    )
+    cat.enrich_catalogue(path)
+    result = pl.read_parquet(path)
+    assert_frame_equal(result.select("work", "id", "title"), original.select("work", "id", "title"))
+    assert result["year"].dtype == pl.Int16
+    assert result["year"].to_list() == [1813, 1945, 1969, None]
+    assert result["subjects"].to_list() == [
+        ["Fiction", "Romance", "Historical", "Regency"], ["Magos"], ["Contemporary women"], [],
+    ]
+    assert tables["year_source"].select("source", "count").rows() == [
+        ("goodbooks", 1), ("missing", 1), ("ol", 1), ("wikidata", 1),
+    ]
+    assert set(result.columns) == set(original.columns) | {
+        "wikidata", "wikipedia_en", "genre_qids", "genres", "series",
+    }
