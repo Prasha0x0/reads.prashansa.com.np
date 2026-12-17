@@ -25,6 +25,7 @@ _COMMANDS = {
     "export-site": ("export", "Export model files for the static site."),
     "check-site": ("checksite", "Check the static site against its file budgets."),
     "scoreboard": ("scoreboard", "Compare recorded results with acceptance targets."),
+    "numbers": ("numbers", "Fill publication templates with recorded measurements."),
     "charts": ("charts", "Draw charts from recorded measurements."),
     "site-measure-import": ("sitemeasure", "Import site measurements into a run."),
     "release": ("release", "Prepare or upload release files."),

@@ -37,7 +37,8 @@ encoder = [
 # model2vec[distill] 0.13.0 needs transformers < 5.4, which needs huggingface-hub < 2.0.
 release = ["huggingface-hub>=1.3"]
 # SANSA needs SuiteSparse (`apt-get install libsuitesparse-dev`) to build.
-baselines = ["sansa>=1.1.0"]
+# sansa 1.1.0 calls cholmod.analyze_AAt, which scikit-sparse 0.5 removed.
+baselines = ["sansa>=1.1.0", "scikit-sparse<0.5"]
 
 [project.scripts]
 pustak = "pustak.cli:app"
