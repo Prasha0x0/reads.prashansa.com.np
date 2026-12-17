@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import tempfile
 import tomllib
 from collections.abc import Mapping, Sequence
@@ -39,7 +40,9 @@ BASES = {
 TRACKS = ("open", "goodreads")
 PAIR_SCHEMA = {"anchor": pl.Int32, "positive": pl.Int32, "weight": pl.Float32}
 GRID_NAMES = ("lr", "pairs_per_user", "epochs", "max_seq_length")
-TRIAL_PAIR_LIMIT = 1_000_000
+# Pairs per bake-off or tuning trial. The same value applies to every base and both tracks;
+# a host sets it from the measured GPU speed (the run config records the value).
+TRIAL_PAIR_LIMIT = int(os.environ.get("PUSTAK_TRIAL_PAIRS", "1000000"))
 
 
 @dataclass(frozen=True)
