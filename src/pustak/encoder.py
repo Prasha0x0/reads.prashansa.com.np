@@ -647,6 +647,11 @@ def cli_train_encoder(argv: list[str]) -> int:
     parser.add_argument("--lr", type=float)
     parser.add_argument("--pairs-per-user", type=int, dest="max_pairs_per_user")
     parser.add_argument("--checkpoint-every", type=int, default=300)
+    parser.add_argument("--max-seq-length", type=int, dest="max_seq_length")
+    parser.add_argument(
+        "--no-hard-negatives", action="store_const", const=False, dest="hard_negatives",
+        help="Skip the hard-negative mining round (for slow devices).",
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--bake-off", action="store_true")
     mode.add_argument("--tune", action="store_true")
@@ -656,7 +661,10 @@ def cli_train_encoder(argv: list[str]) -> int:
     cfg, grid = _settings(args.track)
     overrides = {
         key: getattr(args, key)
-        for key in ("base", "max_pairs", "epochs", "lr", "max_pairs_per_user")
+        for key in (
+            "base", "max_pairs", "epochs", "lr", "max_pairs_per_user", "max_seq_length",
+            "hard_negatives",
+        )
         if getattr(args, key) is not None
     }
     if args.bake_off:
