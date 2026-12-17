@@ -36,6 +36,16 @@ test("leb128_roundtrip", () => {
   assert.throws(() => readCfRow(buf, 0));
 });
 
+test("nonempty CF rows can have an underflowed maximum", () => {
+  const buf = table(4, 6, 1, 3, 11);
+  new Uint8Array(buf, 38).set([2, 0, 2, 255, 17]);
+  assert.deepEqual(readCfRow(buf, 0), {
+    ids: Uint32Array.of(0, 2), weights: Float32Array.of(0, 0),
+  });
+  new DataView(buf).setUint16(36, 0xbc00, true);
+  assert.throws(() => readCfRow(buf, 0), /maximum/);
+});
+
 test("idmap_lookup", () => {
   const buf = table(6, 7, 2, 2, 24);
   const v = new DataView(buf);

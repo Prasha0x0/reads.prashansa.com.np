@@ -1,9 +1,31 @@
 import { expect, test, type Page } from '@playwright/test';
 
 async function controlled(page: Page) {
-  await page.goto('/');
+  await page.goto('/about/');
+  await page.keyboard.press('Tab');
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 }
+
+test('install caches only page shells and their direct styles and entry scripts', async ({ page }) => {
+  await page.goto('/about/');
+  expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
+  await page.keyboard.press('Tab');
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  const paths = await page.evaluate(async () => {
+    const name = (await caches.keys()).find(key => key.startsWith('pustak-site-'))!;
+    return (await (await caches.open(name)).keys()).map(key => new URL(key.url).pathname);
+  });
+  const pages = ['/', '/book/', '/how/', '/about/', '/map/', '/404.html'];
+  expect(paths.filter(path => !path.startsWith('/_astro/')).sort()).toEqual(pages.sort());
+  const assets = paths.filter(path => path.startsWith('/_astro/'));
+  expect(assets.length).toBeGreaterThan(0);
+  const html = await page.evaluate(async paths => (await Promise.all(paths.map(async path =>
+    (await (await caches.match(path))!).text()))).join('\n'), pages);
+  for (const path of assets) {
+    expect(path).toMatch(/\.(?:css|m?js)$/);
+    expect(html).toContain(path);
+  }
+});
 
 test('offline_after_first_visit', async ({ page, context }) => {
   await controlled(page);
@@ -26,35 +48,57 @@ test('offline_after_first_visit', async ({ page, context }) => {
   }
 });
 
-test('sw_serves_new_manifest_after_deploy', async ({ page, context }) => {
+test('manifest falls back only on a network failure and prunes obsolete model caches', async ({ page, context }) => {
   await controlled(page);
-  let release = 'first';
-  let disconnected = false;
-  // Chromium exposes fetches made by the service worker on the browser context.
+  let built = 'one';
+  let previous: string | null = null;
+  let status = 200;
+  let offline = false;
+  let mime = 'application/octet-stream';
+  const shard = (name: string) => `shared/vec.${name}.bin`;
   await context.route('**/models/manifest.json', async route => {
-    if (disconnected) await route.abort('internetdisconnected');
-    else await route.fulfill({
-      json: { built: release },
-      headers: { 'cache-control': 'no-store' },
-    });
+    if (offline) await route.abort('internetdisconnected');
+    else await route.fulfill({ status, contentType: 'application/json',
+      body: JSON.stringify({ built, previous, catalogue: { files: [{ path: shard(built) }] } }) });
   });
-  const read = async () => {
-    const response = page.waitForResponse(r => new URL(r.url()).pathname === '/models/manifest.json');
-    const built = await page.evaluate(async () =>
-      (await (await fetch('/models/manifest.json', { cache: 'no-store' })).json()).built);
-    expect((await response).fromServiceWorker()).toBe(true);
-    return built;
-  };
-  expect(await read()).toBe('first');
-  release = 'second';
-  expect(await read()).toBe('second');
-  disconnected = true;
-  expect(await read()).toBe('second');
+  await context.route('**/models/shared/*.bin', route =>
+    route.fulfill({ contentType: mime, body: Buffer.from([1, 2, 3]) }));
+  const manifest = () => page.evaluate(async () => {
+    const response = await fetch('/models/manifest.json', { cache: 'no-store' });
+    return { status: response.status, built: (await response.json()).built };
+  });
+  const loadShard = () => page.evaluate(async path => {
+    await (await fetch(`/models/${path}`, { cache: 'reload' })).arrayBuffer();
+  }, shard(built));
+  expect(await manifest()).toEqual({ status: 200, built: 'one' });
+  await loadShard();
+  previous = built;
+  built = 'two';
+  expect(await manifest()).toEqual({ status: 200, built: 'two' });
+  await loadShard();
+  previous = built;
+  built = 'three';
+  await manifest();
+  mime = 'text/html';
+  await loadShard();
+  expect(await page.evaluate(async path => Boolean(await caches.match(`/models/${path}`)), shard(built))).toBe(false);
+  mime = 'application/octet-stream';
+  await loadShard();
+  const names = await page.evaluate(() => caches.keys());
+  expect(names).toContain('pustak-model-two');
+  expect(names).toContain('pustak-model-three');
+  expect(names).not.toContain('pustak-model-one');
+  built = 'error';
+  status = 503;
+  expect(await manifest()).toEqual({ status, built });
+  offline = true;
+  expect(await manifest()).toEqual({ status: 200, built: 'three' });
 });
 
 test('about_lists_credits_and_caveat', async ({ page }) => {
   await page.goto('/about/#goodreads');
   await expect(page.locator('#goodreads')).toContainText('academic use only');
   await expect(page.locator('article')).toContainText('goodbooks-10k');
+  await expect(page.locator('article')).toContainText('Open Library can see which cover images your browser asks for');
   await expect(page.getByRole('link', { name: 'Request a removal' })).toHaveAttribute('href', /template=removal\.yml/);
 });

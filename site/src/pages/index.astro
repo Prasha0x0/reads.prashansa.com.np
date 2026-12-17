@@ -31,7 +31,7 @@ for (const file of files) {
   <div class="home">
     <section class="hero" aria-labelledby="home-title">
       <h1 id="home-title">What will you read next?</h1>
-      <pustak-search data-available={String(available)}>
+      <pustak-search data-available={String(available)} data-mood>
         <form role="search">
           <label for="book-search">A book you love, or what you are in the mood for</label>
           <div class="find-row">
@@ -54,17 +54,24 @@ for (const file of files) {
     </section>
     <section class="picks-panel" aria-labelledby="picks-heading">
       <h2 id="picks-heading">Your picks</h2>
-      <p class="hint">Learns from your thumbs up and down during this visit.</p>
-      <div class="pick-layout">
-        <pustak-picks><p>Import your library or pick a few books to begin.</p></pustak-picks>
-        <pustak-sliders>
-          {(['gems', 'varied'] as const).map((name, i) => <div>
-            <label for={name}>{i ? 'Focused ... Varied' : 'Familiar ... Hidden gems'}</label>
-            <input id={name} name={name} type="range" min="0" max="1" step=".05" value="0" />
-            <output for={name}>0%</output>
-          </div>)}
-        </pustak-sliders>
+      <div data-personal-picks>
+        <p class="hint">Learns from your thumbs up and down during this visit.</p>
+        <div class="pick-layout">
+          <pustak-picks><p>Import your library or pick a few books to begin.</p></pustak-picks>
+          <pustak-sliders>
+            {(['gems', 'varied'] as const).map((name, i) => <div>
+              <label for={name}>{i ? 'Focused ... Varied' : 'Familiar ... Hidden gems'}</label>
+              <input id={name} name={name} type="range" min="0" max="1" step=".05" value="0" />
+              <output for={name}>0%</output>
+            </div>)}
+          </pustak-sliders>
+        </div>
       </div>
+      <pustak-vibe hidden>
+        <p role="status" tabindex="-1"></p>
+        <ol></ol>
+        <button type="button">Back to your picks</button>
+      </pustak-vibe>
     </section>
     <section class="shelves-panel" aria-labelledby="shelves-heading">
       <h2 id="shelves-heading">Starting shelves</h2>
@@ -93,7 +100,8 @@ for (const file of files) {
     <section class="settings-panel" aria-labelledby="settings-heading">
       <h2 id="settings-heading">Settings</h2>
       <pustak-settings>
-        <label><input type="checkbox" /> No external requests</label>
+        <label><input type="checkbox" aria-describedby="external-help" /> No external requests</label>
+        <p id="external-help">Covers load from Open Library. Open Library can see which cover images your browser asks for, as with any image on the web. Turn on No external requests to stop this.</p>
         <label>Theme <select><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
         <div class="actions">
           <button type="button" data-export>Export my data</button>
@@ -107,18 +115,11 @@ for (const file of files) {
         <p data-mode></p>
         <p role="status"></p>
       </pustak-settings>
-      <pustak-version>
-        <label for="reader-version">Version</label>
-        <select id="reader-version" disabled={!preferred}>
-          <option value="">{preferred ? `${preferred[0]} (default)` : 'Catalogue pending'}</option>
-          {versions.map(([key]) => <option value={key}>{key}</option>)}
-        </select>
-        {preferred && <a href={preferred[1].card}>{preferred[0]} model card</a>}
-        {versions.some(([key]) => key === 'goodreads') && <details>
-          <summary>Goodreads terms</summary>
-          <p>The Goodreads weights come from academic-use data and are released for research and personal, non-commercial use under the <a href="/about/#goodreads">Goodreads caveat</a>.</p>
-        </details>}
-      </pustak-version>
+      {preferred && <a href={preferred[1].card}>{preferred[0]} model card</a>}
+      {versions.some(([key]) => key === 'goodreads') && <details>
+        <summary>Goodreads terms</summary>
+        <p>The Goodreads weights come from academic-use data and are released for research and personal, non-commercial use under the <a href="/about/#goodreads">Goodreads caveat</a>.</p>
+      </details>}
     </section>
   </div>
 </Base>
@@ -127,7 +128,6 @@ for (const file of files) {
   import '../client/import-button.ts';
   import '../client/pick-few.ts';
   import '../client/sliders.ts';
-  import '../client/version-switch.ts';
   import '../client/profile-list.ts';
   import '../client/settings.ts';
   import '../client/picks.ts';

@@ -1,6 +1,7 @@
 import { bookLink, catalogueWorker, lookup } from './catalogue.ts';
 import type { CatalogueRow } from '../lib/types.ts';
 import type { SearchReply } from '../workers/search.ts';
+import type { PustakVibe } from './vibe.ts';
 
 let nextId = 0;
 
@@ -21,11 +22,12 @@ class PustakSearch extends HTMLElement {
     const input = this.querySelector('input')!;
     const list = this.querySelector('ul')!;
     const status = this.querySelector<HTMLElement>('[role=status]')!;
+    const mood = this.hasAttribute('data-mood');
     input.id ||= prefix;
     this.querySelector('label')!.htmlFor = input.id;
     list.id = `${prefix}-list`;
     list.setAttribute('role', 'listbox');
-    list.setAttribute('aria-label', 'Matching books');
+    list.setAttribute('aria-label', 'Search suggestions');
     input.setAttribute('role', 'combobox');
     input.setAttribute('aria-controls', list.id);
     input.setAttribute('aria-autocomplete', 'list');
@@ -49,12 +51,14 @@ class PustakSearch extends HTMLElement {
     let revision = 0;
     let searching = false;
     let partial = '';
+    let offer = false;
 
     function close() {
       searching = false;
       revision++;
       active = -1;
       matches = [];
+      offer = false;
       list.hidden = true;
       list.replaceChildren();
       input.removeAttribute('aria-activedescendant');
@@ -62,6 +66,18 @@ class PustakSearch extends HTMLElement {
     }
 
     function choose(index: number) {
+      if (offer && index === matches.length) {
+        const text = input.value.trim();
+        close();
+        const ticket = revision;
+        status.textContent = '';
+        void import('./vibe.ts').then(() => {
+          if (!signal.aborted && revision === ticket && input.value.trim() === text) {
+            document.querySelector<PustakVibe>('pustak-vibe')?.search(text);
+          }
+        }).catch(() => { status.textContent = 'Mood search could not open. Try again.'; });
+        return;
+      }
       const row = matches[index];
       if (!row) return;
       close();
@@ -109,19 +125,26 @@ class PustakSearch extends HTMLElement {
       const current = ++revision;
       try {
         const ids = data.hits.map(hit => hit.id);
-        const rows = await lookup({ kind: 'rows', ids });
+        const rows = ids.length ? await lookup({ kind: 'rows', ids }) : new Map<number, CatalogueRow>();
         if (signal.aborted || current !== revision) return;
         const activeId = matches[active]?.id;
         matches = ids.flatMap(id => rows.get(id) ?? []);
-        list.replaceChildren(...matches.map((row, index) => {
+        const words = data.q.normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+        offer = mood && !matches.some(row => {
+          const title = row.title.normalize('NFKC').toLowerCase();
+          return words.length > 0 && words.every(word => title.includes(word));
+        });
+        const labels = matches.map(row => [row.title, row.authors, row.year].filter(Boolean).join(' · '));
+        if (offer) labels.push('Find books in this mood');
+        list.replaceChildren(...labels.map((label, index) => {
           const option = document.createElement('li');
-          option.id = `${prefix}-option-${row.id}`;
+          option.id = `${prefix}-option-${index}`;
           option.dataset.index = String(index);
           option.setAttribute('role', 'option');
-          option.textContent = [row.title, row.authors, row.year].filter(Boolean).join(' · ');
+          option.textContent = label;
           return option;
         }));
-        list.hidden = matches.length === 0;
+        list.hidden = labels.length === 0;
         input.setAttribute('aria-expanded', String(!list.hidden));
         highlight(matches.findIndex(book => book.id === activeId));
         const result = matches.length ? `${matches.length} matching books.` : 'No matching title.';
@@ -163,7 +186,7 @@ class PustakSearch extends HTMLElement {
     input.addEventListener('input', search, { signal });
     this.querySelector('form')!.addEventListener('submit', event => {
       event.preventDefault();
-      if (matches.length) choose(active < 0 ? 0 : active);
+      if (list.childElementCount) choose(active < 0 ? 0 : active);
       else search();
     }, { signal });
     input.addEventListener('keydown', event => {
@@ -172,11 +195,11 @@ class PustakSearch extends HTMLElement {
         event.preventDefault();
         close();
         status.textContent = '';
-      } else if (matches.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      } else if (list.childElementCount && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
         event.preventDefault();
+        const count = list.childElementCount;
         const step = event.key === 'ArrowDown' ? 1 : -1;
-        highlight(active < 0 && step < 0 ? matches.length - 1 :
-          (active + step + matches.length) % matches.length);
+        highlight(active < 0 && step < 0 ? count - 1 : (active + step + count) % count);
       }
     }, { signal });
     list.addEventListener('mousedown', event => event.preventDefault(), { signal });
@@ -209,5 +232,4 @@ class PustakSearch extends HTMLElement {
 }
 
 customElements.define('pustak-search', PustakSearch);
-// Older static pages can still contain the original element name.
 customElements.define('book-search', class extends PustakSearch {});

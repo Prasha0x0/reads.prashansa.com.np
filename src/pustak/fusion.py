@@ -220,10 +220,10 @@ def ranked_ids(ids: np.ndarray, scores: np.ndarray, k: int) -> np.ndarray:
 def mmr(
     cands: np.ndarray, scores: np.ndarray, vecs: np.ndarray, lam: float, k: int
 ) -> np.ndarray:
-    """Rerank the best 200 unseen books. Scores and vectors use catalogue ids."""
+    """Rerank up to max(200, 2*k) finite candidates. Break ties by initial rank."""
     if not 0 <= lam <= 1 or k < 0:
         raise ValueError("MMR needs lambda in [0, 1] and a nonnegative cutoff")
-    ids = ranked_ids(np.asarray(cands, dtype=np.int32), np.asarray(scores), 200)
+    ids = ranked_ids(np.asarray(cands, dtype=np.int32), np.asarray(scores), max(200, 2 * k))
     count = min(k, ids.size)
     if lam == 1 or count < 2:
         return ids[:count]
@@ -244,19 +244,52 @@ def mmr(
     return result
 
 
-def explain(i: int, p: Profile, S: csr_matrix, vecs: np.ndarray, top: int = 3) -> list[Reason]:
+def explain(
+    i: int,
+    p: Profile,
+    S: csr_matrix,
+    vecs: np.ndarray,
+    top: int = 3,
+    *,
+    w: FusionWeights | None = None,
+    candidates: np.ndarray | None = None,
+    scale: np.ndarray | None = None,
+) -> list[Reason]:
+    """Rank positive source terms using the scoring pass's weights and candidate dispersion."""
     if top < 0:
         raise ValueError("top must be nonnegative")
-    if not top or not np.any(p.weights > 0):
+    mask = _mask(candidates, S.shape[0])
+    if not top or not mask[i] or not np.any(p.weights > 0):
         return []
-    sources = _normalize_rows(np.asarray(vecs[p.items], dtype=np.float32))
-    target = _normalize_rows(np.asarray(vecs[i:i + 1], dtype=np.float32))[0]
-    cf = p.weights * S[p.items, :][:, i].toarray().ravel()
-    text = p.weights * (sources @ target)
-    reasons = []
-    for kind, values in (("cf", cf), ("text", text)):
-        for j in np.flatnonzero(values > 0):
-            reasons.append(Reason(int(p.items[j]), kind, float(values[j])))
+    if w is None:
+        w = FusionWeights(1.0, 1.0, 0.0, 0, vecs.shape[1])
+    reasons: list[Reason] = []
+
+    def add(
+        kind: Literal["cf", "text"], weight: float, totals: np.ndarray, amounts: np.ndarray
+    ) -> None:
+        std = totals[mask].std(dtype=np.float64)
+        if std > 0:
+            for j in np.flatnonzero(amounts > 0):
+                amount = weight * float(amounts[j]) / std
+                reasons.append(Reason(int(p.items[j]), kind, float(amount)))
+
+    if w.w_cf > 0:
+        sources = S[p.items].astype(np.float32, copy=False)
+        totals = np.asarray(sources.T @ p.weights).ravel()
+        amounts = p.weights * sources[:, i].toarray().ravel()
+        add("cf", w.w_cf, totals, amounts)
+    if w.w_txt > 0:
+        if scale is None:
+            directions = _normalize_rows(np.asarray(vecs[:, :w.dim], dtype=np.float32))
+        else:
+            directions = item_directions(vecs, scale, w.dim)
+        sources = directions[p.items]
+        reader = p.weights @ sources
+        # Reader length cancels between the numerator and standard deviation.
+        totals = directions @ reader
+        amounts = p.weights * (sources @ directions[i])
+        add("text", w.w_txt, totals, amounts)
     reasons.sort(key=lambda reason: (-reason.amount, reason.book, reason.kind))
     return reasons[:top]
 

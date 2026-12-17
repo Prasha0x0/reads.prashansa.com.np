@@ -1,141 +1,99 @@
 import '../styles/vibe.css';
-import { getRows } from '../lib/catalogue.ts';
+import { lookup } from './catalogue.ts';
+import { ready, settings, score as requestScore } from './store.ts';
 import type { Pick, Version } from '../lib/types.ts';
 
-type SearchInput = HTMLInputElement | HTMLTextAreaElement;
-
-// The store owns the worker and serializes scoring requests. Scorer replies have no request id.
-export interface VibeStore {
-  selectedVersion(): Promise<Version>;
-  withScorer<T>(version: Version, run: (worker: Worker) => Promise<T>): Promise<T>;
-}
-
-function workerReply<T>(
-  worker: Worker,
-  request: object,
-  read: (data: MessageEvent['data']) => T | undefined,
-): Promise<T> {
+function encode(text: string, version: Version, signal: AbortSignal): Promise<Float32Array> {
   return new Promise((resolve, reject) => {
-    const cleanup = () => {
-      worker.removeEventListener('message', message);
-      worker.removeEventListener('error', failed);
-      worker.removeEventListener('messageerror', failed);
-    };
-    const failed = () => {
-      cleanup();
-      reject(new Error('The search worker stopped. Try again.'));
-    };
-    const message = ({ data }: MessageEvent) => {
-      if (data?.type === 'error') {
-        cleanup();
+    signal.throwIfAborted();
+    const worker = new Worker(new URL('../workers/query.ts', import.meta.url), { type: 'module' });
+    function finish() {
+      worker.terminate();
+      signal.removeEventListener('abort', abort);
+    }
+    function abort() {
+      finish();
+      reject(signal.reason);
+    }
+    signal.addEventListener('abort', abort, { once: true });
+    worker.onmessage = ({ data }) => {
+      if (data?.type === 'vector') {
+        finish();
+        resolve(data.vector);
+      } else if (data?.type === 'error') {
+        finish();
         reject(new Error(String(data.what)));
-        return;
-      }
-      const result = read(data);
-      if (result !== undefined) {
-        cleanup();
-        resolve(result);
       }
     };
-    worker.addEventListener('message', message);
-    worker.addEventListener('error', failed);
-    worker.addEventListener('messageerror', failed);
+    worker.onerror = worker.onmessageerror = () => {
+      finish();
+      reject(new Error('Mood search could not load. Try again.'));
+    };
     try {
-      worker.postMessage(request);
+      worker.postMessage({ type: 'encode', text, version });
     } catch (error) {
-      cleanup();
+      finish();
       reject(error);
     }
   });
 }
 
 export class PustakVibe extends HTMLElement {
-  private input?: SearchInput;
-  private store?: VibeStore;
-  private encoder?: Worker;
-  private generation = 0;
-  private busy = false;
-  private offer = document.createElement('button');
-  private status = document.createElement('p');
-  private list = document.createElement('ol');
+  private run?: AbortController;
+  private lifetime?: AbortController;
 
   connectedCallback() {
-    this.offer.type = 'button';
-    this.offer.textContent = 'Find books in this mood';
-    this.offer.hidden = true;
-    this.status.setAttribute('role', 'status');
-    this.replaceChildren(this.offer, this.status, this.list);
-    this.offer.addEventListener('click', this.submitMood);
-    document.addEventListener('pustak:settings-changed', this.settingsChanged);
-    this.input?.addEventListener('input', this.edited);
+    this.lifetime = new AbortController();
+    const { signal } = this.lifetime;
+    this.querySelector('button')!.addEventListener('click', () => {
+      this.restore();
+      document.querySelector<HTMLInputElement>('#book-search')?.focus();
+    }, { signal });
+    document.addEventListener('pustak:settings-changed', () => this.restore(), { signal });
+    document.addEventListener('pustak:reset-picks', () => this.restore(), { signal });
+    document.querySelector('#book-search')?.addEventListener('input', () => this.restore(), { signal });
+  }
+
+  private restore() {
+    this.run?.abort();
+    this.hidden = true;
+    const personal = document.querySelector<HTMLElement>('[data-personal-picks]');
+    if (personal) personal.hidden = false;
   }
 
   disconnectedCallback() {
-    this.generation++;
-    this.offer.removeEventListener('click', this.submitMood);
-    this.input?.removeEventListener('input', this.edited);
-    document.removeEventListener('pustak:settings-changed', this.settingsChanged);
-    this.encoder?.terminate();
-    this.encoder = undefined;
-    this.busy = false;
-    this.offer.disabled = false;
+    this.lifetime?.abort();
+    this.restore();
   }
 
-  bind(input: SearchInput, store: VibeStore) {
-    this.input?.removeEventListener('input', this.edited);
-    this.input = input;
-    this.store = store;
-    input.addEventListener('input', this.edited);
-    this.edited();
-  }
-
-  // Call with the query attached to the title search result, including an empty result.
-  titleMatches(query: string, hasTitleMatch: boolean) {
-    if (query.trim() !== this.input?.value.trim()) return;
-    this.offer.hidden = !query.trim() || hasTitleMatch;
-  }
-
-  private edited = () => {
-    this.generation++;
-    this.input?.classList.toggle('pustak-devanagari-input', /[\u0900-\u097f]/u.test(this.input.value));
-    this.offer.hidden = true;
-    this.status.textContent = '';
-    this.list.replaceChildren();
-  };
-
-  private settingsChanged = () => {
-    this.generation++;
-    this.status.textContent = '';
-    this.list.replaceChildren();
-  };
-
-  private submitMood = async () => {
-    const text = this.input?.value.trim();
-    if (!text || !this.store || this.busy || this.offer.hidden) return;
-    const generation = ++this.generation;
-    this.busy = this.offer.disabled = true;
-    this.status.textContent = 'Finding books for this mood.';
+  async search(text: string) {
+    this.run?.abort();
+    this.run = new AbortController();
+    const { signal } = this.run;
+    const status = this.querySelector<HTMLElement>('[role=status]')!;
+    const list = this.querySelector('ol')!;
+    list.replaceChildren();
+    document.querySelector<HTMLElement>('[data-personal-picks]')!.hidden = true;
+    this.hidden = false;
+    status.textContent = 'Finding books for this mood.';
+    status.focus();
     try {
-      const version = await this.store.selectedVersion();
-      if (this.generation !== generation) return;
-      this.encoder ??= new Worker(new URL('../workers/query.ts', import.meta.url), { type: 'module' });
-      const vector = await workerReply<Float32Array>(
-        this.encoder, { type: 'encode', text, version },
-        data => data.type === 'vector' ? data.vector : undefined,
-      );
-      if (this.generation !== generation) return;
+      await ready;
+      const version = settings.version ?? document.querySelector<HTMLElement>('pustak-version')?.dataset.default;
+      if (version !== 'open' && version !== 'goodreads') throw new Error('Choose an available version.');
+      const vector = await encode(text, version, signal);
+      signal.throwIfAborted();
       if (!vector.some(value => value !== 0)) {
-        this.list.replaceChildren();
-        this.status.textContent = 'Try other words for this mood.';
+        status.textContent = 'Try other words for this mood.';
         return;
       }
-      const picks = await this.store.withScorer(version, worker => workerReply<Pick[]>(
-        worker, { type: 'vibe', vector, k: 20 },
-        data => data.type === 'picks' ? data.picks : undefined,
-      ));
-      if (this.generation !== generation) return;
-      const rows = await getRows(picks.map(pick => pick.id));
-      if (this.generation !== generation) return;
+      const reply = await requestScore({ type: 'vibe', vector, k: 20 });
+      signal.throwIfAborted();
+      if (reply.type !== 'picks') throw new Error('Mood search returned no picks.');
+      const picks: Pick[] = reply.picks;
+      const query = { kind: 'rows' as const, built: reply.built, ids: picks.map(pick => pick.id) };
+      const rows = await lookup(query);
+      signal.throwIfAborted();
       const items = document.createDocumentFragment();
       for (const { id } of picks) {
         const row = rows.get(id);
@@ -148,16 +106,12 @@ export class PustakVibe extends HTMLElement {
         if (row.authors) item.append(`, ${row.authors}`);
         items.append(item);
       }
-      this.list.replaceChildren(items);
-      this.status.textContent = picks.length ? 'Matched by meaning, not by title' : 'No books found for this mood.';
+      list.replaceChildren(items);
+      status.textContent = picks.length ? 'Matched by meaning, not by title' : 'No books found for this mood.';
     } catch (error) {
-      if (this.generation === generation) {
-        this.status.textContent = error instanceof Error ? error.message : 'Mood search failed. Try again.';
-      }
-    } finally {
-      if (this.isConnected) this.busy = this.offer.disabled = false;
+      if (!signal.aborted) status.textContent = error instanceof Error ? error.message : 'Mood search failed. Try again.';
     }
-  };
+  }
 }
 
 if (!customElements.get('pustak-vibe')) customElements.define('pustak-vibe', PustakVibe);

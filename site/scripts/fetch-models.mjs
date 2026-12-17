@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -13,17 +13,35 @@ export async function fileHash(path) {
   return hash.digest('hex');
 }
 
+async function emptyDirectory(directory, relative = '') {
+  let entries;
+  try {
+    entries = await readdir(join(directory, relative), { withFileTypes: true });
+  } catch (error) {
+    if (error.code === 'ENOENT') return;
+    throw error;
+  }
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    const path = join(relative, entry.name);
+    if (entry.isDirectory()) await emptyDirectory(directory, path);
+    await rm(join(directory, path), { recursive: entry.isDirectory(), force: true });
+    console.log(`Removed ${path}`);
+  }
+}
+
 export async function fetchModels({
   lockPath = join(site, 'models.lock.json'),
   directory = join(site, 'public', 'models'),
   offline = false,
 } = {}) {
   const lock = JSON.parse(await readFile(lockPath, 'utf8'));
-  if (lock.release === null || (Array.isArray(lock.files) && !lock.files.length)) {
+  if (!Array.isArray(lock.files)) throw new Error('Expected a files array in models.lock.json');
+  if (!lock.files.length) {
     console.log('no model files in the lock');
+    await emptyDirectory(directory);
     return;
   }
-  if (!Array.isArray(lock.files)) throw new Error('Expected a files array in models.lock.json');
+  if (lock.release === null) throw new Error('Expected a release for a nonempty models lock');
 
   for (const file of lock.files) {
     try {

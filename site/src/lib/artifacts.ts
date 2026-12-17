@@ -88,6 +88,7 @@ export function readVec64(buf: ArrayBuffer) {
   return { rows, cols, values: new Int8Array(buf, 32, end), scales: halves(buf, 32 + end, rows) };
 }
 
+/** A stored maximum can round down to zero even when a row contains neighbours. */
 export function readCfRow(buf: ArrayBuffer, localRow: number) {
   const { rows, cols } = readHeader(buf, "cf");
   check(Number.isInteger(localRow) && localRow >= 0 && localRow < rows, "Invalid CF row");
@@ -100,7 +101,7 @@ export function readCfRow(buf: ArrayBuffer, localRow: number) {
   const count = view.getUint8(pos++);
   const stop = end - count;
   const maximum = half(view.getUint16(32 + 4 * rows + 2 * localRow, true));
-  check(count ? maximum > 0 : maximum === 0, "Invalid CF maximum");
+  check(count ? maximum >= 0 : maximum === 0, "Invalid CF maximum");
   const ids = new Uint32Array(count);
   let id = 0;
   for (let i = 0; i < count; i++) {

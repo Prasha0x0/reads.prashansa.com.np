@@ -9,9 +9,12 @@ export function emptyProfile(): Profile {
 }
 
 export let storageMode: 'indexeddb' | 'memory' = 'indexeddb';
-const db = import('idb-keyval').then(api => ({
-  api, store: api.createStore('pustak', 'reader'),
-}));
+export let settingsUnavailable = false;
+function database() {
+  return import('idb-keyval').then(api => ({ api, store: api.createStore('pustak', 'reader') }));
+}
+let db: ReturnType<typeof database> | undefined;
+let connection: IDBDatabase | undefined;
 const memory = new Map<string, unknown>();
 let tail = Promise.resolve();
 
@@ -21,15 +24,42 @@ function ordered<T>(operation: () => Promise<T>): Promise<T> {
   return result;
 }
 
+async function access() {
+  const { api, store } = await (db ??= database());
+  if (!connection) {
+    await store('readonly', objectStore => {
+      connection = objectStore.transaction.db;
+      const opened = connection;
+      opened.addEventListener('versionchange', () => {
+        opened.close();
+        if (connection === opened) {
+          connection = undefined;
+          db = undefined;
+        }
+      });
+      return Promise.resolve();
+    });
+  }
+  return { api, store };
+}
+
 async function read<T>(key: string, fallback: T): Promise<T> {
   if (storageMode === 'indexeddb') {
     try {
-      const { api, store } = await db;
-      const value = await api.get<T>(key, store);
+      const { api, store } = await access();
+      let value: T | undefined = await api.get<T>(key, store);
+      if (key === 'settings' && value !== undefined) {
+        if (!value || typeof value !== 'object') throw new Error('Unreadable settings.');
+        value = cleanSettings(value as Partial<Settings>) as T;
+      }
       memory.set(key, value ?? fallback);
     } catch {
       storageMode = 'memory';
     }
+  }
+  if (key === 'settings' && storageMode === 'memory' && !memory.has(key)) {
+    settingsUnavailable = true;
+    memory.set(key, { ...defaultSettings, noExternal: true });
   }
   return structuredClone((memory.get(key) ?? fallback) as T);
 }
@@ -37,7 +67,7 @@ async function read<T>(key: string, fallback: T): Promise<T> {
 async function write(entries: [string, unknown][]) {
   if (storageMode === 'indexeddb') {
     try {
-      const { api, store } = await db;
+      const { api, store } = await access();
       await api.setMany(entries, store);
     } catch {
       storageMode = 'memory';
@@ -107,22 +137,39 @@ export function importJSON(text: string): Promise<Profile> {
   });
 }
 
-export function clearAll(): Promise<void> {
-  return ordered(async () => {
-    // Retry even after a write failed: older records may still be on disk.
-    try {
-      const { api, store } = await db;
-      await api.clear(store);
-    } catch (error) {
-      if (storageMode === 'indexeddb' || diskWasReadable) throw error;
-    }
-    memory.clear();
+function deleteDatabase(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    connection?.close();
+    connection = undefined;
+    db = undefined;
+    const request = indexedDB.deleteDatabase('pustak');
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error('Another tab is keeping the library open.'));
   });
 }
 
-let diskWasReadable = false;
+async function deleteCaches() {
+  if (!('caches' in globalThis)) return;
+  const names = (await caches.keys()).filter(name => name.startsWith('pustak-'));
+  await Promise.all(names.map(name => caches.delete(name)));
+}
+
+export function clearAll(): Promise<void> {
+  return ordered(async () => {
+    const results = await Promise.allSettled([deleteDatabase(), deleteCaches()]);
+    memory.clear();
+    if (results.some(result => result.status === 'rejected')) {
+      storageMode = 'memory';
+      settingsUnavailable = true;
+      throw new Error('The browser could not delete all saved data. Close other Pustak tabs and try again.');
+    }
+    settingsUnavailable = false;
+    storageMode = 'indexeddb';
+  });
+}
+
 export async function checkStorage() {
   await loadProfile();
-  if (storageMode === 'indexeddb') diskWasReadable = true;
   return storageMode;
 }

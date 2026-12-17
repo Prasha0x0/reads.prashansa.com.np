@@ -25,7 +25,8 @@ export function fileRecord(m: Manifest, group: string, version?: Version | null,
 }
 
 function validate(m: Manifest) {
-  if (m.schema !== 1 || !Number.isSafeInteger(m.catalogue?.n) || m.catalogue.n < 0 ||
+  if (m.schema !== 1 || typeof m.built !== "string" || !m.built ||
+      !Number.isSafeInteger(m.catalogue?.n) || m.catalogue.n < 0 ||
       !Array.isArray(m.catalogue.files) || !m.versions ||
       Object.values(m.versions).filter(v => v.default).length !== 1) {
     throw new Error("Invalid model manifest");
@@ -43,25 +44,7 @@ function validate(m: Manifest) {
 export function createManifestClient(request: typeof fetch = (...args) => fetch(...args)) {
   let current: Manifest | undefined;
   let loading: Promise<Manifest> | undefined;
-  const locations = new WeakMap<FileRecord, (m: Manifest) => FileRecord | undefined>();
-
-  function index(m: Manifest) {
-    function bind(records: FileRecord[], group: (manifest: Manifest) => FileRecord[]) {
-      for (const record of records) {
-        locations.set(record, fresh => group(fresh).find(r =>
-          basename(r) === basename(record) && r.start === record.start &&
-          r.bucket === record.bucket && r.first === record.first));
-      }
-    }
-    bind(m.catalogue.files, fresh => fresh.catalogue.files);
-    for (const track of Object.keys(m.versions) as Version[]) {
-      for (const [key, records] of Object.entries(m.versions[track]!.files)) {
-        bind(records, fresh => fresh.versions[track]?.files[key] ?? []);
-      }
-    }
-    current = m;
-    return m;
-  }
+  const owners = new WeakMap<FileRecord, Manifest>();
 
   async function loadManifest(opts: { force?: boolean } = {}) {
     if (loading) return loading;
@@ -71,7 +54,15 @@ export function createManifestClient(request: typeof fetch = (...args) => fetch(
         try {
           const response = await request("/models/manifest.json", { cache: "no-store" });
           if (!response.ok) throw new Error(`Manifest HTTP ${response.status}`);
-          return index(validate(await response.json() as Manifest));
+          const m = validate(await response.json() as Manifest);
+          for (const r of m.catalogue.files) owners.set(r, m);
+          for (const version of Object.values(m.versions)) {
+            for (const records of Object.values(version.files)) {
+              for (const r of records) owners.set(r, m);
+            }
+          }
+          current = m;
+          return m;
         } catch (error) {
           if (attempt === 3) throw error;
         }
@@ -92,18 +83,17 @@ export function createManifestClient(request: typeof fetch = (...args) => fetch(
     throw new IntegrityError(`Integrity check failed for ${r.path}`);
   }
 
-  async function fetchVerified(record: FileRecord, pinned?: Manifest, allowRefresh = true) {
+  /** Retry the same immutable file. A new release requires a whole-operation restart. */
+  async function fetchVerified(record: FileRecord, pinned = owners.get(record), allowRefresh = true) {
     try {
       return await download(record, false);
     } catch (error) {
       if (!(error instanceof IntegrityError) || !allowRefresh) throw error;
       const fresh = await loadManifest({ force: true });
-      if (pinned && JSON.stringify(fresh) !== JSON.stringify(pinned)) {
-        throw new ManifestChanged("Model release changed");
+      if (!pinned || fresh.built !== pinned.built) {
+        throw new ManifestChanged("The model release changed.");
       }
-      const replacement = locations.get(record)?.(fresh);
-      if (!replacement) throw new IntegrityError(`Missing replacement for ${record.path}`);
-      return download(replacement, true);
+      return download(record, true);
     }
   }
   return { loadManifest, fetchVerified };

@@ -1,4 +1,4 @@
-"""Write a small deterministic model and both reference rankings."""
+"""Write a deterministic model, rankings and reference explanations for both passes."""
 
 from __future__ import annotations
 
@@ -13,7 +13,15 @@ from scipy.sparse import csr_matrix
 from pustak import artifacts as wire
 from pustak.encoder import quantize_int8
 from pustak.export import Writer, json_bytes
-from pustak.fusion import FusionWeights, Profile, fused_scores, item_directions, mmr, ranked_ids
+from pustak.fusion import (
+    FusionWeights,
+    Profile,
+    explain,
+    fused_scores,
+    item_directions,
+    mmr,
+    ranked_ids,
+)
 
 DEST = Path(__file__).resolve().parents[1] / "site/tests/fixtures/parity"
 
@@ -54,7 +62,6 @@ def build(root: Path) -> None:
     writer.groups["pop"] = [shared.put("pop", wire.pack("pop", n, 1, popularity.tobytes()), "bin")]
     pca = np.vstack([np.eye(64, width), np.zeros(width)]).astype("<f4")
     writer.put("pca64", wire.pack("pca64", 64, width, pca.tobytes()), "bin")
-    # Use a separate weight setting for the second version over the same immutable tables.
     w = FusionWeights(0.48, 0.67, 0.21, 3, 80, 0.38)
     version = {
         "default": True, "dim": width, "params": asdict(w) | {"cf": "rp3beta"},
@@ -100,6 +107,10 @@ def build(root: Path) -> None:
                 order = mmr(ids, scores, directions, 1 - 0.7 * varied, 50)
             entry[key] = order.tolist()
             assert len(order) == 50
+            reasons = explain(int(order[0]), profile, decoded, vec, w=params, scale=scale)
+            entry[f"{key}Reasons"] = [
+                asdict(reason) | {"amount": round(reason.amount, 5)} for reason in reasons
+            ]
         cases.append(entry)
     (root / "profiles.json").write_bytes(json_bytes(cases))
 

@@ -2,6 +2,8 @@
 import '../styles/tokens.css';
 import '../styles/base.css';
 import '../styles/layout.css';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 interface Props {
   title: string;
@@ -10,6 +12,11 @@ interface Props {
 }
 const { title, description, noindex } = Astro.props;
 const navigation = [['/', 'Picks'], ['/map/', 'Map'], ['/how/', 'How it works'], ['/about/', 'About']];
+const file = resolve('public/models/manifest.json');
+const versions: Record<string, { default: boolean; card: string }> = existsSync(file)
+  ? JSON.parse(readFileSync(file, 'utf8')).versions : {};
+const preferred = Object.keys(versions).find(key => versions[key].default) ?? Object.keys(versions)[0];
+const label = (key: string) => key === 'goodreads' ? 'Goodreads' : 'Open';
 ---
 <!doctype html>
 <html lang="en">
@@ -46,13 +53,18 @@ const navigation = [['/', 'Picks'], ['/map/', 'Map'], ['/how/', 'How it works'],
       <div class="wrap bar">
         <a class="brand" href="/">Pustak</a>
         <nav aria-label="Main navigation">
-          {navigation.map(([href, label]) => (
-            <a href={href} aria-current={Astro.url.pathname === href ? 'page' : undefined}>{label}</a>
+          {navigation.map(([href, text]) => (
+            <a href={href} aria-current={Astro.url.pathname === href ? 'page' : undefined}>{text}</a>
           ))}
         </nav>
         <div class="settings">
-          <label for="version">Version</label>
-          <select disabled id="version"><option>Open</option></select>
+          <pustak-version data-default={preferred}>
+            <label for="reader-version">Version</label>
+            <select id="reader-version" disabled={!preferred}>
+              <option value="">{preferred ? `${label(preferred)} (default)` : 'Catalogue pending'}</option>
+              {Object.keys(versions).map(key => <option value={key}>{label(key)}</option>)}
+            </select>
+          </pustak-version>
           <a href="/about/#versions">Terms</a>
           <label hidden id="theme-label" for="theme">Theme</label>
           <select hidden id="theme">
@@ -61,6 +73,10 @@ const navigation = [['/', 'Picks'], ['/map/', 'Map'], ['/how/', 'How it works'],
         </div>
       </div>
     </header>
+    <div class="wrap" data-cover-notice hidden>
+      Your settings could not be read. External requests are off.
+      <button type="button">Allow covers for this visit</button>
+    </div>
     <main id="main" class="wrap" tabindex="-1"><slot /></main>
     <footer>
       <div class="wrap">
@@ -77,7 +93,9 @@ const navigation = [['/', 'Picks'], ['/map/', 'Map'], ['/how/', 'How it works'],
       </div>
     </footer>
     <script>
+      import '../client/covers.ts';
       import '../client/register-sw.ts';
+      import '../client/version-switch.ts';
       const theme = document.querySelector<HTMLSelectElement>('#theme')!;
       theme.value = document.documentElement.dataset.theme ?? 'system';
       theme.hidden = false;

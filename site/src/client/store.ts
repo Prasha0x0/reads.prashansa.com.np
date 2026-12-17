@@ -1,11 +1,12 @@
-import type { ProfileBook, Settings, Pick, Version } from '../lib/types.ts';
+import type { ProfileBook, Settings, Pick } from '../lib/types.ts';
+import type { ScoreCommand, ScoreReply } from '../lib/scorer-protocol.ts';
 import * as data from '../lib/profile.ts';
 
 export let profile = data.emptyProfile();
 export let settings: Settings = { ...data.defaultSettings };
 export interface Unmatched { title: string; author: string; reason: string }
 export let summary: { matched: number; unmatched: Unmatched[] } | null = null;
-export interface Result { pass: 1 | 2; picks: Pick[]; thin: boolean }
+export interface Result { req: number; built: string; pass: 1 | 2; picks: Pick[]; thin: boolean }
 export let latest: Result | null = null;
 export { storageMode, exportJSON } from '../lib/profile.ts';
 
@@ -16,7 +17,6 @@ export function emit(name: string, detail?: unknown) {
 export const ready = (async () => {
   await data.checkStorage();
   [profile, settings] = await Promise.all([data.loadProfile(), data.loadSettings()]);
-  // Base also provides a theme selector on pages without the reader controls.
   try {
     const theme = localStorage.getItem('pustak-theme');
     if (theme === 'dark' || theme === 'light' || theme === 'system') settings.theme = theme;
@@ -34,90 +34,141 @@ function applyTheme() {
 }
 
 let worker: Worker | undefined;
-let generation = 0;
+let initialized: Promise<ScoreReply> | undefined;
+let nextReq = 0;
 let revision = 0;
-let running = false;
 let active = false;
-let requested = false;
-let workerVersion: Version | undefined;
+let running = false;
+let seed: number | undefined;
+const pending = new Map<number, {
+  resolve: (reply: ScoreReply) => void;
+  reject: (error: Error) => void;
+  update?: (reply: ScoreReply) => void;
+}>();
 
-function stopWorker() {
-  generation++;
-  worker?.terminate();
-  worker = undefined;
-  workerVersion = undefined;
-  running = false;
-  latest = null;
+function workerSeed() {
+  if (seed === undefined) {
+    try {
+      const saved = sessionStorage.getItem('pustak-bandit');
+      if (saved && /^\d{1,10}$/.test(saved)) seed = Number(saved) >>> 0;
+    } catch {}
+    seed ??= crypto.getRandomValues(new Uint32Array(1))[0];
+  }
+  seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+  try { sessionStorage.setItem('pustak-bandit', String(seed)); } catch {}
+  return seed;
 }
 
-function reportFailure(message: string) {
+function stopWorker(message = 'Scorer request superseded.') {
+  worker?.terminate();
+  worker = undefined;
+  initialized = undefined;
+  for (const waiter of pending.values()) waiter.reject(new Error(message));
+  pending.clear();
+}
+
+function receive({ data: reply }: MessageEvent<ScoreReply>) {
+  const waiter = pending.get(reply.req);
+  if (!waiter) return;
+  if (reply.type === 'error') {
+    pending.delete(reply.req);
+    waiter.reject(new Error(reply.what));
+    return;
+  }
+  waiter.update?.(reply);
+  if (reply.type === 'progress' || (reply.type === 'picks' && reply.pass === 1)) return;
+  pending.delete(reply.req);
+  waiter.resolve(reply);
+}
+
+function send(source: Worker, command: ScoreCommand, update?: (reply: ScoreReply) => void) {
+  const req = ++nextReq;
+  return new Promise<ScoreReply>((resolve, reject) => {
+    pending.set(req, { resolve, reject, update });
+    try { source.postMessage({ ...command, req }); }
+    catch (error) { pending.delete(req); reject(error); }
+  });
+}
+
+/** Submit a recommendation, related-book lookup or vibe query to the tab's shared scorer. */
+export async function score(command: Exclude<ScoreCommand, {type: 'init'}>,
+                            update?: (reply: ScoreReply) => void) {
+  const generation = scorerGeneration;
+  await ready;
+  if (generation !== scorerGeneration) throw new Error('Scorer request superseded.');
+  if (!worker) {
+    const created = new Worker(new URL('../workers/scorer.ts', import.meta.url), { type: 'module' });
+    worker = created;
+    created.onmessage = receive;
+    created.onerror = () => {
+      if (worker === created) stopWorker('The scorer stopped.');
+    };
+    initialized = send(created, { type: 'init', version: settings.version, seed: workerSeed() });
+    initialized.catch(() => { if (worker === created) stopWorker(); });
+  }
+  const source = worker;
+  await initialized;
+  if (worker !== source || generation !== scorerGeneration) throw new Error('Scorer request superseded.');
+  return send(source, command, update);
+}
+
+let scorerGeneration = 0;
+function invalidate() {
+  revision++;
+  latest = null;
+  emit('score-request');
+}
+
+function resetScorer() {
+  scorerGeneration++;
+  invalidate();
   stopWorker();
-  emit('score-error', message);
+  emit('reset-picks');
 }
 
 async function recommend() {
-  if (!active || !requested || running || (!profile.books.length && !summary)) return;
+  if (!active || running || (!profile.books.length && !summary)) return;
   running = true;
-  const token = generation;
-  const request = revision;
+  const current = revision;
   try {
-    if (!worker) {
-      const { loadManifest } = await import('../lib/manifest.ts');
-      const manifest = await loadManifest();
-      if (generation !== token) return;
-      const versions = Object.keys(manifest.versions) as Version[];
-      const version = settings.version ?? versions.find(v => manifest.versions[v]?.default);
-      if (!version || !manifest.versions[version]) throw new Error('Version unavailable.');
-      worker = new Worker(new URL('../workers/scorer.ts', import.meta.url), { type: 'module' });
-      workerVersion = version;
-      worker.postMessage({ type: 'init', version });
-    }
-    worker.onerror = () => {
-      if (generation === token) reportFailure('The picks worker stopped.');
-    };
-    worker.onmessage = ({ data: message }) => {
-      if (generation !== token) return;
-      if (message.type === 'error') {
-        reportFailure(String(message.what));
-      } else if (message.type === 'progress') {
-        emit('score-progress', message);
-      } else if (message.type === 'picks') {
-        if (request === revision) {
-          latest = { picks: message.picks, pass: message.pass, thin: message.thin };
-          emit('picks', latest);
-        }
-        if (message.pass === 2) {
-          running = false;
-          if (request !== revision) void recommend();
-        }
-      }
-    };
-    worker.postMessage({
+    await score({
       type: 'recommend', profile: profile.books,
       settings: { gems: settings.gems, varied: settings.varied, k: 50 },
+    }, reply => {
+      if (current !== revision) return;
+      if (reply.type === 'progress') emit('score-progress', reply);
+      if (reply.type === 'picks' && reply.built) {
+        latest = { req: reply.req, built: reply.built, picks: reply.picks, pass: reply.pass, thin: reply.thin };
+        emit('picks', latest);
+      }
     });
-  } catch {
-    if (generation === token) reportFailure('The files for these picks could not load.');
+  } catch (error) {
+    if (current === revision) emit('score-error', error instanceof Error ? error.message : 'Picks could not load.');
+  } finally {
+    running = false;
+    if (revision !== current) void recommend();
   }
+}
+
+/** Retry from a fresh manifest when the catalogue Worker cannot serve the scored release. */
+export function refreshPicks(req: number) {
+  if (latest?.req !== req) return;
+  resetScorer();
+  void recommend();
 }
 
 export async function activate() {
   await ready;
   active = true;
-  requested = true;
+  invalidate();
   void recommend();
 }
 
 function changed() {
-  revision++;
+  invalidate();
   emit('profile-changed', profile);
-  if (!profile.books.length && !summary) {
-    stopWorker();
-    emit('reset-picks');
-  } else {
-    requested = true;
-    void recommend();
-  }
+  if (!profile.books.length && !summary) emit('reset-picks');
+  else void recommend();
 }
 
 let persistenceRequested = false;
@@ -142,30 +193,8 @@ export async function getSettings(): Promise<Settings> {
   return settings;
 }
 
-/** Add a book from a search or a book page ("I've read it", "Want to read"). */
 export async function setBookShelf(id: number, shelf: ProfileBook['shelf'], _fromSearch = false) {
   await addBook({ id, rating: 0, shelf, source: 'pick', date: new Date().toISOString() });
-}
-
-let lookupWorker: Promise<Worker> | undefined;
-/**
- * A scorer Worker for book-page lookups ("similar" messages). It is separate from the
- * recommendation Worker, so the two message streams never mix.
- */
-export function getScorer(): Promise<Worker> {
-  lookupWorker ??= (async () => {
-    await ready;
-    const { loadManifest } = await import('../lib/manifest.ts');
-    const manifest = await loadManifest();
-    const versions = Object.keys(manifest.versions) as Version[];
-    const version = settings.version ?? versions.find(v => manifest.versions[v]?.default);
-    if (!version || !manifest.versions[version]) throw new Error('Version unavailable.');
-    const created = new Worker(new URL('../workers/scorer.ts', import.meta.url), { type: 'module' });
-    created.postMessage({ type: 'init', version });
-    return created;
-  })();
-  lookupWorker.catch(() => { lookupWorker = undefined; });
-  return lookupWorker;
 }
 
 export async function finishImport(books: ProfileBook[], unmatched: Unmatched[]) {
@@ -185,29 +214,26 @@ export async function removeBook(id: number) {
 
 export async function vote(id: number, reward: 0 | 1) {
   await ready;
-  worker?.postMessage({ type: 'feedback', id, reward });
-  await addBook(data.thumbBook(id, reward));
+  // Schedule feedback before the recommendation triggered by the profile change.
+  const feedback = score({ type: 'feedback', id, reward });
+  await Promise.all([feedback, addBook(data.thumbBook(id, reward))]);
 }
 
 export async function updateSettings(patch: Partial<Settings>) {
   await ready;
   const previous = settings;
   settings = { ...previous, ...patch };
-  if (previous.version !== settings.version && settings.version !== workerVersion) {
-    stopWorker();
-    emit('reset-picks');
-  }
+  const versionChanged = previous.version !== settings.version;
+  const rankingChanged = versionChanged || previous.gems !== settings.gems || previous.varied !== settings.varied;
+  if (versionChanged) resetScorer();
+  else if (rankingChanged) invalidate();
   if (previous.theme !== settings.theme) {
     applyTheme();
     try { localStorage.setItem('pustak-theme', settings.theme); } catch {}
   }
   const saved = data.saveSettings(settings);
   emit('settings-changed', settings);
-  if (previous.version !== settings.version || previous.gems !== settings.gems ||
-      previous.varied !== settings.varied) {
-    revision++;
-    void recommend();
-  }
+  if (rankingChanged) void recommend();
   await saved;
   emit('storage-mode', data.storageMode);
 }
@@ -215,11 +241,11 @@ export async function updateSettings(patch: Partial<Settings>) {
 export async function restore(text: string) {
   await ready;
   const restored = await data.importJSON(text);
-  stopWorker();
-  emit('reset-picks');
-  settings = await data.loadSettings();
+  const restoredSettings = await data.loadSettings();
+  settings = restoredSettings;
   profile = restored;
   summary = null;
+  resetScorer();
   try { localStorage.setItem('pustak-theme', settings.theme); } catch {}
   applyTheme();
   emit('settings-changed', settings);
@@ -231,14 +257,15 @@ export async function clearAll() {
   await ready;
   emit('clearing');
   await data.clearAll();
-  stopWorker();
-  requested = false;
+  active = false;
   summary = null;
   profile = data.emptyProfile();
   settings = { ...data.defaultSettings };
+  resetScorer();
   try { localStorage.removeItem('pustak-theme'); } catch {}
+  try { sessionStorage.removeItem('pustak-bandit'); } catch {}
+  seed = undefined;
   applyTheme();
-  emit('reset-picks');
   emit('settings-changed', settings);
   emit('profile-changed', profile);
 }

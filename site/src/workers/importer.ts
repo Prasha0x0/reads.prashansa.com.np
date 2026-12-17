@@ -62,7 +62,6 @@ function project(format: Format, get: Column): ImportRow {
   let status: string;
   let stars: string;
   let date: string | undefined;
-
   switch (format) {
     case "goodreads":
       author = get("author") || get("author l-f");
@@ -94,14 +93,14 @@ function project(format: Format, get: Column): ImportRow {
       date = readDate(get("date read")) ?? readDate(get("date added"));
       break;
   }
-
   return { title, author, isbns, goodreadsId, workId, rating: readRating(stars),
     shelf: readShelf(status), date };
 }
 
 function parseExport(input: string): { rows: ImportRow[]; format: Format } {
   const text = input.replace(/^\uFEFF/, "");
-  const firstLine = text.slice(0, text.search(/[\r\n]/) < 0 ? text.length : text.search(/[\r\n]/));
+  const newline = text.search(/[\r\n]/);
+  const firstLine = text.slice(0, newline < 0 ? text.length : newline);
   const rows: ImportRow[] = [];
   let format: Format | null = null;
   const columns = new Map<string, number>();
@@ -116,21 +115,24 @@ function parseExport(input: string): { rows: ImportRow[]; format: Format } {
         data.forEach((field, i) => columns.set(headerName(field), i));
         return;
       }
-      // Only cells selected here survive this parse step.
-      rows.push(project(format, (name) => (data[columns.get(name) ?? -1] ?? "").trim()));
+      // Copy the projected strings so substrings cannot retain the source CSV.
+      rows.push(structuredClone(project(format, name => (data[columns.get(name) ?? -1] ?? "").trim())));
     },
   });
   if (!format) throw new Error("The export has no header.");
   return { rows, format };
 }
 
-export async function importLibrary(
-  text: string, maps: ImportMaps, progress?: (done: number, total: number) => void,
+type Progress = (done: number, total: number) => void;
+type Maps = ImportMaps | (() => Promise<ImportMaps>);
+
+async function matchExport(
+  { format, rows }: ReturnType<typeof parseExport>, source: Maps, progress?: Progress,
 ): Promise<ImportResult> {
-  const { format, rows } = parseExport(text);
   const result: ImportResult = { type: "result", format, matched: [], unmatched: [],
     droppedPrivateFields: true, dropped_private_fields: true };
   progress?.(0, rows.length);
+  const maps = typeof source === "function" ? await source() : source;
   for (const [index, row] of rows.entries()) {
     const match = await matchRow(row, maps);
     if (match) {
@@ -144,6 +146,12 @@ export async function importLibrary(
     if (done % 250 === 0 || done === rows.length) progress?.(done, rows.length);
   }
   return result;
+}
+
+export async function importLibrary(text: string, maps: Maps, progress?: Progress): Promise<ImportResult> {
+  const projected = parseExport(text);
+  text = "";
+  return matchExport(projected, maps, progress);
 }
 
 async function catalogueMaps(): Promise<ImportMaps> {
@@ -172,14 +180,12 @@ async function catalogueMaps(): Promise<ImportMaps> {
       r.first <= key && key <= r.last);
     return range ? lookupIdMap(await buffer(range.file), key) : -1;
   }
-
   async function loadTitles(): Promise<Map<string, number>> {
     const file = files.find(f => group(f) === "titlekey");
     if (!file) throw new Error("The catalogue has no title index.");
     const json = new TextDecoder().decode(await fetchVerified(file));
     return new Map(Object.entries<number>(JSON.parse(json)));
   }
-
   async function loadWorks(): Promise<Map<string, number>> {
     const index = new Map<string, number>();
     for (const file of files.filter(f => group(f) === "catalogue")) {
@@ -188,7 +194,6 @@ async function catalogueMaps(): Promise<ImportMaps> {
     }
     return index;
   }
-
   let titles: Promise<Map<string, number>> | undefined;
   let works: Promise<Map<string, number>> | undefined;
   return {
@@ -202,14 +207,22 @@ async function catalogueMaps(): Promise<ImportMaps> {
 interface ImportRequest { type: "import"; name: string; text: string }
 
 if (typeof self !== "undefined" && typeof document === "undefined") {
-  self.addEventListener("message", async (event: MessageEvent<ImportRequest>) => {
-    if (event.data?.type !== "import") return;
+  self.addEventListener("message", ({ data }: MessageEvent<ImportRequest>) => {
+    if (data?.type !== "import") return;
+    let projected: ReturnType<typeof parseExport>;
+    const failed = () => self.postMessage({
+      type: "error", what: "Could not read the library export or its catalogue.",
+    });
     try {
-      const result = await importLibrary(event.data.text, await catalogueMaps(),
-        (done, total) => self.postMessage({ type: "progress", done, total }));
-      self.postMessage(result);
+      projected = parseExport(data.text);
     } catch {
-      self.postMessage({ type: "error", what: "Could not read the library export or its catalogue." });
+      failed();
+      return;
+    } finally {
+      data.text = "";
     }
+    void matchExport(projected, catalogueMaps,
+      (done, total) => self.postMessage({ type: "progress", done, total }))
+      .then(result => self.postMessage(result), failed);
   });
 }

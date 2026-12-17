@@ -1,7 +1,8 @@
 import { coverColour, coverUrl, typographicCover } from '../lib/cover.ts';
-import type { CatalogueRow, Pick as BookPick, Settings, Shelf } from '../lib/types.ts';
+import { loadManifest } from '../lib/manifest.ts';
+import type { CatalogueRow, Settings, Shelf } from '../lib/types.ts';
 import { bookLink, lookup } from './catalogue.ts';
-import { getScorer, getSettings, setBookShelf } from './store.ts';
+import { score, getSettings, setBookShelf } from './store.ts';
 
 type Kind = 'cf' | 'text';
 
@@ -10,6 +11,7 @@ class PustakBook extends HTMLElement {
   private external?: AbortController;
   private related?: AbortController;
   private row?: CatalogueRow;
+  private built = '';
   private settings?: Settings;
 
   private field<T extends HTMLElement = HTMLElement>(name: string): T {
@@ -26,9 +28,10 @@ class PustakBook extends HTMLElement {
       const next = (event as CustomEvent<Settings>).detail;
       const old = this.settings;
       this.settings = next;
-      if (!this.row) return;
-      if (next.noExternal !== old?.noExternal) this.showExternal(this.row, next);
-      if (next.version !== old?.version) void this.showRelated(this.row);
+      if (this.row && next.noExternal !== old?.noExternal) this.showExternal(this.row, next);
+    }, { signal: life.signal });
+    document.addEventListener('pustak:reset-picks', () => {
+      if (this.row) void this.showRelated(this.row);
     }, { signal: life.signal });
     void this.open(life.signal);
   }
@@ -57,11 +60,13 @@ class PustakBook extends HTMLElement {
 
     status.textContent = 'Looking up this book.';
     try {
+      const { built } = await loadManifest();
       const id = Number(rawId);
-      const row = work !== null ? await lookup({ kind: 'work', work }) :
-        (await lookup({ kind: 'rows', ids: [id] })).get(id);
+      const row = work !== null ? await lookup({ kind: 'work', work }, built) :
+        (await lookup({ kind: 'rows', ids: [id] }, built)).get(id);
       if (signal.aborted) return;
       if (!row) { missing(); return; }
+      this.built = built;
       this.field('title').textContent = row.title;
       document.title = `${row.title} | Pustak`;
       this.field('byline').textContent = [row.authors, row.year].filter(value =>
@@ -78,14 +83,12 @@ class PustakBook extends HTMLElement {
       status.textContent = '';
       this.bindShelves(row, signal);
       void this.description(row.id, signal);
-
-      // Start with the local cover while the saved privacy setting loads.
       this.showCover(row, true, signal);
       const saved = await getSettings();
       if (signal.aborted) return;
       this.settings ??= saved;
       this.row = row;
-      this.showExternal(row, this.settings ?? saved);
+      this.showExternal(row, this.settings);
       void this.showRelated(row);
     } catch {
       if (!signal.aborted) status.textContent = 'Book details could not load. Reload to try again.';
@@ -111,7 +114,7 @@ class PustakBook extends HTMLElement {
     const section = this.field('description');
     section.hidden = true;
     try {
-      const text = await lookup({ kind: 'description', id });
+      const text = await lookup({ kind: 'description', id }, this.built);
       if (signal.aborted || !text) return;
       for (const paragraph of section.querySelectorAll('p')) paragraph.textContent = text;
       section.hidden = false;
@@ -176,64 +179,50 @@ class PustakBook extends HTMLElement {
     this.related?.abort();
     this.related = new AbortController();
     const { signal } = this.related;
-    const waiting = new Set<Kind>(['cf', 'text']);
-    for (const kind of waiting) {
-      this.field(kind).querySelector('ul')!.replaceChildren();
-      this.field(kind).querySelector('p')!.textContent = 'Looking for related books.';
-    }
-    const failed = () => {
-      if (signal.aborted) return;
-      for (const kind of waiting) {
-        this.field(kind).querySelector('p')!.textContent = 'Related books could not load.';
-      }
-    };
+    await Promise.all((['cf', 'text'] as const).map(kind => this.showKind(row, kind, signal)));
+  }
+
+  private async showKind(row: CatalogueRow, kind: Kind, signal: AbortSignal) {
+    const section = this.field(kind);
+    const list = section.querySelector('ul')!;
+    const status = section.querySelector('p')!;
+    list.replaceChildren();
+    status.textContent = 'Looking for related books.';
     try {
-      const worker = await getScorer();
+      const reply = await score({ type: 'similar', id: row.id, kind, k: 6, built: this.built });
       if (signal.aborted) return;
-      worker.addEventListener('error', failed, { signal });
-      worker.addEventListener('message', async ({ data }: MessageEvent) => {
-        if (data.type === 'error') { failed(); return; }
-        if (data.type !== 'similar' || data.id !== row.id || !waiting.has(data.kind)) return;
-        const kind: Kind = data.kind;
-        const picks: BookPick[] = data.picks;
-        const section = this.field(kind);
-        try {
-          const rows = await lookup({ kind: 'rows', ids: picks.map(pick => pick.id) });
-          if (signal.aborted) return;
-          const items = picks.flatMap(pick => {
-            const other = rows.get(pick.id);
-            if (!other || other.id === row.id) return [];
-            const item = document.createElement('li');
-            const shared = other.subjects.find(subject => row.subjects.includes(subject));
-            const reason = kind === 'cf' ? 'Linked by reading patterns.' :
-              shared ? `Shares the subject ${shared}.` : 'Similar catalogue text.';
-            const link = bookLink(other);
-            const caption = document.createElement('span');
-            caption.className = 'cover-caption';
-            caption.append(...Array.from(link.childNodes));
-            const cover = document.createElement('img');
-            cover.alt = '';
-            cover.width = 144;
-            cover.height = 216;
-            cover.loading = 'lazy';
-            cover.src = typographicCover(other.title, other.authors);
-            link.append(cover, caption);
-            const explanation = document.createElement('span');
-            explanation.className = 'related-reason';
-            explanation.textContent = reason;
-            item.append(link, explanation);
-            return [item];
-          });
-          section.querySelector('ul')!.replaceChildren(...items);
-          section.querySelector('p')!.textContent = items.length ? '' : 'No related books found.';
-        } catch {
-          if (!signal.aborted) section.querySelector('p')!.textContent = 'Related books could not load.';
-        } finally {
-          waiting.delete(kind);
-        }
-      }, { signal });
-      for (const kind of waiting) worker.postMessage({ type: 'similar', id: row.id, kind, k: 6 });
-    } catch { failed(); }
+      if (reply.type !== 'similar' || reply.built !== this.built) throw new Error('Catalogue changed.');
+      const rows = await lookup({ kind: 'rows', ids: reply.picks.map(p => p.id) }, reply.built);
+      if (signal.aborted) return;
+      const items = reply.picks.flatMap(pick => {
+        const other = rows.get(pick.id);
+        if (!other || other.id === row.id) return [];
+        const item = document.createElement('li');
+        const shared = other.subjects.find(subject => row.subjects.includes(subject));
+        const reason = kind === 'cf' ? 'Linked by reading patterns.' :
+          shared ? `Shares the subject ${shared}.` : 'Similar catalogue text.';
+        const link = bookLink(other);
+        const caption = document.createElement('span');
+        caption.className = 'cover-caption';
+        caption.append(...Array.from(link.childNodes));
+        const cover = document.createElement('img');
+        cover.alt = '';
+        cover.width = 144;
+        cover.height = 216;
+        cover.loading = 'lazy';
+        cover.src = typographicCover(other.title, other.authors);
+        link.append(cover, caption);
+        const explanation = document.createElement('span');
+        explanation.className = 'related-reason';
+        explanation.textContent = reason;
+        item.append(link, explanation);
+        return [item];
+      });
+      list.replaceChildren(...items);
+      status.textContent = items.length ? '' : 'No related books found.';
+    } catch {
+      if (!signal.aborted) status.textContent = 'Related books could not load. Reload to try again.';
+    }
   }
 }
 

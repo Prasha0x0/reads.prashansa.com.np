@@ -1,6 +1,9 @@
 import type { Lookup, LookupReply, LookupResults } from '../workers/search.ts';
+import type { PinnedLookup } from '../workers/catalogue.ts';
+import { ManifestChanged } from '../lib/manifest.ts';
 
 let worker: Worker | undefined;
+let pinnedWorker: Worker | undefined;
 let nextKey = 0;
 
 export function catalogueWorker(): Worker {
@@ -15,9 +18,23 @@ export function catalogueWorker(): Worker {
   return worker;
 }
 
-export function lookup<R extends Lookup>(request: R): Promise<LookupResults[R['kind']]> {
+function pinnedCatalogueWorker(): Worker {
+  if (!pinnedWorker) {
+    const instance = new Worker(new URL('../workers/catalogue.ts', import.meta.url), { type: 'module' });
+    instance.addEventListener('error', () => {
+      instance.terminate();
+      if (pinnedWorker === instance) pinnedWorker = undefined;
+    });
+    pinnedWorker = instance;
+  }
+  return pinnedWorker;
+}
+
+export function lookup<R extends PinnedLookup>(request: R, built: string): Promise<LookupResults[R['kind']]>;
+export function lookup<R extends Lookup>(request: R): Promise<LookupResults[R['kind']]>;
+export function lookup<R extends Lookup>(request: R, built?: string): Promise<LookupResults[R['kind']]> {
   return new Promise((resolve, reject) => {
-    const source = catalogueWorker();
+    const source = built === undefined ? catalogueWorker() : pinnedCatalogueWorker();
     const key = ++nextKey;
     function cleanup() {
       source.removeEventListener('message', receive);
@@ -27,19 +44,19 @@ export function lookup<R extends Lookup>(request: R): Promise<LookupResults[R['k
       cleanup();
       reject(new Error('The catalogue could not open.'));
     }
-    function receive({ data }: MessageEvent<LookupReply>) {
+    function receive({ data }: MessageEvent<LookupReply & {built?: string; changed?: boolean}>) {
       if (data.type !== 'lookup' || data.key !== key) return;
       cleanup();
-      if ('error' in data) reject(new Error(data.error));
+      if (data.built !== built || data.changed) reject(new ManifestChanged('Catalogue release changed.'));
+      else if ('error' in data) reject(new Error(data.error));
       else resolve(data.value as LookupResults[R['kind']]);
     }
     source.addEventListener('error', fail);
     source.addEventListener('message', receive);
-    source.postMessage({ type: 'lookup', key, request });
+    source.postMessage({ type: 'lookup', key, built, request });
   });
 }
 
-// The starting shelves in the static shell use this interface.
 export interface Book {
   id: number;
   work: string;

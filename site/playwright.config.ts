@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
-const baseURL = 'http://localhost:8787';
+// 127.0.0.1, not localhost: on some hosts localhost resolves to ::1 while wrangler listens on IPv4.
+const baseURL = 'http://127.0.0.1:8787';
 export default defineConfig({
   testDir: './tests/e2e',
   use: {
@@ -9,7 +10,7 @@ export default defineConfig({
     launchOptions: { args: ['--no-sandbox'] },
   },
   webServer: {
-    command: 'npx wrangler dev --port 8787',
+    command: 'npx wrangler dev --ip 127.0.0.1 --port 8787',
     url: baseURL,
     reuseExistingServer: false,
     timeout: 120_000,

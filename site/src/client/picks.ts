@@ -1,5 +1,7 @@
 import type { CatalogueRow, Pick } from '../lib/types.ts';
-import { activate, latest, profile, ready, settings, vote, type Result } from './store.ts';
+import { ManifestChanged } from '../lib/manifest.ts';
+import { lookup } from './catalogue.ts';
+import { activate, latest, profile, ready, refreshPicks, settings, vote, type Result } from './store.ts';
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) {
   const node = document.createElement(tag);
@@ -13,7 +15,7 @@ class Picks extends HTMLElement {
   private pass = 0;
   private external = false;
   private voting = false;
-  private rows = new Map<number, CatalogueRow>();
+  private retriedRelease = false;
   private grid = element('div');
   private notice = element('p');
   private status = element('p');
@@ -29,9 +31,10 @@ class Picks extends HTMLElement {
     this.replaceChildren(this.status, this.notice, this.retry, this.grid);
     this.retry.onclick = () => {
       this.retry.hidden = true;
-      if (latest) void this.render(latest);
+      this.retriedRelease = false;
       void activate();
     };
+    document.addEventListener('pustak:score-request', () => { this.renderNumber++; }, { signal });
     document.addEventListener('pustak:picks', e => void this.render((e as CustomEvent<Result>).detail), { signal });
     document.addEventListener('pustak:settings-changed', () => {
       if (latest && this.external !== settings.noExternal) void this.render(latest);
@@ -75,20 +78,17 @@ class Picks extends HTMLElement {
 
   private async render(result: Result) {
     const ticket = ++this.renderNumber;
+    const current = () => ticket === this.renderNumber && latest?.req === result.req;
     try {
-      const [{ getRows }, covers] = await Promise.all([
-        import('../lib/catalogue.ts'), import('../lib/cover.ts'),
-      ]);
       const ids = new Set<number>();
       for (const pick of result.picks) {
-        if (!this.rows.has(pick.id)) ids.add(pick.id);
-        for (const reason of pick.reasons) if (!this.rows.has(reason.book)) ids.add(reason.book);
+        ids.add(pick.id);
+        for (const reason of pick.reasons) ids.add(reason.book);
       }
-      if (ids.size) {
-        const rows = await getRows([...ids]);
-        for (const [id, row] of rows) this.rows.set(id, row);
-      }
-      if (ticket !== this.renderNumber) return;
+      const [rows, covers] = await Promise.all([
+        lookup({ kind: 'rows', ids: [...ids] }, result.built), import('../lib/cover.ts'),
+      ]);
+      if (!current()) return;
       const own = new Set(profile.books.map(book => book.id));
       const active = document.activeElement?.closest<HTMLElement>('[data-action]');
       const activeId = active?.closest<HTMLElement>('article')?.dataset.id;
@@ -104,7 +104,7 @@ class Picks extends HTMLElement {
       this.external = settings.noExternal;
       const fragment = document.createDocumentFragment();
       for (const pick of result.picks) {
-        const row = this.rows.get(pick.id);
+        const row = rows.get(pick.id);
         if (!row || own.has(row.id)) continue;
         const title = row.title?.trim() || 'Untitled book';
         const author = row.authors?.trim() || 'Author unknown';
@@ -116,10 +116,12 @@ class Picks extends HTMLElement {
         image.height = 216;
         image.loading = 'lazy';
         image.referrerPolicy = 'no-referrer';
-        const fallback = covers.typographicCover(title, author);
-        image.src = !settings.noExternal && row.coverId && row.coverId > 0
-          ? covers.coverUrl(row.coverId, 'M') : fallback;
-        image.onerror = () => { image.onerror = null; image.src = fallback; };
+        // covers.ts owns external covers: it swaps in the Open Library image only when allowed.
+        image.dataset.cover = String(row.coverId ?? '');
+        image.dataset.title = title;
+        image.dataset.author = author;
+        image.dataset.coverFallback = covers.typographicCover(title, author);
+        image.src = image.dataset.coverFallback;
         const link = element('a', title);
         link.href = `/book/?w=${encodeURIComponent(row.work)}`;
         link.dataset.action = 'book';
@@ -130,7 +132,7 @@ class Picks extends HTMLElement {
         const byline = element('p', row.year == null ? author : `${author} · ${row.year}`);
         byline.className = 'pick-meta';
         byline.dir = 'auto';
-        const why = this.reasons(row, pick, own);
+        const why = this.reasons(row, pick, own, rows);
         why.open = expanded.has(card.dataset.id);
         const actions = element('div');
         actions.className = 'votes';
@@ -177,12 +179,17 @@ class Picks extends HTMLElement {
       this.pass = result.pass;
       this.dataset.pass = String(result.pass);
       this.retry.hidden = true;
-    } catch {
-      if (ticket === this.renderNumber) this.error('Book details could not load.');
+      if (result.pass === 2) this.retriedRelease = false;
+    } catch (error) {
+      if (!current()) return;
+      if (error instanceof ManifestChanged && !this.retriedRelease) {
+        this.retriedRelease = true;
+        refreshPicks(result.req);
+      } else this.error('Book details could not load.');
     }
   }
 
-  private reasons(row: CatalogueRow, pick: Pick, own: Set<number>) {
+  private reasons(row: CatalogueRow, pick: Pick, own: Set<number>, rows: Map<number, CatalogueRow>) {
     const details = element('details');
     const summary = element('summary', 'Why this pick');
     summary.dataset.action = 'why';
@@ -191,7 +198,7 @@ class Picks extends HTMLElement {
     const seen = new Set<number>();
     const shared = new Set<string>();
     for (const reason of pick.reasons) {
-      const other = this.rows.get(reason.book);
+      const other = rows.get(reason.book);
       if (!other || !own.has(reason.book) || seen.has(reason.book)) continue;
       seen.add(reason.book);
       const kind = reason.kind === 'cf' ? 'readers like you also read it' : 'similar in content';
@@ -199,7 +206,7 @@ class Picks extends HTMLElement {
       for (const subject of other.subjects ?? []) if (row.subjects?.includes(subject)) shared.add(subject);
       if (seen.size === 3) break;
     }
-    details.append(list.childElementCount ? list : element('p', 'From the catalogue popularity prior.'));
+    details.append(list.childElementCount ? list : element('p', 'No individual book reason is available.'));
     if (shared.size) details.append(element('p', `Shared subjects: ${[...shared].join(', ')}`));
     return details;
   }

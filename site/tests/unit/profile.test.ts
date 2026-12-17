@@ -20,24 +20,43 @@ test('thumbs update the same book with ratings five and one', () => {
   }
 });
 
-test('blocked IndexedDB supports saving, exporting, clearing and restoring in memory', async t => {
-  const original = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
-  Object.defineProperty(globalThis, 'indexedDB', {
-    configurable: true, get() { throw new DOMException('Blocked', 'SecurityError'); },
-  });
-  t.after(() => {
-    if (original) Object.defineProperty(globalThis, 'indexedDB', original);
-    else Reflect.deleteProperty(globalThis, 'indexedDB');
-  });
+test('unreadable settings block external requests and deletion still attempts both stores', async t => {
+  let deletes = 0;
+  const deletedCaches: string[] = [];
+  for (const [name, value] of Object.entries({
+    indexedDB: {
+      open() { throw new DOMException('Blocked', 'SecurityError'); },
+      deleteDatabase(database: string) {
+        assert.equal(database, 'pustak');
+        deletes++;
+        throw new DOMException('Blocked', 'SecurityError');
+      },
+    },
+    caches: {
+      keys: async () => ['pustak-manifests', 'pustak-model-A', 'unrelated'],
+      delete: async (key: string) => { deletedCaches.push(key); return true; },
+    },
+  })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, name, original);
+      else Reflect.deleteProperty(globalThis, name);
+    });
+  }
   assert.equal(await reader.checkStorage(), 'memory');
+  assert.equal((await reader.loadSettings()).noExternal, true);
+  assert.equal(reader.settingsUnavailable, true);
   const profile = reader.mergeBooks(reader.emptyProfile(), [book]);
   const settings = { ...reader.defaultSettings, noExternal: true };
   await reader.saveProfile(profile);
   await reader.saveSettings(settings);
   const backup = await reader.exportJSON();
-  await reader.clearAll();
+  await assert.rejects(reader.clearAll(), /could not delete/);
+  assert.equal(deletes, 1);
+  assert.deepEqual(deletedCaches.sort(), ['pustak-manifests', 'pustak-model-A']);
   assert.deepEqual(await reader.loadProfile(), reader.emptyProfile());
-  assert.deepEqual(await reader.loadSettings(), reader.defaultSettings);
+  assert.equal((await reader.loadSettings()).noExternal, true);
   await reader.importJSON(backup);
   assert.deepEqual(await reader.loadProfile(), profile);
   assert.deepEqual(await reader.loadSettings(), settings);

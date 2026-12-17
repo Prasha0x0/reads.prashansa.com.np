@@ -52,6 +52,15 @@ export function ridgePrior(features: Vector, targets: Vector, d = 64) {
   return solve(factor(gram, d), rhs);
 }
 
+export function seedStream(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
+  return () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed;
+  };
+}
+
+let defaultSeeds: ReturnType<typeof seedStream> | undefined;
+
 export class LinTS {
   readonly d: number;
   readonly priorPrec: number;
@@ -60,13 +69,13 @@ export class LinTS {
   private a: Float64Array;
   private b: Float64Array;
 
-  constructor(d = 64, priorPrec = 1, noise = 1, seed = 0) {
+  constructor(d = 64, priorPrec = 1, noise = 1, seed?: number) {
     if (!Number.isInteger(d) || d < 1 || !Number.isFinite(priorPrec) || priorPrec <= 0 ||
         !Number.isFinite(noise) || noise <= 0) throw new Error("Invalid bandit prior");
     this.d = d;
     this.priorPrec = priorPrec;
     this.noise = noise;
-    this.seed = seed >>> 0;
+    this.seed = seed ?? (defaultSeeds ??= seedStream())();
     this.a = diagonal(d, priorPrec);
     this.b = new Float64Array(d);
   }

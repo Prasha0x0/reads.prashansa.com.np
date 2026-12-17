@@ -37,17 +37,22 @@ def catalogue():
     )
 
 
-def test_explain_sums_to_score(catalogue):
-    S, vectors, _, _, _ = catalogue
+def test_explain_uses_fusion_weights(catalogue):
+    S, vectors, scale, _, w = catalogue
     p = Profile([0, 1], [0.6, 0.8])
-    reasons = explain(2, p, S, vectors, top=4)
-    assert [r.amount for r in reasons] == sorted((r.amount for r in reasons), reverse=True)
-    by_kind = {"cf": 0.0, "text": 0.0}
-    for reason in reasons:
-        by_kind[reason.kind] += reason.amount
-    assert by_kind == pytest.approx({"cf": 0.6 * 0.8 + 0.8, "text": 1.0}, abs=1e-5)
-    assert explain(2, p, S, vectors) == reasons[:3]
-    assert all(r.book in (0, 1) and r.amount > 0 for r in reasons)
+    w = replace(w, w_cf=0.1)
+    reasons = explain(2, p, S, vectors, top=4, w=w, scale=scale)
+    cf_std = np.std([0, 0, 1.28, 0.24, 0])
+    text_std = np.std([0.6, 0.8, 1, 0.6, 0])
+    assert [(r.book, r.kind) for r in reasons] == [
+        (1, "text"), (0, "text"), (1, "cf"), (0, "cf")
+    ]
+    assert [r.amount for r in reasons] == pytest.approx([
+        0.64 / text_std, 0.36 / text_std, 0.08 / cf_std, 0.048 / cf_std,
+    ])
+    assert explain(2, p, S, vectors, w=w) == reasons[:3]
+    assert all(r.kind == "cf" for r in explain(2, p, S, vectors, w=replace(w, w_txt=0)))
+    assert explain(2, p, S, vectors, w=w, candidates=np.array([2])) == []
 
 
 def test_negative_book_lowers_neighbours(catalogue):
@@ -69,7 +74,6 @@ def test_single_book_profile_finite(catalogue):
 
 def test_only_negatives_profile_falls_back(catalogue):
     scores = fused_scores(Profile([1], [-1]), *catalogue)
-    ids = [0, 2, 4]
     assert np.isneginf(scores[1])
     assert np.isfinite(scores[[0, 2, 3, 4]]).all()
     ids = [0, 2, 3, 4]
@@ -105,6 +109,15 @@ def test_mmr_lambda_one_is_identity(catalogue):
     scores = np.array([8, 1, 8, 2, -np.inf], dtype=np.float32)
     ids = np.array([4, 3, 2, 1, 0])
     np.testing.assert_array_equal(mmr(ids, scores, catalogue[1], 1, 10), [0, 2, 3, 1])
+
+
+def test_mmr_large_cutoff():
+    ids = np.arange(520)
+    vectors = np.ones((len(ids), 1), dtype=np.float32)
+    vectors[499:] = -1
+    scores = -ids.astype(np.float32)
+    np.testing.assert_array_equal(mmr(ids, scores, vectors, 1, 250), ids[:250])
+    assert mmr(ids, scores, vectors, 0, 250)[:2].tolist() == [0, 499]
 
 
 def test_mmr_varied_zero_identity(catalogue):
@@ -209,7 +222,7 @@ def test_latest_cf_cache(tmp_path, monkeypatch):
     path = kwargs["art"] / "cf" / "open-rp3beta-k1.npz"
     assert cf.load_S(path)[0, 1] == 2
     record("b", "2026-12-03", 3)
-    assert load()[0, 1] == 3
+    assert load()[0, 1] == 2 + 1
     assert params == [2, 3]
 
 

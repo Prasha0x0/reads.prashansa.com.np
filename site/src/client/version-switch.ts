@@ -5,23 +5,19 @@ class VersionSwitch extends HTMLElement {
   private listeners = new AbortController();
 
   connectedCallback() {
+    this.listeners.abort();
     this.listeners = new AbortController();
     const { signal } = this.listeners;
     const select = this.querySelector('select')!;
-    const header = document.querySelector('header .settings');
-    // Replace the static header placeholder with the build's version choices.
-    if (header && this.parentElement !== header) {
-      header.querySelector('label[for=version]')?.remove();
-      header.querySelector('#version')?.remove();
-      header.querySelector('a[href="/about/#versions"]')?.remove();
-      header.prepend(this);
-      return;
-    }
-    const sync = () => { select.value = settings.version ?? ''; };
-    document.addEventListener('pustak:settings-changed', sync, { signal });
+    const sync = () => {
+      const version = settings.version;
+      select.value = version && Array.from(select.options).some(option => option.value === version)
+        ? version : '';
+    };
     select.addEventListener('change', () => {
-      void updateSettings({ version: (select.value || null) as Version | null });
+      void updateSettings({ version: (select.value || null) as Version | null }).catch(sync);
     }, { signal });
+    document.addEventListener('pustak:settings-changed', sync, { signal });
     void ready.then(sync);
   }
 

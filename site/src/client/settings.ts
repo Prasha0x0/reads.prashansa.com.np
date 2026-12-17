@@ -47,7 +47,9 @@ class ReaderSettings extends HTMLElement {
         await clearAll();
         close();
         status.textContent = 'Your library and settings have been deleted.';
-      } catch { status.textContent = 'Stored data could not be deleted. Try again.'; }
+      } catch {
+        status.textContent = 'The browser could not delete all saved data. Close other Pustak tabs and try again, or clear this site in your browser settings.';
+      }
     };
   }
 

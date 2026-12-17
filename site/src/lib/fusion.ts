@@ -15,6 +15,9 @@ export interface FusionData extends VectorTable {
   pop: Float32Array;
 }
 
+/** Multipliers for individual source terms in this scoring pass. */
+export interface ReasonWeights { cf: number; text: number }
+
 const f32 = Math.fround;
 
 export function profileWeights(books: ProfileBook[], n: number): WeightedBook[] {
@@ -42,7 +45,7 @@ export function prepare(table: VectorTable, dim: number, pop: Float32Array): Fus
   return { ...table, dim, pop, inverse, cf: new Map() };
 }
 
-export function norm(x: Float32Array, mask?: Uint8Array, out = new Float32Array(x.length)) {
+function standardize(x: Float32Array, mask: Uint8Array | undefined, out: Float32Array) {
   let sum = 0, count = 0;
   for (let i = 0; i < x.length; i++) {
     if (!mask || mask[i]) { sum += x[i]; count++; }
@@ -52,6 +55,11 @@ export function norm(x: Float32Array, mask?: Uint8Array, out = new Float32Array(
   for (let i = 0; i < x.length; i++) if (!mask || mask[i]) squares += (x[i] - mean) ** 2;
   const inv = squares ? Math.sqrt(count / squares) : 0;
   for (let i = 0; i < x.length; i++) out[i] = !mask || mask[i] ? (x[i] - mean) * inv : 0;
+  return inv;
+}
+
+export function norm(x: Float32Array, mask?: Uint8Array, out = new Float32Array(x.length)) {
+  standardize(x, mask, out);
   return out;
 }
 
@@ -62,11 +70,15 @@ export function dotRows(data: FusionData, a: number, b: number) {
   return f32(sum * data.inverse[a] * data.inverse[b]);
 }
 
-export function dotVector(data: FusionData, vector: Float32Array, out: Float32Array) {
-  const { rows, cols, dim, inverse, values } = data;
+function inverseLength(vector: Float32Array, dim: number) {
   let square = 0;
   for (let j = 0; j < dim; j++) square += vector[j] ** 2;
-  const factor = square ? 1 / Math.sqrt(square) : 0;
+  return square ? 1 / Math.sqrt(square) : 0;
+}
+
+export function dotVector(data: FusionData, vector: Float32Array, out: Float32Array,
+                          factor = inverseLength(vector, data.dim)) {
+  const { rows, cols, dim, inverse, values } = data;
   for (let i = 0; i < rows; i++) {
     const offset = i * cols;
     let dot = 0;
@@ -77,17 +89,19 @@ export function dotVector(data: FusionData, vector: Float32Array, out: Float32Ar
 }
 
 export function fusedScores(profile: WeightedBook[], data: FusionData, params: FusionParams,
-                            gems = 0, mask?: Uint8Array) {
+                            gems = 0, mask?: Uint8Array, reasons?: ReasonWeights) {
   const { rows, dim, cols, values, inverse } = data;
   const scores = norm(data.pop, mask);
+  if (reasons) { reasons.cf = 0; reasons.text = 0; }
   if (profile.some(p => p.weight > 0)) {
     const popularity = f32(params.w_pop - gems * (params.w_gems ?? 0));
     for (let i = 0; i < rows; i++) scores[i] *= popularity;
     const term = new Float32Array(rows);
     function add(weight: number) {
-      norm(term, mask, term);
+      const inv = standardize(term, mask, term);
       const w = f32(weight);
       for (let i = 0; i < rows; i++) scores[i] += f32(w * term[i]);
+      return Math.max(0, w) * inv;
     }
     if (params.w_cf) {
       for (const { id, weight } of profile) {
@@ -96,7 +110,8 @@ export function fusedScores(profile: WeightedBook[], data: FusionData, params: F
           term[row.ids[j]] += f32(weight * row.weights[j]);
         }
       }
-      add(params.w_cf);
+      const multiplier = add(params.w_cf);
+      if (reasons) reasons.cf = multiplier;
     }
     if (params.w_txt) {
       const reader = new Float32Array(dim);
@@ -104,8 +119,10 @@ export function fusedScores(profile: WeightedBook[], data: FusionData, params: F
         const offset = id * cols;
         for (let j = 0; j < dim; j++) reader[j] += f32(weight * f32(values[offset + j] * inverse[id]));
       }
-      dotVector(data, reader, term);
-      add(params.w_txt);
+      const factor = inverseLength(reader, dim);
+      dotVector(data, reader, term, factor);
+      const multiplier = add(params.w_txt);
+      if (reasons) reasons.text = multiplier * factor;
     }
   }
   if (mask) for (let i = 0; i < rows; i++) if (!mask[i]) scores[i] = -Infinity;
@@ -147,7 +164,7 @@ export function topK(scores: ArrayLike<number>, k: number, candidates?: ArrayLik
 
 export function mmr(cands: ArrayLike<number> | undefined, scores: Float32Array, data: FusionData,
                     lam: number, k: number) {
-  const ids = topK(scores, 200, cands);
+  const ids = topK(scores, Math.max(200, 2 * k), cands);
   const count = Math.min(k, ids.length);
   if (lam === 1 || count < 2) return ids.slice(0, count);
   const relevance = norm(Float32Array.from(ids, id => scores[id]));
@@ -171,17 +188,22 @@ export function mmr(cands: ArrayLike<number> | undefined, scores: Float32Array, 
   return selected;
 }
 
-export function explain(id: number, profile: WeightedBook[], data: FusionData, top = 3): Reason[] {
-  if (top <= 0 || !profile.some(p => p.weight > 0)) return [];
+/** Rank positive source contributions using the multipliers from fusedScores. */
+export function explain(id: number, profile: WeightedBook[], data: FusionData,
+                        weights: ReasonWeights, top = 3): Reason[] {
   const reasons: Reason[] = [];
   for (const p of profile) {
-    const row = data.cf.get(p.id);
-    const j = row?.ids.indexOf(id) ?? -1;
-    const cf = j >= 0 ? f32(p.weight * row!.weights[j]) : 0;
-    const text = f32(p.weight * dotRows(data, p.id, id));
-    if (cf > 0) reasons.push({ book: p.id, kind: "cf", amount: cf });
-    if (text > 0) reasons.push({ book: p.id, kind: "text", amount: text });
+    if (weights.cf > 0) {
+      const row = data.cf.get(p.id);
+      const j = row?.ids.indexOf(id) ?? -1;
+      const amount = j < 0 ? 0 : weights.cf * f32(p.weight * row!.weights[j]);
+      if (amount > 0) reasons.push({ book: p.id, kind: "cf", amount });
+    }
+    if (weights.text > 0) {
+      const amount = weights.text * f32(p.weight * dotRows(data, p.id, id));
+      if (amount > 0) reasons.push({ book: p.id, kind: "text", amount });
+    }
   }
   return reasons.sort((a, b) => b.amount - a.amount || a.book - b.book ||
-    (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0)).slice(0, top);
+    (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0)).slice(0, Math.max(0, top));
 }

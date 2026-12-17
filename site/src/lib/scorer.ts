@@ -1,11 +1,10 @@
 import { readCfRow, readHeader, readPca64, readPop, readVec, readVec64, readVecScale } from "./artifacts.ts";
-import { LinTS, ridgePrior } from "./bandit.ts";
+import { LinTS, ridgePrior, seedStream } from "./bandit.ts";
 import { dotRows, dotVector, explain, fusedScores, mmr, prepare, profileWeights, topK } from "./fusion.ts";
 import type { FusionData, WeightedBook } from "./fusion.ts";
 import { createManifestClient, fileRecord, ManifestChanged } from "./manifest.ts";
-import type {
-  FileRecord, Manifest, ModelVersion, PickSettings, ProfileBook, ScorerInput, ScorerOutput, Version,
-} from "./types.ts";
+import type { ScoreBody, ScoreReply, ScoreRequest } from "./scorer-protocol.ts";
+import type { FileRecord, Manifest, ModelVersion, ProfileBook, Version } from "./types.ts";
 
 type Context = {
   manifest: Manifest;
@@ -19,19 +18,20 @@ type Context = {
   features: Map<number, Float32Array>;
 };
 
-export function createScorer(post: (msg: ScorerOutput) => void, request?: typeof fetch) {
+/** Dispatch serially. Each command owns all progress, errors and passes bearing its req. */
+export function createScorer(send: (msg: ScoreReply) => void, request?: typeof fetch) {
   const client = createManifestClient(request);
   let context: Context | undefined;
   let selected: Version | null = null;
   let profile: ProfileBook[] = [];
-  let settings: PickSettings = { gems: 0, varied: 0, k: 50 };
-  let hasRecommendation = false;
   let allowRefresh = true;
-  let feedback = new Map<number, 0 | 1>();
-  let session: {
-    ids: number[]; features: Float32Array; policy: LinTS; scores: Float32Array;
-    profile: WeightedBook[];
-  } | undefined;
+  let req = 0;
+  const feedback = new Map<number, 0 | 1>();
+  let nextSeed: ReturnType<typeof seedStream> | undefined;
+
+  function post(body: ScoreBody) {
+    send({ ...body, req, built: context?.manifest.built ?? null });
+  }
 
   async function model() {
     if (context) return context;
@@ -116,77 +116,68 @@ export function createScorer(post: (msg: ScorerOutput) => void, request?: typeof
     return result;
   }
 
-  function emit(pass: 1 | 2, ids: number[], scores: ArrayLike<number>, p: WeightedBook[], d: FusionData) {
-    const picks = ids.map(id => ({ id, score: scores[id], reasons: explain(id, p, d) }));
-    post({ type: "picks", pass, thin: p.length < 5, picks });
-  }
-
-  async function learned(c: Context, p: WeightedBook[], fused: Float32Array, rebuild: boolean) {
+  async function learned(c: Context, scores: Float32Array) {
     if (!c.pca) {
-      c.pca = readPca64(await bytes(c, fileRecord(c.manifest, "pca64", c.version)));
-      if (c.pca.cols !== c.model.dim) { c.pca = undefined; throw new Error("PCA width mismatch"); }
+      const pca = readPca64(await bytes(c, fileRecord(c.manifest, "pca64", c.version)));
+      if (pca.cols !== c.model.dim) throw new Error("PCA width mismatch");
+      c.pca = pca;
     }
-    if (!session || rebuild) {
-      const ids = topK(fused, 2000);
-      const features = new Float32Array(ids.length * 64);
-      ids.forEach((id, i) => features.set(feature(c, id), i * 64));
-      const policy = new LinTS(64, c.model.params.prior_prec, c.model.params.noise);
-      policy.reset(ridgePrior(features, Float32Array.from(ids, id => fused[id])));
-      for (const [id, reward] of feedback) policy.update(feature(c, id), reward);
-      session = { ids, features, policy, scores: fused, profile: p };
-    }
-    const scores = new Float32Array(fused.length).fill(-Infinity);
-    const sampled = session.policy.sample(session.features);
-    session.ids.forEach((id, i) => { if (!feedback.has(id)) scores[id] = sampled[i]; });
-    emit(2, mmr(session.ids, scores, c.full!, 1 - 0.7 * settings.varied, settings.k), scores, p, c.full!);
+    const ids = topK(scores, 2000);
+    const features = new Float32Array(ids.length * 64);
+    ids.forEach((id, i) => features.set(feature(c, id), i * 64));
+    const policy = new LinTS(64, c.model.params.prior_prec, c.model.params.noise, nextSeed?.());
+    policy.reset(ridgePrior(features, Float32Array.from(ids, id => scores[id])));
+    for (const [id, reward] of feedback) policy.update(feature(c, id), reward);
+    const sampled = policy.sample(features);
+    scores.fill(-Infinity);
+    ids.forEach((id, i) => { if (!feedback.has(id)) scores[id] = sampled[i]; });
   }
 
-  let last: { profile: WeightedBook[]; scores: Float32Array } | undefined;
-
-  async function recommend(c: Context) {
-    const p = profileWeights(profile, c.manifest.catalogue.n);
-    const lambda = 1 - 0.7 * settings.varied;
-    last = undefined;
-    session = undefined;
-    const prefix = await vectors(c, true);
-    const initial = fusedScores(p, prefix, { ...c.model.params, dim: 64, w_cf: 0 }, settings.gems);
-    emit(1, mmr(undefined, initial, prefix, lambda, settings.k), initial, p, prefix);
-    const full = await vectors(c, false);
-    for (const b of p) if (!full.cf.has(b.id)) full.cf.set(b.id, await neighbours(c, b.id));
-    const scores = fusedScores(p, full, c.model.params, settings.gems);
-    last = { profile: p, scores };
-    if (feedback.size) await learned(c, p, scores, true);
-    else emit(2, mmr(undefined, scores, full, lambda, settings.k), scores, p, full);
+  async function recommend(c: Context, p: WeightedBook[], msg: Extract<ScoreRequest, {type: "recommend"}>) {
+    const { settings } = msg;
+    for (const pass of [1, 2] as const) {
+      const d = await vectors(c, pass === 1);
+      if (pass === 2) {
+        for (const b of p) if (!d.cf.has(b.id)) d.cf.set(b.id, await neighbours(c, b.id));
+      }
+      const params = pass === 1 ? { ...c.model.params, dim: 64, w_cf: 0 } : c.model.params;
+      const weights = { cf: 0, text: 0 };
+      const scores = fusedScores(p, d, params, settings.gems, undefined, weights);
+      if (pass === 2 && feedback.size) await learned(c, scores);
+      const ids = mmr(undefined, scores, d, 1 - 0.7 * settings.varied, settings.k);
+      const picks = ids.map(id => ({ id, score: scores[id], reasons: explain(id, p, d, weights) }));
+      post({ type: "picks", pass, thin: p.length < 5, picks });
+    }
   }
 
-  async function handle(msg: ScorerInput) {
-    if (msg.type === "init" && selected !== msg.version) {
-      selected = msg.version;
-      context = undefined;
-      session = undefined;
-      last = undefined;
-      feedback = new Map();
+  async function handle(msg: ScoreRequest) {
+    if (msg.type === "init") {
+      if (selected !== msg.version) {
+        selected = msg.version;
+        context = undefined;
+        feedback.clear();
+      }
+      if (msg.seed !== undefined) nextSeed = seedStream(msg.seed);
     }
     const c = await model();
+    if ("built" in msg && msg.built !== undefined && msg.built !== c.manifest.built) {
+      throw new Error("The catalogue changed. Reload this search.");
+    }
     const n = c.manifest.catalogue.n;
     if ("id" in msg && (!Number.isInteger(msg.id) || msg.id < 0 || msg.id >= n)) {
       throw new Error("Book outside catalogue");
     }
     switch (msg.type) {
       case "init":
-        if (hasRecommendation) await recommend(c);
+        post({ type: "ready" });
         break;
       case "recommend":
         profile = msg.profile;
-        settings = msg.settings;
-        hasRecommendation = true;
-        await recommend(c);
+        await recommend(c, profileWeights(profile, n), msg);
         break;
       case "feedback":
-        if (session && !feedback.has(msg.id)) session.policy.update(feature(c, msg.id), msg.reward);
-        else session = undefined;
         feedback.set(msg.id, msg.reward);
-        if (last) await learned(c, last.profile, last.scores, false);
+        post({ type: "feedback" });
         break;
       case "similar": {
         const scores = new Float32Array(n).fill(-Infinity);
@@ -217,21 +208,18 @@ export function createScorer(post: (msg: ScorerOutput) => void, request?: typeof
   }
 
   let queue = Promise.resolve();
-  return (msg: ScorerInput) => {
+  return (msg: ScoreRequest) => {
     queue = queue.then(async () => {
+      req = msg.req;
       allowRefresh = true;
       try {
         try { await handle(msg); }
         catch (error) {
           if (!(error instanceof ManifestChanged)) throw error;
           context = undefined;
-          session = undefined;
-          last = undefined;
+          feedback.clear();
           allowRefresh = false;
-          if (msg.type === "feedback" && hasRecommendation) {
-            feedback.set(msg.id, msg.reward);
-            await recommend(await model());
-          } else await handle(msg);
+          await handle(msg);
         }
       } catch (error) {
         post({ type: "error", what: error instanceof Error ? error.message : String(error), retry: true });
