@@ -1,0 +1,101 @@
+id,query,lang,relevant_rule
+en01,A family saga that unfolds slowly in a mountain village,en,subject~family & subject~mountain
+en02,A detective story where the streets of Japan matter as much as the case,en,subject~detective & subject_place~japan
+en03,I want the sea to feel like a character on a long voyage,en,subject~sea stories
+en04,Two sisters trying to find their way back to each other,en,subject~sisters & subject~fiction
+en05,A haunted house with a past nobody wants to talk about,en,subject~haunted houses
+en06,A child's view of the Partition of India,en,subject~partition & subject_place~india
+en07,A love story told through letters that take forever to arrive,en,subject~love & subject~letters
+en08,An old garden and the life that comes back to it,en,subject~gardens & subject~fiction
+en09,Something about finding a home among strangers after exile,en,subject~exile & subject~fiction
+en10,A winter journey where getting home is the whole adventure,en,subject~winter & subject~journeys
+en11,A mystery steeped in the fog of London's back streets,en,subject~mystery & subject_place~london
+en12,Poems to sit with when someone you love has died,en,subject~grief & subject~poetry
+en13,A story about friendship between children on opposite sides of a war,en,subject~friendship & subject~war
+en14,People making a life together on a distant planet,en,subject~space colonies
+en15,A quiet afternoon in a bookshop with the people who keep it going,en,subject~booksellers & subject~fiction
+en16,A grandmother's kitchen and all the things a family remembers there,en,subject~cooking & subject~family
+en17,An Arctic expedition where the ice sets the pace,en,subject~expeditions & subject_place~arctic
+en18,Something funny about the daily chaos of raising children,en,subject~parenting & subject~humor
+en19,A young musician torn between practice and everything outside the window,en,subject~musicians & subject~fiction
+en20,A forest tale that feels like it was passed down by the fire,en,subject~forests & subject~folklore
+en21,The strain of keeping a farm going through a dry summer,en,subject~farm & subject~drought
+en22,A sailor remembering the people left on shore,en,subject~sailors & subject~fiction
+en23,A love story in Paris that lets me wander with the characters,en,subject~love & subject_place~paris
+en24,A ghost who still has unfinished business with the living,en,subject~ghost stories
+en25,I want to get lost underground with the explorers,en,subject~caves & subject~exploration
+en26,A boarding school where friendship is a lifeline,en,subject~boarding schools & subject~friendship
+en27,Stories of ordinary women keeping a city going during the war,en,subject~women & subject~world war
+en28,The long walk back to a childhood home in Ireland,en,subject~homecoming & subject_place~ireland
+en29,A heist where everyone on the crew has a different secret,en,subject~robbers & subject~fiction
+en30,An island where being stranded changes who you trust,en,subject~castaways
+en31,Life in a fishing village told by the people who stay,en,subject~fishing villages
+en32,Something bittersweet about a first love that ended long ago,en,subject~first loves
+en33,A gentle story about learning to live alone in old age,en,subject~older people & subject~fiction
+en34,Give me a courtroom story where the verdict could go either way,en,subject~trials & subject~fiction
+en35,A scientist following a hunch everyone else laughs at,en,subject~scientists & subject~fiction
+en36,Poetry with the rhythm of rain on a city street,en,subject~city life & subject~poetry
+en37,A Himalayan climb told by someone who was there,en,subject~mountaineering & subject_place~himalaya
+en38,What it feels like to leave your language behind when you move,en,subject~immigrants & subject~language
+en39,A small town where nobody can keep a secret for long,en,subject~small towns & subject~secrets
+en40,A tender story about brothers after their father dies,en,subject~brothers & subject~death
+en41,A train ride across India with time to look out the window,en,subject~railroad & subject_place~india
+en42,A revolution seen from a single household,en,subject~revolution & subject~family
+en43,The slow work of making friends after moving to a new school,en,subject~schools & subject~friendship
+en44,A painter piecing together a life through pictures,en,subject~painters & subject~fiction
+en45,Memories of growing up in a mining town,en,subject~mining & subject~childhood
+en46,A time traveller who can't resist trying to fix the past,en,subject~time travel & subject~fiction
+en47,Stories about gods who meddle in ordinary Greek lives,en,subject~mythology & subject~greek
+en48,A tender book about a child and a stray dog,en,subject~dogs & subject~children
+en49,Life after a flood when the neighbours have to start again,en,subject~floods & subject~fiction
+en50,Give me a long chase through the desert,en,subject~deserts & subject~adventure
+en51,A family feud with a wedding in the middle of it,en,subject~weddings & subject~family
+en52,A Victorian mystery with a woman doing the investigating,en,subject~women detectives & subject_place~england
+en53,A shipwreck that brings out the best and worst in its survivors,en,subject~shipwrecks & subject~survival
+en54,A refugee's memories of the home they can still picture,en,subject~refugees & subject~biography
+en55,A lonely night shift in a hospital full of other people's stories,en,subject~hospitals & subject~fiction
+en56,A father and daughter figuring out how to talk to each other,en,subject~fathers and daughters
+en57,A story about the price of standing up to a factory owner,en,subject~strikes & subject~fiction
+en58,I want to watch birds through the eyes of someone who knows their calls,en,subject~bird watching
+en59,Dragons and a young hero who has plenty left to learn,en,subject~dragons & subject~fiction
+en60,An invented future that makes everyday life look strange,en,genre=Q24925
+ne01,गाउँ छाडेर सहर पसेको मान्छेलाई घरको यादले सताउने कथा पढ्न मन छ,ne,subject~homesickness & subject~fiction
+ne02,हिमाल चढ्दा बाटैमा रात परेको साँचो अनुभव खोज्दै छु,ne,subject~mountaineering & subject_place~himalaya
+ne03,हजुरआमाले अँगेनाछेउमा सुनाएजस्ता नेपाली लोककथा,ne,subject~folklore & subject_place~nepal
+ne04,बोलचाल बन्द भएका दिदीबहिनी फेरि नजिकिँदै गएको कथा,ne,subject~sisters & subject~fiction
+ne05,बर्खामा खोलो उर्लिएपछि गाउँलेले एकअर्कालाई कसरी सम्हाल्छन् भन्ने कथा,ne,subject~floods & subject~fiction
+ne06,काठमाडौंका पुराना गल्लीमा डुल्दै पढ्न मिल्ने किताब चाहियो,ne,subject_place~kathmandu
+ne07,बुबा बितेपछि घरको जिम्मा सम्हाल्ने छोरीको कथा छ कि,ne,subject~daughters & subject~grief
+ne08,स्कुलको पहिलो दिन एक्लो परेको बच्चाले साथी भेटेको कथा,ne,subject~schools & subject~friendship
+ne09,राति एक्लै पढ्दा आफ्नै घरको आवाजले झस्काउने भूतको कथा,ne,subject~ghost stories
+ne10,मन खिन्न हुँदा चुपचाप बसेर पढ्ने विरहका कविता,ne,subject~poetry & subject~sorrow
+ne11,परदेशको भान्सामा घरको स्वाद खोज्नेहरूको संस्मरण,ne,subject~cooking & subject~immigrants
+ne12,दसैँमा वर्षौँपछि घर फर्कँदा सबै कुरा फेरिएजस्तो लाग्ने कथा,ne,subject~homecoming & subject_place~nepal
+ne13,गोठालो लाग्दा वनमा भेटिने अनौठा जीवका लोककथा,ne,subject~animals & subject~folklore
+ne14,हिउँले बाटो छेक्दा पहाडमै अड्किएका यात्रीको कथा,ne,subject~mountains & subject~survival
+ne15,चिठीको जवाफ कुर्दाकुर्दै हुर्किएको माया पढ्न मन छ,ne,subject~letters & subject~love
+ne16,बारी खन्नेदेखि बाली भित्र्याउने बेलासम्मको गाउँले जीवन,ne,subject~farm life
+ne17,युद्ध सकिए पनि त्यसको छाया घरभित्रै रहिरहने उपन्यास,ne,subject~war & subject~family
+ne18,पुरानो रहस्य सुल्झाउन आफ्नै टोलमा सुराक खोज्ने जासुसको कथा,ne,subject~detective & subject~fiction
+ne19,नेपालका चराको स्वर चिन्न सिकाउने किताब भए हुन्थ्यो,ne,subject~birds & subject_place~nepal
+ne20,आमा र छोरीले नभनेका कुरा बिस्तारै खुल्दै जाने कथा,ne,subject~mothers and daughters
+hi01,बँटवारे के बाद छूटे हुए घर की यादों में लौटती कोई कहानी,hi,subject~partition & subject_place~india
+hi02,बनारस की गलियों में भटकते हुए शहर को जानने का मन है,hi,subject_place~varanasi
+hi03,दो बहनें जो बरसों बाद मिलें और पुराने गिले खुलने लगें,hi,subject~sisters & subject~fiction
+hi04,नानी की सुनाई हुई कहानियों जैसा कोई भारतीय लोककथा संग्रह,hi,subject~folklore & subject_place~india
+hi05,बरसात की शाम के लिए पहली मोहब्बत की कोई मीठी सी कहानी,hi,subject~first loves
+hi06,ऐसा जासूसी किस्सा जिसमें सुराग दिल्ली की भीड़ में कहीं खो जाए,hi,subject~detective & subject_place~delhi
+hi07,खेती के सहारे जीते परिवार की चिंता और उसकी छोटी खुशियाँ,hi,subject~farm life & subject~family
+hi08,किसी पहाड़ चढ़ने वाले की आपबीती पढ़ना चाहती हूँ,hi,subject~mountaineering & subject~biography
+hi09,चिट्ठियों से बुनी कहानी जिसमें दो लोग धीरे धीरे करीब आएँ,hi,subject~letters & subject~love
+hi10,बच्चे की नज़र से देखा हुआ बदलता हुआ गाँव,hi,subject~village & subject~childhood
+hi11,रेल की खिड़की से दिखते हिंदुस्तान का कोई सफ़रनामा,hi,subject~railroad & subject_place~india
+hi12,अम्मा के जाने के बाद उनकी रसोई में बची यादों की कहानी,hi,subject~mothers & subject~grief
+hi13,पुरानी हवेली का ऐसा भेद जिसे पढ़कर रात को नींद उड़ जाए,hi,subject~haunted houses
+hi14,किसी दूसरे देश में अपनी ज़बान और अपने लोग तलाशने की कहानी,hi,subject~immigrants & subject~language
+hi15,ऐसी कविताएँ जिनमें शहर का अकेलापन सुनाई दे,hi,subject~loneliness & subject~poetry
+hi16,कारखाने की हड़ताल को मज़दूरों के घर से देखती हुई कहानी,hi,subject~strikes & subject~fiction
+hi17,दोस्ती ऐसी कि नए स्कूल का डर थोड़ा कम हो जाए,hi,subject~friendship & subject~schools
+hi18,दादी की ज़िंदगी के वे किस्से जो पोती पहली बार सुन रही है,hi,subject~grandmothers & subject~fiction
+hi19,समुद्र में रास्ता भटके नाविकों के साथ साँस रोककर पढ़ने वाला रोमांच,hi,subject~sailors & subject~survival
+hi20,बेटी बड़ी हो रही है और पिता को उससे बात करने के लिए शब्द नहीं मिलते,hi,subject~fathers and daughters

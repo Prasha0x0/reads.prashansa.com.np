@@ -1,0 +1,442 @@
+"""Build the static catalogue and publish complete model manifests."""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import hashlib
+import json
+import re
+import warnings
+from collections import Counter, defaultdict
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
+from tempfile import TemporaryDirectory
+from urllib.parse import quote
+
+import numpy as np
+import polars as pl
+
+from pustak import artifacts as wire
+from pustak import paths
+from pustak.cf import latest_tune_run, load_S
+from pustak.encoder import quantize_int8
+from pustak.fusion import log_popularity
+from pustak.query import export_query_files
+from pustak.runs import iter_runs, start_run
+from pustak.text import norm_author, norm_title
+
+type Manifest = dict
+TRACKS = ("open", "goodreads")
+RELEASES = "https://github.com/Prasha0x0/reads.prashansa.com.np/releases/download"
+HASHED = re.compile(r"[\w-]+\.[0-9a-f]{10}(?:\.[0-9]+)*\.(?:bin|json)")
+
+
+def json_bytes(value: object) -> bytes:
+    return json.dumps(
+        value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+
+
+def _record(path: str, data: bytes) -> dict:
+    return {"path": path, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+class Writer:
+    def __init__(self, root: Path, folder: str):
+        self.root = root
+        self.folder = folder
+        self.groups: dict[str, list[dict]] = defaultdict(list)
+
+    def put(
+        self, group: str, data: bytes, suffix: str, part: str = "", **fields: object
+    ) -> dict:
+        if len(data) > wire.LIMIT:
+            raise ValueError(f"{group}{part} exceeds 20 MiB")
+        entry = _record("", data)
+        name = f"{group}.{entry['sha256'][:10]}{part}.{suffix}"
+        entry.update(path=f"{self.folder}/{name}", **fields)
+        target = self.root / entry["path"]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        self.groups[group].append(entry)
+        return entry
+
+    def table(self, group: str, value: object, part: str = "", **fields: object) -> dict:
+        return self.put(group, json_bytes(value), "json", part, **fields)
+
+
+def _finished(cat: pl.DataFrame) -> list[int]:
+    if "pop_already_read" in cat.columns:
+        return cat["pop_already_read"].fill_null(0).to_list()
+    from pustak.fetch import raw_path
+
+    path = raw_path("ol-reading-log")
+    ids = {key.split("/")[-1]: i for i, key in enumerate(cat["work"])}
+    counts = [0] * cat.height
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", encoding="utf-8") as stream:
+        for line in stream:
+            fields = line.rstrip("\r\n").split("\t")
+            if len(fields) >= 3 and fields[2].strip().casefold() == "already read":
+                i = ids.get(fields[0].rsplit("/", 1)[-1])
+                if i is not None:
+                    counts[i] += 1
+    return counts
+
+
+def _shared(writer: Writer, cat: pl.DataFrame) -> None:
+    popularity = log_popularity(cat, "open")
+    finished = _finished(cat)
+    rows, search, descriptions = [], [], {}
+    maps = {"isbn": defaultdict(dict), "gr": defaultdict(dict)}
+    titles: dict[str, int | None] = {}
+    shelves = [[], [], []]
+    for r in cat.iter_rows(named=True):
+        i, title = r["id"], r["title"]
+        authors = [a for a in r["authors"] or [] if a]
+        byline = ", ".join(authors)
+        year = r["year"]
+        rows.append([
+            i, r["work"], title, byline, year, r["cover_id"], next(iter(r["langs"] or []), None),
+            (r["subjects"] or [])[:5], r["wikipedia_en"],
+        ])
+        search.append([i, title, byline])
+        if r["description"]:
+            descriptions[str(i)] = r["description"]
+        t, a = norm_title(title), norm_author(authors[0] if authors else "")
+        if t and a:
+            key = f"{t}|{a}"
+            titles[key] = None if key in titles else i
+        for group, values in (("isbn", r["isbn13"]), ("gr", r["goodreads_ids"])):
+            for value in values or []:
+                key = int(value)
+                if group == "isbn":
+                    if not re.fullmatch(r"97[89]\d{10}", str(key), flags=re.ASCII):
+                        raise ValueError(f"Invalid ISBN-13 in catalogue row {i}")
+                    bucket = int(str(key)[3:5])
+                else:
+                    bucket = key % 64
+                mapping = maps[group][bucket]
+                if mapping.setdefault(key, i) != i:
+                    raise ValueError(f"Ambiguous {group} key {key}")
+        if year is not None and year < 1950:
+            shelves[0].append((-finished[i], i))
+        if r["south_asian"]:
+            shelves[1].append((-float(popularity[i]), i))
+        if year is not None and year >= 2016:
+            shelves[2].append((-(r["pop_readlog"] or 0), i))
+        if len(rows) == 5000 or i + 1 == cat.height:
+            start = i + 1 - len(rows)
+            part = f".{start // 5000}"
+            writer.table("catalogue", rows, part, start=start, rows=len(rows))
+            writer.table("search-full", search[start:i + 1], part, start=start, rows=len(rows))
+            rows.clear()
+        if (i + 1) % 2000 == 0 or i + 1 == cat.height:
+            start = i // 2000 * 2000
+            writer.table("desc", descriptions, f".{i // 2000}", start=start, rows=i + 1 - start)
+            descriptions.clear()
+    order = np.argsort(-popularity, kind="stable")[:5000]
+    writer.table("search-top5k", [search[i] for i in order])
+    writer.table("titlekey", {k: v for k, v in titles.items() if v is not None})
+    for group, buckets in maps.items():
+        for bucket, mapping in sorted(buckets.items()):
+            keys = np.asarray(sorted(mapping), dtype="<u8")
+            ids = np.asarray([mapping[int(key)] for key in keys], dtype="<u4")
+            spans = list(wire.ranges(len(keys), 12))
+            for j, (a, b) in enumerate(spans):
+                part = f".{bucket:02}" + (f".{j}" if len(spans) > 1 else "")
+                writer.put(
+                    group, wire.idmap_bytes(keys[a:b], ids[a:b], group), "bin", part,
+                    bucket=bucket, first=str(keys[a]), last=str(keys[b - 1]),
+                )
+    rules = [
+        ("Classics readers finish", "Most already read entries for works first published before 1950."),
+        ("Nepali and South Asian voices", "South Asian works in public popularity order."),
+        ("Popular this decade", "Most reading-log entries for works first published in 2016 or later."),
+    ]
+    writer.table("shelves", [
+        {"title": title, "rule": rule, "ids": [i for _, i in sorted(items)[:24]]}
+        for (title, rule), items in zip(rules, shelves, strict=True)
+    ])
+
+
+def _query(writer: Writer, track: str, variant: str | None, scratch: Path) -> list[dict]:
+    parent = paths.ART / "query"
+    choices = sorted(p for p in parent.glob(f"{track}-*") if p.is_dir())
+    if variant:
+        if variant not in ("q1-40k", "q1-50k", "q2"):
+            raise ValueError(f"Unknown query variant {variant}")
+        model = parent / f"{track}-{variant}"
+    elif len(choices) == 1:
+        model = choices[0]
+    elif choices:
+        raise ValueError(f"Select a shipped query variant for {track}")
+    else:
+        raise FileNotFoundError(f"No query encoder for {track}")
+    site = model / "site"
+    if (site / "query.json").is_file():
+        meta = json.loads((site / "query.json").read_bytes())
+    else:
+        if not (model / "model.safetensors").is_file():
+            raise FileNotFoundError(model / "model.safetensors")
+        site = scratch / f"query-{track}"
+        meta = export_query_files(model, site)
+    q = Writer(writer.root, f"{track}/query")
+    vocab, dim = meta["vocab"], meta["dim"]
+    names = {}
+    for key in ("tokenizer", "emb", "scale", "weights"):
+        if key == "weights" and key not in meta["files"]:
+            continue
+        filename = meta["files"][key]
+        if Path(filename).name != filename:
+            raise ValueError("Expected a query file name")
+        data = (site / filename).read_bytes()
+        if key == "tokenizer":
+            ref = q.put(key, data, "json")
+        else:
+            cols = dim if key == "emb" else 1
+            if len(data) != vocab * cols * (1 if key == "emb" else 2):
+                raise ValueError(f"Invalid query {key} dimensions")
+            ref = q.put(key, wire.pack(key, vocab, cols, data), "bin")
+        names[key] = Path(ref["path"]).name
+    q.table("query", meta | {"files": names})
+    return [entry for entries in q.groups.values() for entry in entries]
+
+
+def _version(
+    root: Path, track: str, cat: pl.DataFrame, options: dict, scratch: Path, records: list[dict]
+) -> dict:
+    v = np.load(paths.ART / "vectors" / f"{track}-finetuned.npy", mmap_mode="r")
+    if v.ndim != 2 or len(v) != cat.height or v.shape[1] < 64:
+        raise ValueError(f"Invalid {track} vector shape")
+    ids = list(options.get("runs", []))
+    hp = options.get("params")
+    if hp is None:
+        tune = latest_tune_run(track, "pustak-hybrid")
+        hp = tune["metrics"]["best_params"]
+        ids.append(tune["id"])
+    hp = dict(hp)
+    matches = [
+        rec for rec in records if rec["track"] == track and rec["kind"] == "slider"
+        and all(rec["config"].get(k) == value for k, value in hp.items())
+        and "w_gems" in rec["config"]
+    ]
+    if matches:
+        slider = max(matches, key=lambda rec: rec["finished"])
+        hp["w_gems"] = slider["config"]["w_gems"]
+        ids.append(slider["id"])
+    dim, cf, k = hp["dim"], hp["cf"], hp["k_neigh"]
+    if not 64 <= dim <= v.shape[1] or cf not in ("rp3beta", "ease", "sansa") or not 1 <= k <= 255:
+        raise ValueError(f"Invalid {track} hybrid parameters")
+    matrix = load_S(paths.ART / "cf" / f"{track}-{cf}-k{k}.npz")
+    if matrix.shape != (len(v), len(v)) or np.diff(matrix.indptr).max(initial=0) > k:
+        raise ValueError("CF shape or neighbour count disagrees with the tuned configuration")
+    writer = Writer(root, track)
+    scales = np.empty(len(v), dtype="<f2")
+    # The bandit projection uses the full encoder width. Fusion selects hp["dim"].
+    for j, (a, b) in enumerate(wire.ranges(len(v), v.shape[1])):
+        q, scales[a:b] = quantize_int8(v[a:b])
+        writer.put("vec", wire.vector_bytes(q), "bin", f".{j}", start=a, rows=b - a)
+    writer.put("vecscale", wire.pack("vecscale", len(v), 1, scales.tobytes()), "bin")
+    prefix, scale = quantize_int8(v[:, :64])
+    writer.put("vec64", wire.vector_bytes(prefix, scale), "bin")
+    for j, (start, data) in enumerate(wire.csr_parts(matrix)):
+        rows = wire.HEADER.unpack_from(data)[3]
+        writer.put("cf", data, "bin", f".{j}", start=start, rows=rows)
+    pop = log_popularity(cat, track)
+    maximum = float(pop.max(initial=0))
+    values = np.rint(pop.astype(np.float64) * (65535 / maximum if maximum else 0)).astype("<u2")
+    shared = Writer(root, "shared")
+    writer.groups["pop"] = [
+        shared.put("pop", wire.pack("pop", len(v), 1, values.tobytes()), "bin")
+    ]
+    bandit = paths.ART / "bandit"
+    projection = np.load(bandit / f"{track}-pca64.npy")
+    mean = np.load(bandit / f"{track}-pca64-mean.npy")
+    if projection.shape != (64, v.shape[1]) or mean.shape != (v.shape[1],):
+        raise ValueError("PCA and item vector widths differ")
+    data = np.vstack((projection, mean)).astype("<f4").tobytes()
+    writer.put("pca64", wire.pack("pca64", 64, v.shape[1], data), "bin")
+    folder = paths.ART / "map"
+    with np.load(folder / f"{track}.npz") as archive:
+        coords, clusters = archive["coords"], archive["cluster"]
+    if coords.shape != (len(v), 2) or clusters.shape != (len(v),):
+        raise ValueError("Map rows and catalogue ids differ")
+    triples = np.column_stack((coords, clusters)).astype("<u2")
+    writer.put("map", wire.pack("map", len(v), 3, triples.tobytes()), "bin")
+    labels = json.loads((folder / "labels.json").read_bytes())
+    if track not in labels:
+        raise FileNotFoundError(f"Missing cluster labels for {track}")
+    writer.table("clusters", labels[track])
+    shipped = [
+        r for r in records if r["kind"] == "query" and r["track"] == track
+        and r["config"].get("shipped") and r["model"] != "teacher"
+    ]
+    variant = options.get("variant")
+    if shipped and not variant:
+        choice = max(shipped, key=lambda r: r["finished"])
+        variant = choice["model"]
+        ids.append(choice["id"])
+    writer.groups["query"] = _query(writer, track, variant, scratch)
+    return {
+        "default": False, "dim": v.shape[1], "params": hp, "pop_max": maximum,
+        "runs": list(dict.fromkeys(ids)), "files": dict(writer.groups),
+        "card": options.get("card", f"https://github.com/Prasha0x0/"
+                            f"reads.prashansa.com.np/blob/main/models/cards/encoder-{track}.md"),
+    }
+
+
+def entries(manifest: Manifest, *, retained: bool = True) -> list[dict]:
+    refs = list(manifest["catalogue"]["files"])
+    for version in manifest["versions"].values():
+        for group in version["files"].values():
+            refs.extend(group)
+    if retained:
+        refs.extend(manifest.get("previous", []))
+    unique = {}
+    for entry in refs:
+        path = entry["path"]
+        parts = PurePosixPath(path).parts
+        if (
+            len(parts) not in (2, 3) or parts[0] not in ("shared", *TRACKS)
+            or (len(parts) == 3 and parts[1] != "query") or not HASHED.fullmatch(parts[-1])
+            or "/".join(parts) != path or "\\" in path
+        ):
+            raise ValueError(f"Invalid asset path {path!r}")
+        ref = {k: entry[k] for k in ("path", "bytes", "sha256")}
+        if unique.setdefault(path, ref) != ref:
+            raise ValueError(f"Conflicting hashes for {path}")
+    return [unique[p] for p in sorted(unique)]
+
+
+def _publish(stage: Path, dest: Path, manifest: Manifest, previous_root: Path) -> None:
+    dest.mkdir(parents=True, exist_ok=True)
+    current = dest / "manifest.json"
+    old = entries(json.loads(current.read_bytes())) if current.exists() else []
+    wanted = set()
+    with TemporaryDirectory(dir=dest) as tmp:
+        pending = Path(tmp) / "asset"
+        for ref in entries(manifest):
+            path = ref["path"]
+            wanted.add(path)
+            source = stage / path
+            if not source.exists():
+                source = previous_root / path
+            data = source.read_bytes()
+            if _record(path, data) != ref:
+                raise ValueError(f"Hash or size mismatch for {source}")
+            target = dest / path
+            if target.exists() and target.read_bytes() == data:
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            pending.write_bytes(data)
+            pending.replace(target)
+        pending.write_bytes(json_bytes(manifest))
+        pending.replace(current)
+    for entry in old:
+        if entry["path"] not in wanted:
+            (dest / entry["path"]).unlink(missing_ok=True)
+
+
+def export_site(
+    versions: tuple[str, ...] = TRACKS, runs: dict | None = None,
+    out: Path = paths.ART / "site-models", into: Path | None = None,
+    keep_previous: bool = False,
+) -> Manifest:
+    """Build the requested versions. Publish the manifest after all of its files."""
+    import fcntl
+
+    versions = tuple(dict.fromkeys(versions))
+    if not versions or set(versions) - set(TRACKS):
+        raise ValueError("Select open, goodreads or both")
+    options = runs or {}
+    cat = pl.read_parquet(paths.PROC / "catalogue.parquet").sort("id")
+    if not cat.height:
+        raise ValueError("Empty catalogue")
+    records = [r for r in iter_runs() if r.get("finished") and not r.get("error")]
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    with (out.parent / f".{out.name}.lock").open("ab") as lock, TemporaryDirectory() as tmp:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        stage = Path(tmp) / "stage"
+        shared = Writer(stage, "shared")
+        _shared(shared, cat)
+        built = {}
+        for track in versions:
+            opt = options.get(track, {})
+            if isinstance(opt, list):
+                opt = {"runs": opt}
+            try:
+                built[track] = _version(stage, track, cat, opt, Path(tmp), records)
+            except FileNotFoundError as exc:
+                warnings.warn(f"Skipping {track}. Missing input: {exc}", stacklevel=2)
+        if not built:
+            raise FileNotFoundError("No requested model version has all its inputs")
+        default = options.get("default", "open")
+        if default not in built:
+            default = next(iter(built))
+        built[default]["default"] = True
+        catalogue_files = [e for group in shared.groups.values() for e in group]
+        manifest = {
+            "schema": 1, "built": datetime.now(UTC).isoformat(),
+            "catalogue": {"n": cat.height, "files": catalogue_files}, "versions": built,
+        }
+        old = out / "manifest.json"
+        if keep_previous and old.exists():
+            active = {e["path"] for e in entries(manifest)}
+            manifest["previous"] = [
+                e for e in entries(json.loads(old.read_bytes()), retained=False)
+                if e["path"] not in active
+            ]
+        _publish(stage, out, manifest, out)
+        if into is not None and Path(into).resolve() != out.resolve():
+            _publish(out, Path(into), manifest, out)
+    sizes = Counter()
+    for ref in entries(manifest, retained=False):
+        sizes[Path(ref["path"]).name.split(".")[0]] += ref["bytes"]
+    with start_run("export", "all", "export-site", "measure", {"versions": list(built)}) as run:
+        run.log(file_group_bytes=dict(sizes), bytes=sum(e["bytes"] for e in entries(manifest)))
+    return manifest
+
+
+def write_lock(
+    manifest: Manifest, release_tag: str, out: Path = paths.ROOT / "site/models.lock.json"
+) -> None:
+    if not release_tag.strip():
+        raise ValueError("Expected a release tag")
+    refs = [_record("manifest.json", json_bytes(manifest)), *entries(manifest)]
+    base = f"{RELEASES}/{quote(release_tag, safe='')}/"
+    for ref in refs:
+        ref["url"] = base + quote(ref["path"].replace("/", "__"), safe="")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=out.parent) as tmp:
+        pending = Path(tmp) / "lock"
+        pending.write_bytes(json_bytes({"release": release_tag, "files": refs}))
+        pending.replace(out)
+
+
+def cli_export_site(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="pustak export-site")
+    parser.add_argument("--versions", default="open,goodreads")
+    parser.add_argument("--into", type=Path)
+    parser.add_argument("--lock-only", action="store_true")
+    parser.add_argument("--release")
+    parser.add_argument("--keep-previous", action="store_true")
+    args = parser.parse_args(argv)
+    out = paths.ART / "site-models"
+    if args.lock_only != bool(args.release):
+        parser.error("--lock-only and --release must be used together")
+    if args.lock_only:
+        data = (out / "manifest.json").read_bytes()
+        manifest = json.loads(data)
+        if data != json_bytes(manifest):
+            raise ValueError("Unexpected manifest encoding")
+        for ref in entries(manifest):
+            if _record(ref["path"], (out / ref["path"]).read_bytes()) != ref:
+                raise ValueError(f"Release asset mismatch: {ref['path']}")
+        write_lock(manifest, args.release, paths.ROOT / "site/models.lock.json")
+    else:
+        versions = tuple(t.strip() for t in args.versions.split(","))
+        export_site(versions, out=out, into=args.into, keep_previous=args.keep_previous)
+    return 0

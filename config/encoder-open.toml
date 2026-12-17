@@ -1,0 +1,15 @@
+base = "bekko"
+max_pairs_per_user = 32
+epochs = 2
+lr = 0.00002
+max_seq_length = 256
+batch_size = 128
+hard_negatives = true
+max_shared_readers = 2
+seed = 20261217
+
+[grid]
+lr = [0.00001, 0.00003]
+pairs_per_user = [20, 50]
+epochs = [1, 2]
+max_seq_length = [128, 256]

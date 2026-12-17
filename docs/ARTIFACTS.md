@@ -1,0 +1,272 @@
+# Site file format, schema 1
+
+Use `/models/manifest.json` as the entry point. Resolve each `path` relative to
+`/models/`. Keep one manifest and one selected version for each scoring request.
+The catalogue ids are integers from zero through `catalogue.n - 1`.
+
+## File identity
+
+Compute SHA-256 over all file bytes, including any header. Use the first ten
+lowercase hexadecimal digits in the file name. Use all 64 digits to check the
+download. For example, a vector part has the name `open/vec.<hash>.0.bin`.
+Part numbers start at zero. Except for the manifest, all site model files
+have a hash in their name.
+
+The writer targets 16 MiB for large row tables. It keeps complete rows together
+and limits each file to 20 MiB, including its header. Fixed row groups, key
+buckets, small tables and final parts can take less than 8 MiB. A fixed group
+that exceeds the limit stops the export. Use the manifest to locate a row.
+Byte counts refer to file contents before HTTP transfer compression.
+
+## Manifest and release lock
+
+The manifest is a UTF-8 JSON object. The exporter sorts object keys, uses `,`
+and `:` without added spaces, and writes Unicode characters directly. It writes
+no BOM or final newline. All JSON files use this encoding except the tokenizer,
+which retains its source bytes.
+
+| Field | Type and meaning |
+| --- | --- |
+| `schema` | Integer `1` |
+| `built` | ISO 8601 date and time with a UTC offset |
+| `catalogue.n` | Number of catalogue rows |
+| `catalogue.files` | Array of shared file records. Read the group from the base name before the first dot. |
+| `versions` | Object keyed by `open` or `goodreads`. Only available versions appear. |
+| `versions[t].default` | Boolean. Exactly one version has `true`. |
+| `versions[t].dim` | Integer width of the stored full vector |
+| `versions[t].params` | Hybrid settings. `cf` is the CF model name. `k_neigh` and `dim` are integers. `w_cf`, `w_txt`, `w_pop` and optional `w_gems` are numbers. A missing `w_gems` means zero. Use `params.dim` coordinates for full-pass fusion. |
+| `versions[t].pop_max` | Maximum unscaled log popularity for this version |
+| `versions[t].files` | Object mapping group names to arrays of file records. Groups are `vec64`, `vec`, `vecscale`, `cf`, `pop`, `pca64`, `map`, `clusters` and `query`. |
+| `versions[t].runs` | Array of source run id strings |
+| `versions[t].card` | Model card URL string |
+| `previous` | Optional array of file records kept for readers of the previous release |
+
+Each file record has `path` (relative path string with `/` separators), `bytes`
+(integer) and `sha256` (lowercase hex string). Catalogue, description, full search,
+full vector and CF parts also have integer `start` and `rows`. They cover ids
+from `start` through `start + rows - 1`. Id maps have integer `bucket` and
+decimal strings `first` and `last` for their inclusive key range.
+
+This schema example shows one record. The short array examples omit the other
+files. Here `H` represents a full hash and `h` represents its ten-digit prefix.
+
+```json
+{
+  "schema":1,
+  "built":"2026-12-17T00:00:00+00:00",
+  "catalogue":{"n":1,"files":[{"path":"shared/catalogue.h.0.json","bytes":43,"sha256":"H","start":0,"rows":1}]},
+  "versions":{"open":{"default":true,"dim":384,"params":{"cf":"rp3beta","dim":256,"k_neigh":20,"w_cf":0.5,"w_txt":0.4,"w_pop":0.1},"pop_max":3.2,"files":{"vec":[{"path":"open/vec.h.0.bin","sha256":"H","bytes":416,"start":0,"rows":1}]},"runs":["example-run"],"card":"models/cards/encoder-open.md"}},
+  "previous":[]
+}
+```
+
+`site/models.lock.json` contains the release tag and an array of all files
+needed for that deployment. Include the manifest itself and the files in
+`previous`. Each file has its catalogue-relative release path (relative to the
+model root), byte count, full digest and download URL. In the asset name replace
+each `/` in the path with `__`. The URL ends in
+`/releases/download/<encoded tag>/<asset name>`. Upload the exact bytes that
+the lock describes. The build checks the digest before using a local copy.
+
+```json
+{"release":"site-models-20261217","files":[{"path":"shared/catalogue.h.0.json","url":"https://github.com/Prasha0x0/reads.prashansa.com.np/releases/download/site-models-20261217/shared__catalogue.h.0.json","bytes":43,"sha256":"H"}]}
+```
+
+## Binary header
+
+All `.bin` files start with these 32 bytes. All multibyte numbers in the
+header and payload use little-endian order. Floating point numbers use IEEE
+754. Use `DataView` for fields that may start at an odd byte address.
+
+| Offset | Bytes | Field |
+| ---: | ---: | --- |
+| 0 | 8 | ASCII `PUSTAK01` |
+| 8 | 2 | Unsigned kind code |
+| 10 | 2 | Unsigned primary dtype code |
+| 12 | 4 | Unsigned row count `R` in this file |
+| 16 | 4 | Unsigned column count `C` |
+| 20 | 12 | Zero bytes |
+| 32 | variable | Payload |
+
+| Group | Kind | Dtype | `C` | Payload in byte order |
+| --- | ---: | ---: | --- | --- |
+| `vec` | 1 | 1 | Full dimension | `R*C` signed int8 coordinates, row by row |
+| `vecscale` | 2 | 2 | 1 | `R` float16 scales in global id order |
+| `vec64` | 3 | 1 | 64 | `64*R` int8 coordinates, then `R` float16 scales |
+| `cf` | 4 | 6 | Global catalogue size | Row offsets, row maxima and row records as specified below |
+| `isbn` | 5 | 7 | 2 | `R` uint64 keys, then `R` uint32 work ids |
+| `gr` | 6 | 7 | 2 | Same layout as `isbn` |
+| `pop` | 7 | 3 | 1 | `R` uint16 values in global id order |
+| `map` | 8 | 3 | 3 | `R` triples of uint16 in global id order |
+| `pca64` | 9 | 4 | Full dimension | `64*C` float32 components by row, then `C` float32 means |
+| `emb` | 10 | 1 | Query dimension | `R*C` int8 coordinates by tokenizer id |
+| `scale` | 11 | 2 | 1 | `R` float16 token scales |
+| `weights` | 12 | 2 | 1 | `R` float16 token weights, when present |
+
+Reject an unknown schema, a wrong magic value, a wrong kind or dtype, a nonzero
+reserved byte or a length inconsistent with the declared layout. For fixed
+layouts the last value in the table ends at the last byte of the file.
+
+## Vectors, map and prior
+
+`vec.<hash>.<k>.bin` holds consecutive item rows. Use `id - start` as the
+local row index. `vecscale.<hash>.bin` has one scale per catalogue id. The
+writer divides each float row by `max(abs(row))/127`, rounds to the nearest
+integer with even ties, and stores the scale as float16. A zero row has zero
+coordinates and zero scale. Multiply the signed integers by the decoded scale.
+For cosine scoring, select the required prefix and normalise the row to unit
+length. Leave a zero row at zero.
+
+`vec64.<hash>.bin` uses the first 64 **original float coordinates** of each
+row. The writer quantises this prefix again and appends its own scales. To
+read scale `i`, use file offset `32 + 64*R + 2*i`.
+
+`shared/pop.<hash>.bin` contains the selected version's prior. Take its path
+from `versions[t].files.pop`. The open track uses `log1p` of the sum of public
+rating, reading-log and list counts. The goodreads track adds its read count
+before `log1p`. Multiply the uint16 value by `pop_max/65535`. A zero maximum
+gives all zeros. Versions with equal file bytes can share the same path.
+
+`pca64.<hash>.bin` has `R=64`. Subtract the mean vector from the full
+dequantised item vector. Take the dot product with each component row to get
+the 64 bandit features.
+
+`map.<hash>.bin` stores `[x,y,cluster]` for each work. Both axes range from
+0 through 65535. Positive y points up. `clusters.<hash>.json` is an array in
+cluster id order. `id` is an integer, `label` is display text, `terms` is a
+string array and `center` is `[x,y]` in the same units as the points.
+
+```json
+[{"id":0,"label":"Fiction","terms":["Fiction"],"center":[12000,31000]}]
+```
+
+## Collaborative filtering
+
+`cf.<hash>.<k>.bin` contains whole rows for consecutive source works. Neighbour
+ids are global. Payload offsets 0 through `4*R - 1` contain `R` uint32 byte
+offsets. The next `2*R` bytes contain one float16 maximum per row. Row records
+start at file offset `B = 32 + 6*R`. For local row `j`, start at
+`B + offsets[j]`. End immediately before the next row, or at EOF for the last
+row. Offset zero starts the first record. There is no final offset entry.
+
+Read one uint8 count `m`. Read `m` unsigned LEB128 deltas. Each byte supplies
+seven low-order data bits. Bit 7 means another byte follows. Start at shift
+zero and increase the shift by seven for each continuation. Start the
+accumulated id at zero for each row. Add each delta to get the next global
+id. The first id can be zero. Later ids strictly increase. Next read `m`
+uint8 weights in the same order. This ends the record.
+
+The writer rounds `255 * weight / original_row_max` to the nearest integer
+with even ties. Decode with `byte * stored_row_max / 255`. An empty row has a
+single zero count and a zero maximum. Schema 1 requires nonnegative stored
+neighbour weights. A negative weight causes an export error.
+
+## Shared catalogue and lookup files
+
+`catalogue.<hash>.<k>.json` contains an array of up to 5,000 rows in global id
+order. Part `k` starts at id `5000*k`. Each row has nine entries in this order.
+
+```json
+[[0,"OL1W","River","A. Rai, B. Shah",1932,123,"nep",["Rivers"],"River"]]
+```
+
+`id` is an integer. `work`, `title` and the joined author names are strings.
+Join nonempty names with comma and space. Missing authors give an empty string.
+`year` and `cover_id` are integers or null. `lang` is the first catalogue
+language code or null. `subjects` has up to five strings in catalogue order.
+The last field is the English Wikipedia title string or null.
+
+`desc.<hash>.<k>.json` maps decimal id strings to cleaned description strings.
+Part `k` covers ids `2000*k` through `2000*k + 1999`. An absent key means
+there is no description. Example: `{"0":"A journey along a river."}`.
+
+`isbn.<hash>.<p>.bin` uses a two-digit decimal bucket `p`. Take decimal
+digits four and five of the ISBN-13, counting from one. For `9780385353311`
+use bucket `03`. Keep the whole ISBN, including `978` or `979`, as the binary
+key. For `gr.<hash>.<p>.bin`, use the Goodreads book id modulo 64 and pad
+the bucket to two decimal digits. Both tables use unsigned keys in ascending
+order. Use `BigInt` and `getBigUint64` in JavaScript. Binary search the keys,
+then read the id at file offset `32 + 8*R + 4*index`. Empty buckets have no
+file. A large bucket has an extra numeric part after the bucket number.
+Select its file with `bucket`, `first` and `last`. Compare bounds as integers.
+
+`titlekey.<hash>.json` maps `norm_title(title)|norm_author(first named author)`
+to the integer work id. Use `pustak.text` normalisation. The writer omits keys
+with a missing term and keys that identify several works. Example:
+`{"river|a rai":0}`.
+
+`search-top5k.<hash>.json` and `search-full.<hash>.<k>.json` contain source
+documents for MiniSearch. Each document is `[id,title,authors_joined]`.
+Example: `[[0,"River","A. Rai, B. Shah"]]`. The top file has up to 5,000 works
+in descending public popularity order. Lower ids win ties. The full files
+follow catalogue part boundaries. Create the search index in the search worker.
+When adding full documents, use the id to avoid duplicate search results.
+
+`shelves.<hash>.json` contains an array of objects with display strings `title`
+and `rule` and an ordered integer array `ids`. Each shelf takes the first 24
+eligible works, or all eligible works for a small catalogue. Lower ids win
+ties. The three rules use public sources. The classics shelf uses the
+`already read` shelf count and years before 1950. The South Asian shelf uses
+the catalogue flag and public popularity. The recent shelf uses reading-log
+counts and years from 2016 onward. A small example follows.
+
+```json
+[{"title":"Classics readers finish","rule":"Most already read entries for works first published before 1950.","ids":[0]}]
+```
+
+## Static query encoder
+
+All query paths are under `<version>/query/`. The `query` group contains the
+metadata and each file that it names. Locate `query.<hash>.json` by its base
+name. Its integer fields `vocab` and `dim` give the table shape. `normalize`
+is a boolean. `files` maps a role to a hashed sibling file name.
+
+```json
+{"vocab":2,"dim":64,"normalize":true,"files":{"tokenizer":"tokenizer.h.json","emb":"emb.h.bin","scale":"scale.h.bin","weights":"weights.h.bin"}}
+```
+
+The tokenizer is the complete `tokenizer.json` document from the selected
+query encoder. Pass it unchanged to the tokenizer loader. It defines the
+normaliser, pre-tokenizer, token model, special tokens and token ids. For
+example, a WordLevel model can contain
+`{"type":"WordLevel","vocab":{"[UNK]":0,"river":1},"unk_token":"[UNK]"}` in
+its `model` field. The binary payloads retain the bytes from
+`export_query_files`. Skip the 32-byte site header. Encode without added
+special tokens. Drop the unknown token id. For each remaining token, multiply
+its signed row by its scale and by its optional weight. Take the arithmetic
+mean over tokens. An empty token sequence gives a zero vector. Apply L2
+normalisation to a nonzero vector when `normalize` is true.
+
+## Browser loading order
+
+1. Render the shell. After interaction, fetch the manifest with `cache:
+   "no-store"`. Check each selected file's byte count and full SHA-256.
+2. For the first picks, load catalogue part zero, the selected `pop` file
+   and `vec64`. For an import, fetch only the id-map buckets and key ranges
+   it needs. Try the title map for remaining unmatched rows. Load additional
+   catalogue parts to display the selected works.
+3. Score the entire first list with the prefix and prior. Then fetch full
+   vector parts, full scales and the needed CF source rows. Replace the
+   whole list after refinement. Keep a single version throughout each pass.
+4. Build popular search first. Add the full search documents in the background.
+   Fetch a description when its book opens. Read shelves for the home page,
+   map and clusters for the map, and PCA for session feedback. Fetch the query
+   files on first use of vibe search.
+5. Cache immutable files by path. On a digest mismatch, reload the manifest
+   once and retry with its file records. On a further failure, show the error
+   and retain the last complete list. On version change, keep the shared ids
+   and discard scores and model buffers from the old version.
+
+## Build inputs and previous releases
+
+`export_site` takes an optional `runs` object. A track can map to a list of
+source run ids, or to an object with `runs`, `params`, `variant` and `card`.
+All four fields are optional. With no `params`, the exporter reads the latest
+completed hybrid tune. It uses a marked shipped query run, or the only query
+directory when there is one. Set `variant` to select among several candidates.
+Set the top-level `default` to the track selected by the scoreboard decision.
+The fallback is `open` when available.
+
+With `keep_previous`, the manifest includes files unique to the immediately
+preceding manifest. The release lock includes these files so clean deployments
+also serve readers of that release. Older files expire after the next export.

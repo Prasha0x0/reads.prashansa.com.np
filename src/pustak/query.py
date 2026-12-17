@@ -1,0 +1,415 @@
+"""Build, export and measure static query encoders in the teacher's vector space."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+from collections import Counter
+from collections.abc import Callable, Sequence
+from importlib import import_module
+from itertools import batched
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+
+import numpy as np
+import polars as pl
+
+from pustak import paths
+from pustak.metrics import ndcg_at_k, recall_at_k
+from pustak.queryset import make_subject_queries, resolve_rules
+from pustak.runs import start_run
+from pustak.splits import load_split, split_sha256
+from pustak.text import work_text
+
+# ASCII graphic characters, Latin letters and combining marks within Devanagari.
+_LATIN = (
+    r"\x21-\x7e\u00aa\u00ba\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f"
+    r"\u1e00-\u1eff\u2c60-\u2c7f\ua722-\ua787\ua78b-\ua7dc\ua7f1-\ua7ff"
+    r"\uab30-\uab5a\uab5c-\uab64\uab66-\uab69"
+)
+LATIN_DEVANAGARI = rf"^(?:##|▁)?[{_LATIN}\u0900-\u097f]+$"
+Encoder = Callable[[list[str]], np.ndarray]
+
+
+def _write_json(path: Path, data: dict) -> None:
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _model_files(directory: Path):
+    from safetensors.numpy import load_file
+    from tokenizers import Tokenizer
+
+    directory = Path(directory)
+    config = json.loads((directory / "config.json").read_bytes())
+    tokenizer = Tokenizer.from_file(str(directory / "tokenizer.json"))
+    tensors = load_file(str(directory / "model.safetensors"))
+    table = tensors["embeddings"].astype(np.float32, copy=False)
+    weights = tensors.get("weights")
+    if "token_mapping" in tensors:
+        mapping = tensors["token_mapping"].reshape(-1)
+        table = table[mapping]
+        if weights is not None and weights.size != len(mapping):
+            weights = weights.reshape(-1)[mapping]
+    if table.ndim != 2 or table.shape[0] != tokenizer.get_vocab_size():
+        raise ValueError("Tokenizer ids and embedding rows must agree")
+    if weights is not None:
+        weights = weights.astype(np.float32).reshape(-1)
+        if weights.size != table.shape[0]:
+            raise ValueError("Expected one weight per token")
+    return tokenizer, table, weights, bool(config.get("normalize", True))
+
+
+def _forward(tokenizer, table, weights, normalize: bool, texts: Sequence[str]) -> np.ndarray:
+    vectors = np.zeros((len(texts), table.shape[1]), dtype=np.float32)
+    unk = getattr(tokenizer.model, "unk_token", None)
+    unknown = tokenizer.token_to_id(unk) if isinstance(unk, str) else None
+    for i, encoded in enumerate(tokenizer.encode_batch(list(texts), add_special_tokens=False)):
+        ids = np.asarray(encoded.ids, dtype=np.intp)
+        if unknown is not None:
+            ids = ids[ids != unknown]
+        if ids.size:
+            rows = table[ids]
+            if weights is not None:
+                rows = rows * weights[ids, None]
+            vectors[i] = rows.mean(axis=0)
+    if normalize:
+        lengths = np.linalg.norm(vectors, axis=1, keepdims=True)
+        np.divide(vectors, lengths, where=lengths > 0, out=vectors)
+    return vectors
+
+
+def encode_static(model_dir: Path, texts: list[str]) -> np.ndarray:
+    """Encode texts using token ids, optional row weights and mean pooling."""
+    return _forward(*_model_files(Path(model_dir)), texts)
+
+
+def _allowlist_regex(tokens: Sequence[str]) -> str:
+    # Factor common prefixes so matching a base token does not scan the vocabulary.
+    trie = {}
+    for token in tokens:
+        node = trie
+        for char in token:
+            node = node.setdefault(char, {})
+        node[None] = {}
+
+    def pattern(node: dict) -> str:
+        parts = [re.escape(c) + pattern(child) for c, child in node.items() if c is not None]
+        if not parts:
+            return ""
+        group = "(?:" + "|".join(parts) + ")"
+        return group + "?" if None in node else group
+
+    return "^(?!" + pattern(trie) + "$).+"
+
+
+def distil_static(
+    model_dir: Path, vocab_size: int, dim: int, out: Path, *, keep_pattern: str = LATIN_DEVANAGARI
+) -> Path:
+    """Keep frequent catalogue tokens and retain the teacher's coordinate axes."""
+    from model2vec.distill import distill
+    from transformers import AutoTokenizer
+
+    model_dir, out = Path(model_dir), Path(out)
+    if vocab_size <= 0 or dim <= 0:
+        raise ValueError("Vocabulary size and dimension must be positive")
+    tokenizer = AutoTokenizer.from_pretrained(
+        str(model_dir), use_fast=True, trust_remote_code=True, local_files_only=True
+    )
+    base = tokenizer.backend_tokenizer
+    base.no_truncation()
+    base.no_padding()
+    specials = set(tokenizer.all_special_tokens)
+    allowed = re.compile(keep_pattern)
+    vocab = base.get_vocab()
+    if len(specials) > vocab_size:
+        raise ValueError("The vocabulary budget cannot hold the special tokens")
+    counts = Counter()
+    cat = pl.read_parquet(paths.PROC / "catalogue.parquet")
+    for batch in batched((work_text(row) for row in cat.iter_rows(named=True)), 128, strict=False):
+        for encoding in base.encode_batch(list(batch), add_special_tokens=False):
+            counts.update(encoding.ids)
+    regular = sorted(
+        (t for t in vocab if t not in specials and allowed.fullmatch(t)),
+        key=lambda t: (-counts[vocab[t]], vocab[t]),
+    )
+    kept = sorted(specials) + regular[:vocab_size - len(specials)]
+    devanagari = re.compile(r"[\u0900-\u097f]")
+    wanted_ne = sum(bool(devanagari.search(t)) for t in kept)
+    if any(devanagari.search(t) for t in regular) and not wanted_ne:
+        raise ValueError("The requested frequency cutoff removes all Devanagari tokens")
+
+    # Some distillers add vocabulary to the base vocabulary. Apply the same limit
+    # to the base rows, before the library constructs the new tokenizer.
+    model = distill(
+        model_name=str(model_dir),
+        vocabulary=kept,
+        token_remove_pattern=_allowlist_regex(kept),
+        pca_dims=None,
+        quantize_to="int8",
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=out.parent) as tmp:
+        stage = Path(tmp)
+        model.save_pretrained(str(stage))
+        tok, table, _, _ = _model_files(stage)
+        actual = set(tok.get_vocab())
+        if actual.difference(kept) or specials.difference(actual) or len(actual) > vocab_size:
+            raise ValueError("Distillation did not preserve the requested vocabulary filter")
+        actual_ne = sum(bool(devanagari.search(t)) for t in actual)
+        if wanted_ne and not actual_ne:
+            raise ValueError("Distillation dropped every selected Devanagari token")
+        if table.shape[1] < dim:
+            raise ValueError("Teacher dimension is smaller than the requested prefix")
+        if table.shape[1] > dim:
+            from safetensors.numpy import load_file, save_file
+
+            filename = str(stage / "model.safetensors")
+            tensors = load_file(filename)
+            tensors["embeddings"] = np.ascontiguousarray(tensors["embeddings"][:, :dim])
+            save_file(tensors, filename, metadata={"format": "np"})
+        _write_json(stage / "vocabulary-counts.json", {
+            "vocab": len(actual), "devanagari": actual_ne, "catalogue_tokens": sum(counts.values()),
+        })
+        out.mkdir(parents=True, exist_ok=True)
+        for path in stage.iterdir():
+            if path.is_file():
+                path.replace(out / path.name)
+    return out
+
+
+def train_static_pairs(
+    model_dir: Path,
+    pairs: pl.DataFrame,
+    cat: pl.DataFrame,
+    out: Path,
+    *,
+    seed: int = 0,
+    teacher_vecs: np.ndarray | None = None,
+) -> Path:
+    """Fit the pair student from a distilled checkpoint and train-only work pairs."""
+    from model2vec import StaticModel
+    from transformers import set_seed
+
+    set_seed(seed)
+    texts = {row["id"]: work_text(row) for row in cat.iter_rows(named=True)}
+    anchors = [texts[i] for i in pairs["anchor"]]
+    positives = [texts[i] for i in pairs["positive"]]
+    if not anchors:
+        raise ValueError("Q2 requires at least one training pair")
+    pair_class = None
+    for module in ("model2vec.train", "model2vec.train.models", "model2vec"):
+        try:
+            pair_class = getattr(import_module(module), "StaticModelForPairSimilarity", None)
+        except ImportError:
+            continue
+        if pair_class is not None:
+            break
+    if pair_class is not None:
+        if hasattr(pair_class, "from_pretrained"):
+            student = pair_class.from_pretrained(str(model_dir))
+        else:
+            student = pair_class.from_static_model(StaticModel.from_pretrained(str(model_dir)))
+        student.fit(anchors, positives)
+        model = student.to_static_model() if hasattr(student, "to_static_model") else student
+    else:
+        try:
+            backend = import_module("tokenlearn")
+        except ImportError:
+            backend = None
+        train = getattr(backend, "train_static_model", None)
+        if not callable(train):
+            raise NotImplementedError(
+                "Q2 needs model2vec StaticModelForPairSimilarity or the tokenlearn "
+                "teacher-vector training API (train_static_model). No supported API was found."
+            )
+        if teacher_vecs is None:
+            raise ValueError("tokenlearn needs teacher item vectors aligned with catalogue ids")
+        model = train(
+            texts=anchors,
+            embeddings=np.asarray(teacher_vecs)[pairs["positive"].to_numpy()],
+            tokenizer=StaticModel.from_pretrained(str(model_dir)).tokenizer,
+        )
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    model.save_pretrained(str(out))
+    _model_files(out)
+    return out
+
+
+def export_query_files(model_dir: Path, out_dir: Path) -> dict:
+    """Write raw little-endian tables in tokenizer id order."""
+    from pustak.encoder import quantize_int8
+
+    model_dir, out_dir = Path(model_dir), Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    _, table, weights, normalize = _model_files(model_dir)
+    quantized, scale = quantize_int8(table)
+    files = {"tokenizer": "tokenizer.json"}
+    (out_dir / "tokenizer.json").write_bytes((model_dir / "tokenizer.json").read_bytes())
+    arrays = {"emb": np.asarray(quantized, dtype="i1"), "scale": np.asarray(scale, dtype="<f2")}
+    if weights is not None:
+        arrays["weights"] = weights.astype("<f2")
+    for key, array in arrays.items():
+        payload = array.tobytes(order="C")
+        digest = hashlib.sha256(payload).hexdigest()[:16]
+        files[key] = f"{key}.{digest}.bin"
+        (out_dir / files[key]).write_bytes(payload)
+    meta = {"vocab": table.shape[0], "dim": table.shape[1], "normalize": normalize, "files": files}
+    _write_json(out_dir / "query.json", meta)
+    return meta
+
+
+def evaluate_queries(
+    encode_fn: Encoder,
+    vecs: np.ndarray,
+    queries: pl.DataFrame,
+    k: tuple[int, ...] = (20, 50),
+    *,
+    teacher_fn: Encoder | None = None,
+    candidates: np.ndarray | None = None,
+) -> dict:
+    """Rank the same item vectors for both encoders. Lower ids win score ties."""
+    if not k or min(k) < 1:
+        raise ValueError("Cutoffs must be positive")
+    ids = np.arange(len(vecs)) if candidates is None else np.unique(candidates)
+    if np.any(ids < 0) or np.any(ids >= len(vecs)):
+        raise ValueError("Candidate id outside the vector table")
+    matrix = np.asarray(vecs[ids], dtype=np.float32)
+    lengths = np.linalg.norm(matrix, axis=1, keepdims=True)
+    np.divide(matrix, lengths, out=matrix, where=lengths > 0)
+    cutoff = max(*k, 50)
+    keys = [f"{metric}@{limit}" for limit in k for metric in ("recall", "ndcg")]
+    if teacher_fn is not None:
+        keys += ["teacher_recall@50", "teacher_ndcg@20", "overlap@50", "teacher_top50_ndcg@20"]
+    totals = dict.fromkeys(keys, 0.0)
+    count = 0
+
+    def rankings(encode: Encoder, texts: list[str]) -> np.ndarray:
+        vectors = np.asarray(encode(texts), dtype=np.float32)
+        if vectors.shape != (len(texts), matrix.shape[1]) or not np.isfinite(vectors).all():
+            raise ValueError("Query vectors must be finite and in the catalogue vector space")
+        return ids[np.argsort(-(vectors @ matrix.T), axis=1, kind="stable")[:, :cutoff]]
+
+    for batch in queries.iter_slices(64):
+        texts = batch["query"].to_list()
+        ranked = rankings(encode_fn, texts)
+        reference = rankings(teacher_fn, texts) if teacher_fn is not None else None
+        for i, targets in enumerate(batch["relevant"].to_list()):
+            relevant = np.intersect1d(targets, ids, assume_unique=False) if candidates is not None \
+                else np.asarray(targets)
+            if not relevant.size:
+                continue
+            count += 1
+            for limit in k:
+                totals[f"recall@{limit}"] += recall_at_k(ranked[i], relevant, limit)
+                totals[f"ndcg@{limit}"] += ndcg_at_k(ranked[i], relevant, limit)
+            if reference is not None:
+                top = reference[i, :50]
+                totals["teacher_recall@50"] += recall_at_k(top, relevant, 50)
+                totals["teacher_ndcg@20"] += ndcg_at_k(top, relevant, 20)
+                totals["overlap@50"] += recall_at_k(ranked[i], top, 50)
+                totals["teacher_top50_ndcg@20"] += ndcg_at_k(ranked[i], top, 20)
+    return {
+        **{key: value / count if count else None for key, value in totals.items()},
+        "n_queries": count,
+        "n_unjudged": queries.height - count,
+    }
+
+
+def cli_query(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="pustak query")
+    parser.add_argument("--track", choices=("open", "goodreads"), required=True)
+    parser.add_argument("--variant", choices=("q1-40k", "q1-50k", "q2"), required=True)
+    parser.add_argument("--build", action="store_true")
+    parser.add_argument("--eval", action="store_true")
+    parser.add_argument("--labels", type=Path)
+    args = parser.parse_args(argv)
+    track, variant = args.track, args.variant
+    directory = paths.PROC / f"split-{track}"
+    split = load_split(directory)
+    sha = getattr(split, "sha256", None) or split_sha256(directory)
+    encoder = paths.ART / f"encoder-{track}"
+    out = paths.ART / "query" / f"{track}-{variant}"
+    vecs = np.load(paths.ART / "vectors" / f"{track}-finetuned.npy", mmap_mode="r")
+    cat = pl.read_parquet(paths.PROC / "catalogue.parquet")
+    if args.build:
+        if variant == "q2":
+            from pustak.encoder import make_pairs
+
+            initial = out.with_name(f"{track}-q1-40k")
+            if not (initial / "model.safetensors").is_file():
+                distil_static(encoder, 40000, vecs.shape[1], initial)
+            cfg = SimpleNamespace(seed=0, max_pairs_per_user=20, max_pairs=1_000_000)
+            pairs = make_pairs(split, None, cfg)
+            train_static_pairs(initial, pairs, cat, out, teacher_vecs=vecs)
+        else:
+            size = 40000 if variant == "q1-40k" else 50000
+            distil_static(encoder, size, vecs.shape[1], out)
+
+    site = out / "site"
+    meta = export_query_files(out, site)
+    sizes = {key: (site / name).stat().st_size for key, name in meta["files"].items()}
+    sizes["metadata"] = (site / "query.json").stat().st_size
+    size_metrics = {"size_bytes": sum(sizes.values()), "file_bytes": sizes, "vocab": meta["vocab"]}
+    if args.build:
+        with start_run("query", track, variant, "candidate", {"stage": "build"},
+                       split_sha256=sha, seeds=[0]) as run:
+            counts = out / "vocabulary-counts.json"
+            run.log(**size_metrics, counts=json.loads(counts.read_bytes()) if counts.exists() else {})
+        if not args.eval:
+            return 0
+
+    from sentence_transformers import SentenceTransformer
+
+    teacher = SentenceTransformer(str(encoder), trust_remote_code=True)
+    teacher_size = sum(p.stat().st_size for p in encoder.rglob("*") if p.is_file())
+    tokenizer, _, _, normalize = _model_files(out)
+    files = meta["files"]
+    table = np.fromfile(site / files["emb"], dtype="i1").reshape(meta["vocab"], meta["dim"])
+    table = table * np.fromfile(site / files["scale"], dtype="<f2").astype(np.float32)[:, None]
+    weights = None
+    if "weights" in files:
+        weights = np.fromfile(site / files["weights"], dtype="<f2").astype(np.float32)
+
+    def student(texts: list[str]) -> np.ndarray:
+        return _forward(tokenizer, table, weights, normalize, texts)
+
+    def reference(texts: list[str]) -> np.ndarray:
+        return np.asarray(teacher.encode(texts, show_progress_bar=False))[:, :vecs.shape[1]]
+
+    labels = pl.read_parquet(args.labels) if args.labels else None
+    subjects = make_subject_queries(cat, split, labels=labels)
+    resolved = resolve_rules(cat)
+    handwritten = resolved.with_columns(
+        pl.col("relevant").list.set_intersection(pl.lit(split.candidates.tolist())).cast(
+            pl.List(pl.Int32)
+        )
+    )
+    for name, frame in (("subject", subjects), ("handwritten", handwritten)):
+        for lang in ("en", "ne", "hi"):
+            selected = frame.filter(pl.col("lang") == lang)
+            scores = evaluate_queries(
+                student, vecs, selected, teacher_fn=reference, candidates=split.candidates
+            )
+            config = {"queries": f"{name}-{lang}", "candidate_count": len(split.candidates)}
+            for model, role in ((variant, "candidate"), ("teacher", "baseline")):
+                with start_run("query", track, model, role, config,
+                               split_sha256=sha, seeds=[0]) as run:
+                    run.save_table("queries", selected)
+                    if name == "handwritten":
+                        run.save_table("resolved", resolved.filter(pl.col("lang") == lang))
+                    if model == variant:
+                        run.log(**scores, **size_metrics)
+                    else:
+                        run.log(**{
+                            "recall@50": scores["teacher_recall@50"],
+                            "ndcg@20": scores["teacher_ndcg@20"],
+                            "teacher_recall@50": scores["teacher_recall@50"],
+                            "n_queries": scores["n_queries"],
+                            "n_unjudged": scores["n_unjudged"],
+                            "size_bytes": teacher_size,
+                        })
+    return 0
