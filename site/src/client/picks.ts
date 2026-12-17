@@ -125,8 +125,10 @@ class Picks extends HTMLElement {
         link.dataset.action = 'book';
         link.dir = 'auto';
         const heading = element('h3');
+        link.prepend(image);
         heading.append(link);
-        const byline = element('p', author);
+        const byline = element('p', row.year == null ? author : `${author} · ${row.year}`);
+        byline.className = 'pick-meta';
         byline.dir = 'auto';
         const why = this.reasons(row, pick, own);
         why.open = expanded.has(card.dataset.id);
@@ -134,7 +136,12 @@ class Picks extends HTMLElement {
         actions.className = 'votes';
         for (const reward of [1, 0] as const) {
           const label = reward ? 'Thumbs up' : 'Thumbs down';
-          const button = element('button', label);
+          const button = element('button');
+          const text = element('span', label);
+          text.className = 'sr-only';
+          button.innerHTML = `<svg class="icon" aria-hidden="true"><use href="#icon-${reward ? 'up' : 'down'}"/></svg>`;
+          button.append(text);
+          button.title = label;
           button.setAttribute('aria-label', `${label} for ${title}`);
           button.dataset.action = reward ? 'up' : 'down';
           button.onclick = () => {
@@ -146,7 +153,7 @@ class Picks extends HTMLElement {
           };
           actions.append(button);
         }
-        card.append(image, heading, byline, why, actions);
+        card.append(heading, byline, why, actions);
         fragment.append(card);
       }
       this.grid.replaceChildren(fragment);
@@ -160,7 +167,7 @@ class Picks extends HTMLElement {
         if (before.x !== after.x || before.y !== after.y) card.animate([
           { transform: `translate(${before.x - after.x}px, ${before.y - after.y}px)` },
           { transform: 'none' },
-        ], { duration: 150 });
+        ], { duration: 120 });
       }
       this.voting = false;
       this.notice.textContent = result.thin ? 'A few books to go on. Add more for more personal picks.' : '';

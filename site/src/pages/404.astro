@@ -2,7 +2,9 @@
 import Base from '../layouts/Base.astro';
 ---
 <Base title="Page not found" description="Return to the book search to find another way to your shelf." noindex>
-  <h1>Page not found</h1>
-  <p>This address does not lead to a page in Pustak.</p>
-  <a class="button" href="/#book-search">Search for a book</a>
+  <section class="empty-page">
+    <h1>Page not found</h1>
+    <p>This address does not lead to a page in Pustak.</p>
+    <a class="button primary" href="/#book-search"><svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg>Search for a book</a>
+  </section>
 </Base>

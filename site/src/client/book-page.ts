@@ -67,7 +67,12 @@ class PustakBook extends HTMLElement {
       this.field('byline').textContent = [row.authors, row.year].filter(value =>
         value !== null && value !== ''
       ).join(' · ');
-      this.field('subjects').textContent = row.subjects.join(' · ');
+      this.field('subjects').replaceChildren(...row.subjects.map(subject => {
+        const chip = document.createElement('span');
+        chip.textContent = subject;
+        chip.dir = 'auto';
+        return chip;
+      }));
       this.field('details').hidden = false;
       this.field('search-link').hidden = true;
       status.textContent = '';
@@ -108,11 +113,13 @@ class PustakBook extends HTMLElement {
     try {
       const text = await lookup({ kind: 'description', id });
       if (signal.aborted || !text) return;
-      section.querySelector('p')!.textContent = text;
+      for (const paragraph of section.querySelectorAll('p')) paragraph.textContent = text;
       section.hidden = false;
     } catch {
       if (!signal.aborted) {
         section.querySelector('p')!.textContent = 'The description could not load.';
+        const disclosure = section.querySelector('details');
+        if (disclosure) disclosure.hidden = true;
         section.hidden = false;
       }
     }
@@ -200,7 +207,21 @@ class PustakBook extends HTMLElement {
             const shared = other.subjects.find(subject => row.subjects.includes(subject));
             const reason = kind === 'cf' ? 'Linked by reading patterns.' :
               shared ? `Shares the subject ${shared}.` : 'Similar catalogue text.';
-            item.append(bookLink(other), ` · ${reason}`);
+            const link = bookLink(other);
+            const caption = document.createElement('span');
+            caption.className = 'cover-caption';
+            caption.append(...Array.from(link.childNodes));
+            const cover = document.createElement('img');
+            cover.alt = '';
+            cover.width = 144;
+            cover.height = 216;
+            cover.loading = 'lazy';
+            cover.src = typographicCover(other.title, other.authors);
+            link.append(cover, caption);
+            const explanation = document.createElement('span');
+            explanation.className = 'related-reason';
+            explanation.textContent = reason;
+            item.append(link, explanation);
             return [item];
           });
           section.querySelector('ul')!.replaceChildren(...items);

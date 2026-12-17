@@ -6,13 +6,24 @@
 }
 
 .pustak-devanagari-input {
-  font-family: "Noto Sans Devanagari", Manrope, sans-serif;
+  font-family: "Noto Sans Devanagari", Manrope, system-ui, sans-serif;
 }
 
 pustak-vibe {
   display: block;
+  max-width: var(--measure);
+  color: var(--ink);
 }
 
-pustak-vibe [hidden] {
-  display: none;
+pustak-vibe form {
+  display: grid;
+  gap: .65rem;
+  padding: 1rem;
+  background: var(--sage);
+  border-radius: var(--panel);
 }
+
+pustak-vibe label { font-weight: 650; }
+pustak-vibe button { justify-self: start; }
+pustak-vibe [role='status']:not(:empty) { margin-block: .65rem; }
+pustak-vibe [hidden] { display: none; }

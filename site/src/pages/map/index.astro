@@ -2,8 +2,10 @@
 import Base from '../../layouts/Base.astro';
 ---
 <Base title="Taste map" description="Explore groups of books with similar subjects and descriptions.">
-  <h1>Taste map</h1>
-  <p>Each point is a book. Books with similar subjects and descriptions sit close together.</p>
+  <div class="page-intro">
+    <h1>Taste map</h1>
+    <p>Each point is a book. Books with similar subjects and descriptions sit close together.</p>
+  </div>
   <pustak-map>
     <div data-controls hidden>
       <label for="find-map-book">Search to fly to a book</label>
@@ -31,44 +33,46 @@ import Base from '../../layouts/Base.astro';
     <noscript><p>Enable JavaScript to explore the map, or browse the <a href="/#shelves-heading">starting shelves</a>.</p></noscript>
   </pustak-map>
 </Base>
-
 <script>
   import '../../client/map-page.ts';
 </script>
-
 <style>
-  pustak-map { display: block; }
-  [data-controls] label { display: block; font-weight: 650; margin-bottom: .35rem; }
-  input { width: min(100%, 32rem); }
-  [data-results] { display: grid; max-width: 32rem; gap: .3rem; }
-  [data-results] :global(button) { text-align: start; }
+  pustak-map { display: block; margin-top: 1.5rem; }
+  [data-controls] { padding: var(--gap); border-radius: var(--panel); background: var(--sage); }
+  [data-controls] p { margin-top: .75rem; font-size: var(--small); }
+  input, [data-results] { max-width: 32rem; }
+  [data-results] { display: grid; gap: .25rem; }
+  [data-results] :global(button) { text-align: start; justify-content: start; }
   [data-stage] {
     position: relative;
     height: clamp(19rem, 60svh, 42rem);
+    margin-block: 1rem;
     background: var(--paper);
     border: 1px solid var(--edge);
+    border-radius: var(--radius);
   }
-  canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas { width: 100%; height: 100%; touch-action: none; cursor: grab; border-radius: inherit; }
   canvas:active { cursor: grabbing; }
-  canvas:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
   [data-labels] { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
   [data-labels] :global(span) {
     position: absolute; left: 0; top: 0; visibility: hidden;
-    background: var(--paper); color: var(--ink); padding: .1rem .35rem;
-    border-radius: var(--radius); font-size: .8rem; line-height: 1.3;
+    background: var(--card); color: var(--ink); padding: .15rem .4rem;
+    border-radius: var(--jacket); font-size: var(--note); line-height: 1.3;
     max-width: 13rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .center-mark { display: none; pointer-events: none; position: absolute; left: 50%; top: 50%;
+  .center-mark {
+    display: none; pointer-events: none; position: absolute; left: 50%; top: 50%;
     transform: translate(-50%, -50%); width: 1rem; height: 1rem; border: 1px solid var(--ink);
-    border-radius: 50%; box-shadow: 0 0 0 1px var(--paper); }
+    border-radius: 50%; box-shadow: 0 0 0 1px var(--paper);
+  }
   canvas:focus-visible ~ .center-mark { display: block; }
   [data-book] { min-height: 1.5em; }
-  [data-status]:empty { display: none; }
-  img { max-width: 100%; height: auto; }
+  [data-status]:not(:empty) { margin-block: 1rem; }
+  img { height: auto; }
   [data-clusters] { columns: 15rem; list-style: none; padding: 0; }
-  [data-clusters] :global(li) { break-inside: avoid; padding-block: .2rem; }
+  [data-clusters] :global(li) { break-inside: avoid; padding-block: .25rem; }
   .reader-dot, [data-clusters] :global(i) {
-    display: inline-block; width: .75rem; height: .75rem; margin-right: .45rem;
+    display: inline-block; width: .75rem; height: .75rem; margin-right: .35rem;
     border-radius: 50%; background: var(--accent);
   }
 </style>

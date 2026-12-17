@@ -84,6 +84,10 @@ def _canonical_keys(db: duckdb.DuckDBPyConnection, directory: Path) -> None:
 def _database(
     temp: Path, threads: int | None, memory_limit: str
 ) -> Iterator[duckdb.DuckDBPyConnection]:
+    # A host may raise the limits to its real size (for example 22GB and 6 threads on 32 GB RAM).
+    memory_limit = os.environ.get("PUSTAK_DUCKDB_MEMORY", memory_limit)
+    if env_threads := os.environ.get("PUSTAK_DUCKDB_THREADS"):
+        threads = int(env_threads)
     if threads is None:
         threads = min(os.process_cpu_count() or 1, 4)
     if threads < 1:
