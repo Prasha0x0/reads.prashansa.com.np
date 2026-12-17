@@ -1,0 +1,88 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.13"
+      - run: uv sync --all-groups
+      - run: uv run ruff check
+      - run: uv run pytest
+
+  site:
+    runs-on: ubuntu-latest
+    outputs:
+      built: ${{ steps.dist.outputs.built }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        if: hashFiles('site/package-lock.json') != ''
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+        if: hashFiles('site/package-lock.json') != ''
+        working-directory: site
+      - run: npm run verify
+        if: hashFiles('site/package-lock.json') != ''
+        working-directory: site
+      - id: dist
+        if: hashFiles('site/package-lock.json') != ''
+        run: |
+          test -d site/dist
+          echo "built=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: steps.dist.outputs.built == 'true'
+        with:
+          name: site-dist
+          path: site/dist/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  budgets:
+    needs: site
+    if: needs.site.outputs.built == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.13"
+      - run: npm ci && npm run build
+        working-directory: site
+      - run: uv run pustak check-site
+
+  links:
+    needs: site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: lycheeverse/lychee-action@v2
+        with:
+          args: --offline --no-progress './**/*.md'
+          fail: true
+      - uses: actions/download-artifact@v8
+        if: needs.site.outputs.built == 'true'
+        with:
+          name: site-dist
+          path: site/dist
+      - uses: lycheeverse/lychee-action@v2
+        if: needs.site.outputs.built == 'true'
+        with:
+          args: --offline --no-progress --root-dir site/dist site/dist
+          fail: true

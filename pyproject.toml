@@ -1,6 +1,3 @@
-# DRAFT from the planning session. PLAN Task 0.2 completes it, checks the newest versions on the
-# day of setup, and creates uv.lock on a host. Never install with bare pip.
-
 [project]
 name = "pustak"
 version = "0.1.0"
@@ -21,22 +18,23 @@ dependencies = [
   "scipy",
   "typer",
   "umap-learn",
-  "implicit",
-  "sansa",
+  "implicit>=0.7.3",
 ]
 
 [project.optional-dependencies]
 # The GPU host and the fine-tuning notebook. Colab reuses its own torch.
 encoder = [
   "torch",
-  "sentence-transformers",
+  "sentence-transformers>=6.3.0",
   "transformers",
-  "model2vec",
-  "tokenlearn",
+  "model2vec[distill]>=0.13.0",
   "onnx",
   "onnxruntime",
 ]
-release = ["huggingface-hub"]
+# model2vec[distill] 0.13.0 needs transformers < 5.4, which needs huggingface-hub < 2.0.
+release = ["huggingface-hub>=1.3"]
+# SANSA needs SuiteSparse (`apt-get install libsuitesparse-dev`) to build.
+baselines = ["sansa>=1.1.0"]
 
 [project.scripts]
 pustak = "pustak.cli:app"
@@ -52,5 +50,16 @@ build-backend = "uv_build"
 line-length = 100
 target-version = "py313"
 
+extend-exclude = [".agent", "site", "decks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E402", "B023"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-q"
+markers = ["slow: needs PUSTAK_SLOW=1"]
