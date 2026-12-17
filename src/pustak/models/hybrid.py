@@ -22,6 +22,7 @@ from pustak.fusion import (
     ranked_ids,
 )
 from pustak.models.base import BaseRecommender, register
+from pustak.vectors import vector_path
 
 
 @register("pustak-hybrid")
@@ -39,6 +40,7 @@ class Hybrid(BaseRecommender):
         k_neigh: int,
         dim: int,
         cf: str = "sansa",
+        vectors: str = "finetuned",
         w_gems: float = 0.0,
         logpop: np.ndarray | None = None,
         candidates: np.ndarray | None = None,
@@ -49,6 +51,7 @@ class Hybrid(BaseRecommender):
         from pustak.encoder import quantize_int8
         from pustak.models.ease import TooLarge
 
+        filename = vector_path(track, vectors)
         directory = Path(split_dir) if split_dir is not None else paths.PROC / f"split-{track}"
         if candidates is None:
             candidate_file = directory / "candidates.npy"
@@ -64,10 +67,10 @@ class Hybrid(BaseRecommender):
                 cols.append("pop_ucsd")
             cat = pl.read_parquet(paths.PROC / "catalogue.parquet", columns=cols)
             logpop = log_popularity(cat, track)
-        vectors = np.load(paths.ART / "vectors" / f"{track}-finetuned.npy", mmap_mode="r")
-        if vectors.shape[0] != train.shape[1] or np.shape(logpop) != (train.shape[1],):
+        item_vectors = np.load(filename, mmap_mode="r")
+        if item_vectors.shape[0] != train.shape[1] or np.shape(logpop) != (train.shape[1],):
             raise ValueError("The training columns must match the shared catalogue")
-        self.vecs, self.scale = quantize_int8(vectors)
+        self.vecs, self.scale = quantize_int8(item_vectors)
         self.directions = item_directions(self.vecs, self.scale, dim)
         context = {
             "track": track,

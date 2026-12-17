@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
+import shutil
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
@@ -21,6 +24,7 @@ from pustak.evaluate import evaluate, fit_context, run_eval
 from pustak.models import get_model
 from pustak.runs import start_run
 from pustak.splits import Split, split_sha256
+from pustak.vectors import SOURCES
 
 SAMPLE_SEED = 20261217
 
@@ -42,7 +46,6 @@ class _ValidationSplit:
 
     @property
     def sha256(self) -> str:
-        # The full directory includes test files. Hash only after choosing the best trial.
         return split_sha256(self.directory)
 
 
@@ -106,6 +109,59 @@ def _suggest(trial: optuna.Trial, name: str, spec: dict) -> Any:
             raise ValueError(f"Unknown type {unknown!r} for tuning parameter {name!r}")
 
 
+def _journal_search(
+    directory: Path, name: str, space: dict, budget: int, seed: int,
+    measure: Callable[[dict, str], float], cleanup: Callable[[str], None],
+) -> optuna.Study:
+    from optuna.storages import JournalStorage
+    from optuna.storages.journal import JournalFileBackend
+    from optuna.trial import TrialState
+
+    directory.mkdir(parents=True, exist_ok=True)
+    storage = JournalStorage(JournalFileBackend(str(directory / "journal.log")))
+    study = optuna.create_study(
+        storage=storage, study_name=name, direction="maximize", load_if_exists=True,
+        sampler=optuna.samplers.TPESampler(seed=seed),
+    )
+    # JournalStorage persists observations. Replay their suggestions in memory
+    # to advance TPE's random generators exactly as in a single optimize call.
+    sampler_study = optuna.create_study(
+        direction="maximize", sampler=optuna.samplers.TPESampler(seed=seed)
+    )
+    history = study.trials
+    for number in range(budget):
+        proposal = sampler_study.ask()
+        params = {key: _suggest(proposal, key, spec) for key, spec in space.items()}
+        saved = history[number] if number < len(history) else None
+        label = f"{name}-{number}"
+        if saved is not None and saved.state == TrialState.COMPLETE:
+            if saved.params != params:
+                raise ValueError("The saved study differs from the seeded suggestion sequence")
+            sampler_study.tell(proposal, saved.value)
+            cleanup(label)
+            continue
+        if saved is None:
+            study.enqueue_trial(params)
+        if saved is None or saved.state == TrialState.WAITING:
+            trial = study.ask()
+        elif saved.state == TrialState.RUNNING:
+            # Reattach to the interrupted trial, including any suggestions already logged.
+            trial_id = storage.get_trial_id_from_study_id_trial_number(
+                storage.get_study_id_from_name(name), number
+            )
+            trial = optuna.Trial(study, trial_id)
+        else:
+            raise ValueError(f"Unexpected state for trial {number}: {saved.state}")
+        suggested = {key: _suggest(trial, key, spec) for key, spec in space.items()}
+        if trial.number != number or suggested != params:
+            raise ValueError("The active journal trial differs from its seeded suggestion")
+        value = measure(params, label)
+        study.tell(trial, value)
+        sampler_study.tell(proposal, value)
+        cleanup(label)
+    return study
+
+
 def tune(
     model_name: str,
     track: str,
@@ -116,6 +172,7 @@ def tune(
     space_file: Path | str | None = None,
     subsample: int = 10000,
     run_test: bool = True,
+    fixed: dict | None = None,
 ) -> dict:
     tuning_dir = paths.CONFIG / "tuning"
     if trials is None:
@@ -123,9 +180,14 @@ def tune(
     if type(trials) is not int or trials < 1:
         raise ValueError("The trial budget must be a positive integer")
     space_path = Path(space_file) if space_file is not None else tuning_dir / f"{model_name}.toml"
-    space = _read_toml(space_path)["params"]
+    fixed = dict(fixed or {})
+    if model_name == "pustak-hybrid" and fixed.setdefault("vectors", "finetuned") not in SOURCES:
+        raise ValueError("Hybrid vectors must be base or finetuned")
+    space = {k: v for k, v in _read_toml(space_path)["params"].items() if k not in fixed}
     directory = Path(split_dir) if split_dir is not None else paths.PROC / f"split-{track}"
     split = _load_validation_split(directory, track)
+    if model_name == "pustak-hybrid" and split.candidates.size > 30_000 and "cf" in space:
+        space["cf"]["choices"] = [cf for cf in space["cf"]["choices"] if cf != "ease"]
     rows = val_subsample_rows(split, n=subsample)
     if not rows.size:
         raise ValueError("Tuning needs at least one validation row")
@@ -142,30 +204,59 @@ def tune(
             trial_context["train_row_indices"] = selected
     else:
         train = split.train
+    reserved = fixed.keys() & (trial_context.keys() | {"train"})
+    if reserved:
+        raise ValueError(f"Cannot override fit context with --set: {', '.join(sorted(reserved))}")
     text_model = model_name.startswith("textknn-")
     role = "candidate" if model_name in {"pustak-hybrid", "textknn-finetuned"} else "baseline"
+    factory = get_model(model_name)
 
-    def objective(trial: optuna.Trial) -> float:
-        params = {name: _suggest(trial, name, spec) for name, spec in space.items()}
-        model = get_model(model_name)()
-        model.fit(train, **({"seed": seed} | params | trial_context))
+    def measure(params: dict, label: str | None = None) -> float:
+        model = factory()
+        kwargs = {"seed": seed} | params | fixed | trial_context
+        if label is not None:
+            kwargs["trial"] = label
+        model.fit(train, **kwargs)
         result = evaluate(model, split, "val", users=rows)
         value = float(result.metrics["ndcg@20"])
         if not math.isfinite(value):
             raise ValueError("Validation NDCG@20 must be finite")
         return value
 
+    def cleanup(label: str) -> None:
+        checkpoint = paths.ART / f"{model_name}-{track}-{label}"
+        if checkpoint.is_dir():
+            shutil.rmtree(checkpoint)
+
     optuna.logging.set_verbosity(optuna.logging.WARNING)
-    sampler = optuna.samplers.TPESampler(seed=seed)
-    study = optuna.create_study(direction="maximize", sampler=sampler)
+    budget = trials if space else 1
     started = perf_counter()
-    study.optimize(objective, n_trials=trials if space else 1)
+    refit_context = full_context.copy()
+    if getattr(factory, "RESUMABLE", False):
+        identity = [
+            track, model_name, split.sha256, seed, SAMPLE_SEED, subsample,
+            list(space.items()), trials, sorted(fixed.items()),
+        ]
+        name = hashlib.sha256(json.dumps(identity, sort_keys=True).encode("utf-8")).hexdigest()
+        study = _journal_search(
+            paths.ART / f"tune-{track}-{model_name}", name, space, budget, seed, measure, cleanup,
+        )
+        refit_context["trial"] = f"{name}-refit"
+    else:
+        study = optuna.create_study(
+            direction="maximize", sampler=optuna.samplers.TPESampler(seed=seed)
+        )
+
+        def objective(trial: optuna.Trial) -> float:
+            return measure({name: _suggest(trial, name, spec) for name, spec in space.items()})
+
+        study.optimize(objective, n_trials=budget)
     elapsed = perf_counter() - started
-    best = study.best_params
+    best = study.best_params | fixed
     records = [
         {
             "number": trial.number,
-            "params": json.dumps(trial.params, sort_keys=True, allow_nan=False),
+            "params": json.dumps(trial.params | fixed, sort_keys=True, allow_nan=False),
             "value": trial.value,
             "seconds": trial.duration.total_seconds(),
         }
@@ -179,6 +270,7 @@ def tune(
         "sampled_val_rows": int(rows.size),
         "train_user_fraction": 0.2 if sample_train else 1.0,
         "space": space,
+        "fixed": fixed,
     }
     run = start_run(
         "tune", track, model_name, role, config,
@@ -196,8 +288,8 @@ def tune(
     })
     tune_id = run.finish().name
 
-    fitted = get_model(model_name)()
-    fitted.fit(split.train, **({"seed": seed} | best | full_context))
+    fitted = factory()
+    fitted.fit(split.train, **({"seed": seed} | best | refit_context))
     subsets = ("all", "cold_items") if text_model or model_name == "pustak-hybrid" else ("all",)
     for part in (("val", "test") if run_test else ("val",)):
         for subset in subsets:
@@ -205,7 +297,20 @@ def tune(
                 model_name, track, part, best, subset=subset, model=fitted, split_dir=directory,
                 tune_run=tune_id, seed=best.get("seed", seed),
             )
+    if "trial" in refit_context:
+        cleanup(refit_context["trial"])
     return best
+
+
+def _assignment(text: str) -> tuple[str, Any]:
+    name, separator, raw = text.partition("=")
+    if not separator or not name.isidentifier() or not raw:
+        raise argparse.ArgumentTypeError("Expected --set key=value")
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError:
+        value = raw
+    return name, value
 
 
 def cli_tune(argv: list[str]) -> int:
@@ -214,6 +319,8 @@ def cli_tune(argv: list[str]) -> int:
     parser.add_argument("--track", required=True, choices=("open", "goodreads"))
     parser.add_argument("--trials", type=int)
     parser.add_argument("--no-test", action="store_true")
+    parser.add_argument("--set", dest="fixed", type=_assignment, action="append", default=[],
+                        metavar="KEY=VALUE", help="Fix a model parameter for all trials and refit")
     args = parser.parse_args(argv)
-    tune(args.model, args.track, args.trials, run_test=not args.no_test)
+    tune(args.model, args.track, args.trials, run_test=not args.no_test, fixed=dict(args.fixed))
     return 0

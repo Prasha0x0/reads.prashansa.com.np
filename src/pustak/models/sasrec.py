@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
@@ -67,8 +68,6 @@ def _ordered(
     if not source.is_file():
         return _csr_sequences(matrix, training=training)
 
-    # The CSR is authoritative for membership, including cold-item removals
-    # and random fold-in splits. The parquet supplies the order.
     keep = matrix.data >= 3 if training else matrix.data != 0
     row = np.repeat(np.arange(len(users), dtype=np.int32), np.diff(matrix.indptr))[keep]
     members = pl.DataFrame({
@@ -88,8 +87,6 @@ def _ordered(
         "seq",
         (pl.col("rating").fill_null(0) > 0).alias("rated"),
     ).join(members.lazy(), on=["user", "item"], how="inner")
-    # A rating wins over an undated to-read entry. Keep the latest event
-    # within the winning group, after applying the temporal cut.
     order = ["ts", "seq"] if track == "goodreads" else ["seq", "ts"]
     groups = (
         events.sort(["row", "item", "rated", *order])
@@ -154,8 +151,6 @@ def _train_sequences(
             raise ValueError("train_rows contains an index outside the split")
         users = users[indices]
     elif count != len(users):
-        # tune.train_user_subsample uses a sorted, seeded permutation and
-        # appends all baskets. Check the mapping before attaching user ids.
         rng = np.random.default_rng(20261217)
         indices = np.sort(rng.permutation(len(users))[:count])
         original = load_npz(directory / "train.npz").tocsr()[indices]
@@ -242,22 +237,22 @@ def _tokens(histories: list[list[int]], device: torch.device) -> Tensor:
 
 
 def _sample_negatives(positive: Tensor, pool: Tensor, negatives: int) -> Tensor:
-    # Skip the positive's slot in the sorted pool. Draw with replacement
-    # so small catalogues support the same search space.
     slots = torch.searchsorted(pool, positive)
     present = pool[slots.clamp_max(len(pool) - 1)] == positive
     shape = (len(positive), negatives)
     draws = torch.randint(len(pool) - 1, shape, device=pool.device)
     ids = draws + (draws >= slots[:, None])
     if not present.all():
-        ids[~present] = torch.randint(len(pool), (int((~present).sum()), negatives),
-                                      device=pool.device)
+        ids[~present] = torch.randint(
+            len(pool), (int((~present).sum()), negatives), device=pool.device
+        )
     return pool[ids]
 
 
 @register("sasrec")
 class SASRec(BaseRecommender):
     name = "sasrec"
+    RESUMABLE = True
 
     def __init__(self) -> None:
         self.rows: np.ndarray | None = None
@@ -289,6 +284,7 @@ class SASRec(BaseRecommender):
         epochs: int = 10,
         batch_size: int = 256,
         seed: int = 0,
+        trial: str | int | None = None,
         **_: Any,
     ) -> None:
         self.n_items = train.shape[1] if n_items is None else n_items
@@ -303,7 +299,9 @@ class SASRec(BaseRecommender):
         self.track = track
         self.rows = self.part = None
         self._sequences.clear()
-        histories = _train_sequences(train, track, split_dir, train_user_rows, _.get("train_rows"))
+        histories = _train_sequences(
+            train, track, split_dir, train_user_rows, _.get("train_rows", _.get("train_row_indices"))
+        )
         eligible = np.array([i for i, seq in enumerate(histories) if len(seq) >= 2], dtype=int)
         rng = np.random.default_rng(seed)
         n_held = max(1, round(0.05 * len(eligible))) if len(eligible) else 0
@@ -312,6 +310,26 @@ class SASRec(BaseRecommender):
         for i in held:
             histories[i] = histories[i][:-1]
         histories = [seq[-MAX_LENGTH:] for seq in histories if len(seq) >= 2]
+
+        settings = [
+            self.n_items, dim, blocks, heads, dropout, lr, negatives, t, epochs, batch_size, seed,
+        ]
+        digest = hashlib.sha256(json.dumps(settings).encode("utf-8"))
+        for seq in [pool, held]:
+            digest.update(len(seq).to_bytes(8, "little"))
+            digest.update(np.asarray(seq, dtype="<i8").tobytes())
+        for collection in (histories, [seq + [target] for seq, target in holdout]):
+            digest.update(len(collection).to_bytes(8, "little"))
+            for seq in collection:
+                digest.update(len(seq).to_bytes(8, "little"))
+                digest.update(np.asarray(seq, dtype="<i8").tobytes())
+        signature = digest.hexdigest()
+        label = signature if trial is None else str(trial)
+        if any(c in f"{track}-{label}" for c in "/\\\0"):
+            raise ValueError("Track and trial must be file name components")
+        directory = paths.ART / f"sasrec-{track}-{label}"
+        directory.mkdir(parents=True, exist_ok=True)
+        checkpoint = directory / "epoch.pt"
 
         torch.manual_seed(seed)
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -322,15 +340,32 @@ class SASRec(BaseRecommender):
         best = -math.inf
         best_state = None
         stale = 0
-        for _epoch in range(min(epochs, 10)):
+        first_epoch = 0
+        if checkpoint.exists():
+            state = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            if state["signature"] != signature or state["device"] != self.device.type:
+                raise ValueError(f"Incompatible SASRec checkpoint in {directory}")
+            self.net.load_state_dict(state["model"])
+            optimizer.load_state_dict(state["optimizer"])
+            scaler.load_state_dict(state["scaler"])
+            rng.bit_generator.state = json.loads(state["numpy_rng"])
+            torch.set_rng_state(state["torch_rng"])
+            if self.device.type == "cuda":
+                torch.cuda.set_rng_state(state["cuda_rng"], self.device)
+            best = state["best"]
+            best_state = state["best_model"]
+            stale = state["stale"]
+            first_epoch = state["epoch"]
+            del state
+        for epoch in range(first_epoch, min(epochs, 10)):
+            if stale >= 2:
+                break
             self.net.train()
             order = rng.permutation(len(histories))
             for start in range(0, len(order), batch_size):
                 batch = [histories[i] for i in order[start:start + batch_size]]
                 longest = max(map(len, batch)) - 1
                 positions = sum(len(seq) - 1 for seq in batch)
-                # Bound the largest gathered negative embedding tensor across
-                # the full tuning space. Accumulate one logical batch gradient.
                 micro = max(1, 8_388_608 // (longest * negatives * dim))
                 optimizer.zero_grad(set_to_none=True)
                 for offset in range(0, len(batch), micro):
@@ -354,15 +389,27 @@ class SASRec(BaseRecommender):
                 if metric > best:
                     best = metric
                     stale = 0
-                    best_state = {k: v.detach().to("cpu", copy=True)
-                                  for k, v in self.net.state_dict().items()}
+                    best_state = {
+                        k: v.detach().to("cpu", copy=True) for k, v in self.net.state_dict().items()
+                    }
                 else:
                     stale += 1
-                    if stale >= 2:
-                        break
+            staged = directory / "epoch.tmp"
+            torch.save({
+                "signature": signature, "device": self.device.type, "epoch": epoch + 1,
+                "model": self.net.state_dict(), "optimizer": optimizer.state_dict(),
+                "scaler": scaler.state_dict(), "best_model": best_state, "best": best,
+                "stale": stale, "numpy_rng": json.dumps(rng.bit_generator.state),
+                "torch_rng": torch.get_rng_state(),
+                "cuda_rng": torch.cuda.get_rng_state() if self.device.type == "cuda" else None,
+            }, staged)
+            staged.replace(checkpoint)
         if best_state is not None:
             self.net.load_state_dict(best_state)
         self.net.eval()
+        if trial is None:
+            checkpoint.unlink()
+            directory.rmdir()
 
     def _autocast(self) -> torch.amp.autocast:
         return torch.amp.autocast(
@@ -424,7 +471,6 @@ class SASRec(BaseRecommender):
     def topk(
         self, foldin: csr_matrix, k: int, candidates: np.ndarray | None = None
     ) -> np.ndarray:
-        # Keep the split row mapping aligned through internal scoring batches.
         rows = self.rows
         if rows is not None and len(rows) != foldin.shape[0]:
             raise ValueError("rows and fold-in must have the same batch size")

@@ -115,7 +115,14 @@ def inputs(tmp_path, monkeypatch):
 
 def test_manifest_hashes_match_files(tmp_path, inputs):
     out, into = tmp_path / "export", tmp_path / "models"
+    folder = paths.ART / "vectors"
+    (folder / "open-finetuned.npy").rename(folder / "open-base.npy")
+    inputs["open"]["params"]["vectors"] = "base"
     m = export_site(runs=inputs, out=out, into=into)
+    assert m["versions"]["open"]["params"]["vectors"] == "base"
+    assert m["versions"]["goodreads"]["params"]["vectors"] == "finetuned"
+    q = wire.read_vec(out / m["versions"]["open"]["files"]["vec"][0]["path"])
+    np.testing.assert_array_equal(q, quantize_int8(np.load(folder / "open-base.npy"))[0])
     lock = tmp_path / "lock.json"
     write_lock(m, "example", lock)
     for ref in json.loads(lock.read_bytes())["files"]:
@@ -229,7 +236,7 @@ def test_parity_fixtures_written(tmp_path, inputs):
         scale = np.frombuffer(fixture("vecscale").read_bytes(), "<f2", offset=32)
         counts = np.frombuffer(fixture("pop").read_bytes(), "<u2", offset=32)
         pop = counts.astype(np.float32) * (version["pop_max"] / 65535)
-        params = {key: value for key, value in version["params"].items() if key != "cf"}
+        params = {k: v for k, v in version["params"].items() if k not in ("cf", "vectors")}
         full = FusionWeights(**params)
         first = FusionWeights(**(params | {"dim": 64, "w_cf": 0}))
         profiles = []

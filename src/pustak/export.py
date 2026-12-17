@@ -25,6 +25,7 @@ from pustak.fusion import log_popularity
 from pustak.query import export_query_files
 from pustak.runs import iter_runs, start_run
 from pustak.text import norm_author, norm_title
+from pustak.vectors import vector_path
 
 type Manifest = dict
 TRACKS = ("open", "goodreads")
@@ -161,7 +162,9 @@ def _shared(writer: Writer, cat: pl.DataFrame) -> None:
     ])
 
 
-def _query(writer: Writer, track: str, variant: str | None, scratch: Path) -> list[dict]:
+def _query(
+    writer: Writer, track: str, variant: str | None, scratch: Path, vectors: str
+) -> list[dict]:
     parent = paths.ART / "query"
     choices = sorted(p for p in parent.glob(f"{track}-*") if p.is_dir())
     if variant:
@@ -182,6 +185,8 @@ def _query(writer: Writer, track: str, variant: str | None, scratch: Path) -> li
             raise FileNotFoundError(model / "model.safetensors")
         site = scratch / f"query-{track}"
         meta = export_query_files(model, site)
+    if "vectors" in meta and meta["vectors"] != vectors:
+        raise ValueError(f"Rebuild the {track} query encoder with --vectors {vectors}")
     q = Writer(writer.root, f"{track}/query")
     vocab, dim = meta["vocab"], meta["dim"]
     names = {}
@@ -207,19 +212,20 @@ def _query(writer: Writer, track: str, variant: str | None, scratch: Path) -> li
 def _version(
     root: Path, track: str, cat: pl.DataFrame, options: dict, scratch: Path, records: list[dict]
 ) -> dict:
-    v = np.load(paths.ART / "vectors" / f"{track}-finetuned.npy", mmap_mode="r")
-    if v.ndim != 2 or len(v) != cat.height or v.shape[1] < 64:
-        raise ValueError(f"Invalid {track} vector shape")
     ids = list(options.get("runs", []))
     hp = options.get("params")
     if hp is None:
         tune = latest_tune_run(track, "pustak-hybrid")
         hp = tune["metrics"]["best_params"]
         ids.append(tune["id"])
-    hp = dict(hp)
+    hp = {"vectors": "finetuned"} | hp
+    vectors = hp["vectors"]
+    v = np.load(vector_path(track, vectors), mmap_mode="r")
+    if v.ndim != 2 or len(v) != cat.height or v.shape[1] < 64:
+        raise ValueError(f"Invalid {track} vector shape")
     matches = [
         rec for rec in records if rec["track"] == track and rec["kind"] == "slider"
-        and all(rec["config"].get(k) == value for k, value in hp.items())
+        and ({"vectors": "finetuned"} | rec["config"]).items() >= hp.items()
         and "w_gems" in rec["config"]
     ]
     if matches:
@@ -272,13 +278,14 @@ def _version(
     shipped = [
         r for r in records if r["kind"] == "query" and r["track"] == track
         and r["config"].get("shipped") and r["model"] != "teacher"
+        and r["config"].get("vectors", "finetuned") == vectors
     ]
     variant = options.get("variant")
     if shipped and not variant:
         choice = max(shipped, key=lambda r: r["finished"])
         variant = choice["model"]
         ids.append(choice["id"])
-    writer.groups["query"] = _query(writer, track, variant, scratch)
+    writer.groups["query"] = _query(writer, track, variant, scratch, vectors)
     return {
         "default": False, "dim": v.shape[1], "params": hp, "pop_max": maximum,
         "runs": list(dict.fromkeys(ids)), "files": dict(writer.groups),
@@ -395,7 +402,11 @@ def export_site(
     sizes = Counter()
     for ref in entries(manifest, retained=False):
         sizes[Path(ref["path"]).name.split(".")[0]] += ref["bytes"]
-    with start_run("export", "all", "export-site", "measure", {"versions": list(built)}) as run:
+    config = {
+        "versions": list(built),
+        "vectors": {track: version["params"]["vectors"] for track, version in built.items()},
+    }
+    with start_run("export", "all", "export-site", "measure", config) as run:
         run.log(file_group_bytes=dict(sizes), bytes=sum(e["bytes"] for e in entries(manifest)))
     return manifest
 

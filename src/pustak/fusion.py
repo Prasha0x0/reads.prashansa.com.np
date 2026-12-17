@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
@@ -15,6 +14,7 @@ from scipy.sparse import csr_matrix
 from pustak import paths
 from pustak.cf import latest_tune_run
 from pustak.models.textknn import _normalize_rows
+from pustak.vectors import SOURCES
 
 if TYPE_CHECKING:
     from pustak.models.hybrid import Hybrid
@@ -324,6 +324,7 @@ def slider_curves(track: str, best_params: dict, *, part: str = "test") -> list[
         raise ValueError("Expected val or test")
     directory = paths.PROC / f"split-{track}"
     validation = _load_validation_split(directory, track)
+    best_params = {"vectors": "finetuned"} | best_params
     model = Hybrid()
     model.fit(validation.train, **(best_params | fit_context(validation, track, directory)))
     weight = choose_w_gems(model, validation)
@@ -348,47 +349,28 @@ def slider_curves(track: str, best_params: dict, *, part: str = "test") -> list[
     return outputs
 
 
-def _tune_hybrid(track: str, trials: int | None) -> dict:
-    import json
-    import tomllib
-
-    from pustak.tune import tune
-
-    candidates = np.load(paths.PROC / f"split-{track}" / "candidates.npy", mmap_mode="r")
-    if candidates.size <= 30_000:
-        return tune("pustak-hybrid", track, trials)
-
-    space = paths.CONFIG / "tuning" / "pustak-hybrid.toml"
-    with space.open("rb") as stream:
-        params = tomllib.load(stream)["params"]
-    params["cf"]["choices"] = [cf for cf in params["cf"]["choices"] if cf != "ease"]
-    lines = []
-    for name, spec in params.items():
-        lines.append(f"[params.{name}]")
-        for key, value in spec.items():
-            lines.append(f"{key} = {json.dumps(value)}")
-    with TemporaryDirectory() as directory:
-        filtered = Path(directory) / space.name
-        filtered.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        return tune("pustak-hybrid", track, trials, space_file=filtered)
-
-
 def cli_hybrid(argv: list[str]) -> int:
     from pustak.evaluate import run_eval
+    from pustak.tune import tune
 
     parser = argparse.ArgumentParser(prog="pustak hybrid")
     parser.add_argument("--track", required=True, choices=("open", "goodreads"))
     parser.add_argument("--tune", action="store_true")
     parser.add_argument("--trials", type=int)
+    parser.add_argument("--vectors", choices=SOURCES)
     parser.add_argument("--sliders", action="store_true")
     args = parser.parse_args(argv)
     if args.trials is not None and not args.tune:
         parser.error("--trials requires --tune")
+    if args.vectors is not None and not args.tune:
+        parser.error("--vectors requires --tune. Slider and evaluation runs use the tuned source.")
     if args.tune:
-        best = _tune_hybrid(args.track, args.trials)
+        best = tune(
+            "pustak-hybrid", args.track, args.trials, fixed={"vectors": args.vectors or "finetuned"}
+        )
     else:
         record = latest_tune_run(args.track, "pustak-hybrid")
-        best = record["metrics"]["best_params"]
+        best = {"vectors": "finetuned"} | record["metrics"]["best_params"]
         if not args.sliders:
             run_eval("pustak-hybrid", args.track, "test", best, tune_run=record["id"])
     if args.sliders:

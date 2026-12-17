@@ -21,6 +21,7 @@ from threadpoolctl import threadpool_limits
 
 from pustak import paths
 from pustak.runs import start_run
+from pustak.vectors import SOURCES, hybrid_vectors, vector_path
 
 type Method = Literal["umap", "alt"]
 MAX_COORD = 65535
@@ -185,10 +186,12 @@ def _save_map(track: str, coords: np.ndarray, cluster: np.ndarray, labels: list[
 def cli_layout(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="pustak layout")
     parser.add_argument("--track", choices=("open", "goodreads"), required=True)
+    parser.add_argument("--vectors", choices=SOURCES)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--png-dir", type=Path, required=True)
+    parser.add_argument("--png-dir", type=Path, default=paths.ART / "map")
     args = parser.parse_args(argv)
-    vecs = np.load(paths.ART / "vectors" / f"{args.track}-finetuned.npy", mmap_mode="r")
+    vectors = args.vectors or hybrid_vectors(args.track)
+    vecs = np.load(vector_path(args.track, vectors), mmap_mode="r")
     cat = _catalogue()
     layouts = {}
     scores = {}
@@ -199,7 +202,10 @@ def cli_layout(argv: list[str]) -> int:
         layouts[method] = coords, cluster, labels
     chosen = max(scores, key=scores.get)
     _save_map(args.track, *layouts[chosen])
-    config = {"sample": min(10000, len(vecs)), "methods": list(scores), "chosen_method": chosen}
+    config = {
+        "sample": min(10000, len(vecs)), "methods": list(scores), "chosen_method": chosen,
+        "vectors": vectors,
+    }
     run = start_run("layout", args.track, "layout", "measure", config, seeds={"seed": args.seed})
     run.log(
         **{f"{method}.trustworthiness": value for method, value in scores.items()},

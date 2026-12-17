@@ -178,7 +178,9 @@ def test_cold_evaluations_use_the_refit(
         return paths.RUNS
 
     monkeypatch.setattr(tune, "run_eval", final_eval)
-    assert tune.tune(name, "open", 1) == {}
+    best = tune.tune(name, "open", 1)
+    # The hybrid records which text vectors it used; other models have no fixed parameters here.
+    assert best == ({"vectors": "finetuned"} if name == "pustak-hybrid" else {})
     assert {(part, subset) for part, subset, _ in calls} == {
         ("val", "all"), ("val", "cold_items"), ("test", "all"), ("test", "cold_items")
     }

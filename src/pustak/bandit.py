@@ -16,8 +16,10 @@ from sklearn.utils.extmath import randomized_svd
 from threadpoolctl import threadpool_limits
 
 from pustak import paths
+from pustak.cf import latest_tune_run
 from pustak.runs import iter_runs, start_run
 from pustak.splits import Split, load_split, split_sha256
+from pustak.vectors import vector_path
 
 STEPS = (5, 10, 20)
 CANDIDATE_LIMIT = 2000
@@ -101,9 +103,11 @@ def fit_pca(vecs: np.ndarray, d: int = 64, seed: int = 0) -> np.ndarray:
     return _projection(vecs, d, seed)[0]
 
 
-def _features(track: str, seed: int, vecs: np.ndarray | None, *, save: bool) -> np.ndarray:
+def _features(
+    track: str, seed: int, vecs: np.ndarray | None, *, save: bool, vectors: str = "finetuned"
+) -> np.ndarray:
     if vecs is None:
-        vecs = np.load(paths.ART / "vectors" / f"{track}-finetuned.npy", mmap_mode="r")
+        vecs = np.load(vector_path(track, vectors), mmap_mode="r")
     vecs = np.asarray(vecs, dtype=np.float32)
     components, mean = _projection(vecs, 64, seed)
     if save:
@@ -114,24 +118,19 @@ def _features(track: str, seed: int, vecs: np.ndarray | None, *, save: bool) -> 
 
 
 def _latest_hybrid(track: str) -> dict:
-    runs = (
-        run for run in iter_runs()
-        if (run["kind"], run["track"], run["model"]) == ("tune", track, "pustak-hybrid")
-        and run["config"].get("part") == "val"
-        and not run.get("error")
-        and "best_params" in run["metrics"]
-    )
-    latest = max(runs, key=lambda run: (run["finished"], run["id"]), default=None)
-    if latest is None:
-        raise ValueError(f"No completed validation tune for pustak-hybrid on {track}")
-    return latest
+    tune = latest_tune_run(track, "pustak-hybrid")
+    if tune["config"].get("part") != "val":
+        raise ValueError(f"The latest hybrid tune for {track} must use validation users")
+    return tune
 
 
-def _hybrid_scores(train: csr_matrix, track: str, tune: dict) -> ScoreFn:
+def _hybrid_scores(split: Split, track: str, tune: dict) -> ScoreFn:
+    from pustak.evaluate import fit_context
     from pustak.models.hybrid import Hybrid
 
     model = Hybrid()
-    model.fit(train, **(tune["metrics"]["best_params"] | {"track": track}))
+    context = fit_context(split, track, paths.PROC / f"split-{track}")
+    model.fit(split.train, **(tune["metrics"]["best_params"] | context))
     return lambda row: model.scores(row)[0]
 
 
@@ -148,9 +147,8 @@ def _candidates(scores: np.ndarray, candidates: np.ndarray, row: csr_matrix) -> 
         boundary = len(ids) - CANDIDATE_LIMIT
         cutoff = np.partition(values, boundary)[boundary]
         above = ids[values > cutoff]
-        # candidates are sorted by id before entering this function.
         tied = ids[values == cutoff][:CANDIDATE_LIMIT - len(above)]
-        ids = np.concatenate((above, tied))
+        ids = np.concatenate((above, tied[:CANDIDATE_LIMIT - len(above)]))
     return ids[np.lexsort((ids, -scores[ids]))]
 
 
@@ -242,14 +240,18 @@ def simulate(
     """
     if part not in ("test", "val"):
         raise ValueError("Unknown simulation part")
-    if score_fn is None:
-        score_fn = _hybrid_scores(split.train, track, _latest_hybrid(track))
+    vectors = "finetuned"
+    if score_fn is None or vecs is None:
+        tune = _latest_hybrid(track)
+        vectors = tune["metrics"]["best_params"].get("vectors", "finetuned")
+        if score_fn is None:
+            score_fn = _hybrid_scores(split, track, tune)
     frames = _simulate_many(
         {"policy": policy_factory},
         getattr(split, f"{part}_foldin"),
         getattr(split, f"{part}_holdout"),
         split.candidates,
-        _features(track, seed, vecs, save=False),
+        _features(track, seed, vecs, save=False, vectors=vectors),
         score_fn,
         steps,
         users,
@@ -287,13 +289,14 @@ def cli_bandit_sim(argv: list[str]) -> int:
     track = args.track
     directory: Path = paths.PROC / f"split-{track}"
     tune = _latest_hybrid(track)
+    vectors = tune["metrics"]["best_params"].get("vectors", "finetuned")
     sha = split_sha256(directory)
     if tune.get("split_sha256") and tune["split_sha256"] != sha:
         raise ValueError("The latest hybrid tune used a different split")
     cached = None if args.grid else _cached_settings(track, sha, tune["id"])
     validation = _load_validation_split(directory, track)
-    scorer = _hybrid_scores(validation.train, track, tune)
-    features = _features(track, args.seed, None, save=True)
+    scorer = _hybrid_scores(validation, track, tune)
+    features = _features(track, args.seed, None, save=True, vectors=vectors)
     trials = []
     if cached is None:
         settings = list(product((0.1, 1.0, 10.0), (0.1, 0.5, 1.0)))
@@ -330,7 +333,7 @@ def cli_bandit_sim(argv: list[str]) -> int:
     )
     config = {
         **vars(args), **hp, "grid_part": "val", "hybrid_run": tune["id"], "ridge": RIDGE,
-        "candidate_limit": CANDIDATE_LIMIT, "grid_objective": "thompson.hit@10",
+        "candidate_limit": CANDIDATE_LIMIT, "grid_objective": "thompson.hit@10", "vectors": vectors,
     }
     run = start_run(
         "bandit", track, "bandit", "candidate", config, split_sha256=sha, seeds={"seed": args.seed}

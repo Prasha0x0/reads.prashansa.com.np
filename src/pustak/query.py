@@ -20,9 +20,10 @@ import polars as pl
 from pustak import paths
 from pustak.metrics import ndcg_at_k, recall_at_k
 from pustak.queryset import make_subject_queries, resolve_rules
-from pustak.runs import start_run
+from pustak.runs import iter_runs, start_run
 from pustak.splits import load_split, split_sha256
 from pustak.text import work_text
+from pustak.vectors import SOURCES, hybrid_vectors, vector_path
 
 # ASCII graphic characters, Latin letters and combining marks within Devanagari.
 _LATIN = (
@@ -36,6 +37,33 @@ Encoder = Callable[[list[str]], np.ndarray]
 
 def _write_json(path: Path, data: dict) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _teacher_source(track: str, vectors: str) -> Path | str:
+    if vectors == "finetuned":
+        return paths.ART / f"encoder-{track}"
+
+    from pustak.encoder import BASES
+
+    base_runs = []
+    for run in iter_runs():
+        if run["kind"] != "embed" or run["track"] != track:
+            continue
+        if run.get("error") or not run.get("finished") or run.get("role") == "historical":
+            continue
+        config = run["config"]
+        source = config.get("source")
+        if (
+            config.get("model", run["model"]) == "base"
+            or source in BASES or source in BASES.values()
+        ):
+            base_runs.append(run)
+    latest = max(base_runs, key=lambda r: (r["finished"], r["id"]), default=None)
+    if latest is None:
+        return BASES["bekko"]
+    config = latest["config"]
+    source = config.get("source") or config.get("base") or "bekko"
+    return BASES.get(source, source)
 
 
 def _model_files(directory: Path):
@@ -106,17 +134,19 @@ def _allowlist_regex(tokens: Sequence[str]) -> str:
 
 
 def distil_static(
-    model_dir: Path, vocab_size: int, dim: int, out: Path, *, keep_pattern: str = LATIN_DEVANAGARI
+    model_dir: Path | str, vocab_size: int, dim: int, out: Path, *,
+    keep_pattern: str = LATIN_DEVANAGARI,
 ) -> Path:
     """Keep frequent catalogue tokens and retain the teacher's coordinate axes."""
     from model2vec.distill import distill
     from transformers import AutoTokenizer
 
-    model_dir, out = Path(model_dir), Path(out)
+    out = Path(out)
     if vocab_size <= 0 or dim <= 0:
         raise ValueError("Vocabulary size and dimension must be positive")
     tokenizer = AutoTokenizer.from_pretrained(
-        str(model_dir), use_fast=True, trust_remote_code=True, local_files_only=True
+        str(model_dir), use_fast=True, trust_remote_code=True,
+        local_files_only=Path(model_dir).is_dir(),
     )
     base = tokenizer.backend_tokenizer
     base.no_truncation()
@@ -258,6 +288,9 @@ def export_query_files(model_dir: Path, out_dir: Path) -> dict:
         files[key] = f"{key}.{digest}.bin"
         (out_dir / files[key]).write_bytes(payload)
     meta = {"vocab": table.shape[0], "dim": table.shape[1], "normalize": normalize, "files": files}
+    source = model_dir / "teacher.json"
+    if source.is_file():
+        meta["vectors"] = json.loads(source.read_bytes())["vectors"]
     _write_json(out_dir / "query.json", meta)
     return meta
 
@@ -319,35 +352,51 @@ def evaluate_queries(
     }
 
 
+def _same_teacher(directory: Path, teacher: dict) -> bool:
+    record = directory / "teacher.json"
+    if record.is_file():
+        return json.loads(record.read_bytes()) == teacher
+    return teacher["vectors"] == "finetuned"
+
+
 def cli_query(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="pustak query")
     parser.add_argument("--track", choices=("open", "goodreads"), required=True)
     parser.add_argument("--variant", choices=("q1-40k", "q1-50k", "q2"), required=True)
+    parser.add_argument("--vectors", choices=SOURCES)
     parser.add_argument("--build", action="store_true")
     parser.add_argument("--eval", action="store_true")
     parser.add_argument("--labels", type=Path)
     args = parser.parse_args(argv)
     track, variant = args.track, args.variant
+    vectors = args.vectors or hybrid_vectors(track)
     directory = paths.PROC / f"split-{track}"
     split = load_split(directory)
     sha = getattr(split, "sha256", None) or split_sha256(directory)
-    encoder = paths.ART / f"encoder-{track}"
+    vecs = np.load(vector_path(track, vectors), mmap_mode="r")
+    encoder = _teacher_source(track, vectors)
+    source = {"vectors": vectors, "source": str(encoder) if vectors == "base" else f"encoder-{track}"}
     out = paths.ART / "query" / f"{track}-{variant}"
-    vecs = np.load(paths.ART / "vectors" / f"{track}-finetuned.npy", mmap_mode="r")
     cat = pl.read_parquet(paths.PROC / "catalogue.parquet")
     if args.build:
         if variant == "q2":
             from pustak.encoder import make_pairs
 
             initial = out.with_name(f"{track}-q1-40k")
-            if not (initial / "model.safetensors").is_file():
+            if not (initial / "model.safetensors").is_file() or not _same_teacher(initial, source):
                 distil_static(encoder, 40000, vecs.shape[1], initial)
+                _write_json(initial / "teacher.json", source)
+                if (initial / "site").is_dir():
+                    export_query_files(initial, initial / "site")
             cfg = SimpleNamespace(seed=0, max_pairs_per_user=20, max_pairs=1_000_000)
             pairs = make_pairs(split, None, cfg)
             train_static_pairs(initial, pairs, cat, out, teacher_vecs=vecs)
         else:
             size = 40000 if variant == "q1-40k" else 50000
             distil_static(encoder, size, vecs.shape[1], out)
+        _write_json(out / "teacher.json", source)
+    elif not _same_teacher(out, source):
+        raise ValueError(f"Rebuild {variant} with --build --vectors {vectors} before evaluation")
 
     site = out / "site"
     meta = export_query_files(out, site)
@@ -355,7 +404,7 @@ def cli_query(argv: list[str]) -> int:
     sizes["metadata"] = (site / "query.json").stat().st_size
     size_metrics = {"size_bytes": sum(sizes.values()), "file_bytes": sizes, "vocab": meta["vocab"]}
     if args.build:
-        with start_run("query", track, variant, "candidate", {"stage": "build"},
+        with start_run("query", track, variant, "candidate", source | {"stage": "build"},
                        split_sha256=sha, seeds=[0]) as run:
             counts = out / "vocabulary-counts.json"
             run.log(**size_metrics, counts=json.loads(counts.read_bytes()) if counts.exists() else {})
@@ -365,7 +414,9 @@ def cli_query(argv: list[str]) -> int:
     from sentence_transformers import SentenceTransformer
 
     teacher = SentenceTransformer(str(encoder), trust_remote_code=True)
-    teacher_size = sum(p.stat().st_size for p in encoder.rglob("*") if p.is_file())
+    local = Path(encoder)
+    teacher_size = sum(p.stat().st_size for p in local.rglob("*") if p.is_file()) \
+        if local.is_dir() else None
     tokenizer, _, _, normalize = _model_files(out)
     files = meta["files"]
     table = np.fromfile(site / files["emb"], dtype="i1").reshape(meta["vocab"], meta["dim"])
@@ -394,7 +445,7 @@ def cli_query(argv: list[str]) -> int:
             scores = evaluate_queries(
                 student, vecs, selected, teacher_fn=reference, candidates=split.candidates
             )
-            config = {"queries": f"{name}-{lang}", "candidate_count": len(split.candidates)}
+            config = source | {"queries": f"{name}-{lang}", "candidate_count": len(split.candidates)}
             for model, role in ((variant, "candidate"), ("teacher", "baseline")):
                 with start_run("query", track, model, role, config,
                                split_sha256=sha, seeds=[0]) as run:

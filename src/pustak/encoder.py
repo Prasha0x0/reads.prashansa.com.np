@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
+import shutil
 import tempfile
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, fields, replace
 from itertools import product
 from pathlib import Path
@@ -40,8 +42,6 @@ BASES = {
 TRACKS = ("open", "goodreads")
 PAIR_SCHEMA = {"anchor": pl.Int32, "positive": pl.Int32, "weight": pl.Float32}
 GRID_NAMES = ("lr", "pairs_per_user", "epochs", "max_seq_length")
-# Pairs per bake-off or tuning trial. The same value applies to every base and both tracks;
-# a host sets it from the measured GPU speed (the run config records the value).
 TRIAL_PAIR_LIMIT = int(os.environ.get("PUSTAK_TRIAL_PAIRS", "1000000"))
 
 
@@ -97,8 +97,6 @@ def _sample_row(
             left, right = left[keep], right[keep]
         return ids[left], ids[right]
 
-    # Two independent endpoints give an unordered edge mass proportional to w_i*w_j.
-    # Rejecting repeats samples without replacement without building a square array.
     mass = inverse_sqrt[ids]
     cdf = np.cumsum(mass)
     selected: dict[tuple[int, int], None] = {}
@@ -169,8 +167,6 @@ def _load_model(base: str | Path) -> Any:
     import torch
     from sentence_transformers import SentenceTransformer
 
-    # Float32 master weights: some bases default to bf16, which breaks the fp16 gradient scaler
-    # on GPUs without native bf16. Autocast runs the arithmetic in half precision.
     return SentenceTransformer(
         BASES.get(str(base), str(base)),
         device="cuda" if torch.cuda.is_available() else "cpu",
@@ -190,7 +186,6 @@ def _encode(model: Any, texts: list[str], dim: int | None, batch: int) -> np.nda
 
     import torch
 
-    # fp16 inference on CUDA (about 2x faster on a T4); the output is cast back to float32.
     on_cuda = str(getattr(model, "device", "cpu")).startswith("cuda")
     context = torch.autocast("cuda", dtype=torch.float16) if on_cuda else contextlib.nullcontext()
     with context, torch.inference_mode():
@@ -261,9 +256,7 @@ def mine_hard_negatives(
     cat = _catalogue(cat)
     if cat.height != split.train.shape[1]:
         raise ValueError("Catalogue and training matrix have different item counts")
-    users = binarize(split.train[:split.train_user_rows], 4)
-    # Counts must remain exact for popular items. Baskets are excluded from this product.
-    users = users.astype(np.int32)
+    users = binarize(split.train[:split.train_user_rows], 4).astype(np.int32)
     readers = users.T.tocsr()
     ids = np.setdiff1d(np.unique(split.train.indices), split.cold_items)
     a = pairs["anchor"].to_numpy()
@@ -295,7 +288,6 @@ def mine_hard_negatives(
             row[positions[anchor]] = -np.inf
             neighbours = links.indices[links.indptr[anchor]:links.indptr[anchor + 1]]
             row[positions[neighbours]] = -np.inf
-            # Explore a small prefix first. Expand if the metadata filters remove it.
             width = min(len(ids), max(32, 2 * k))
             while True:
                 cutoff = np.partition(row, len(row) - width)[len(row) - width]
@@ -326,6 +318,7 @@ def _train_epochs(
     epochs: int,
     scratch: Path,
     seed: int,
+    checkpoint_every: int,
 ) -> None:
     import torch
     from datasets import Dataset
@@ -335,8 +328,10 @@ def _train_epochs(
         losses,
     )
     from sentence_transformers.training_args import BatchSamplers
+    from transformers.trainer_utils import get_last_checkpoint
 
-    # Store ids once. Materialising repeated descriptions can require many GB.
+    scratch.mkdir(parents=True, exist_ok=True)
+    checkpoint = get_last_checkpoint(str(scratch))
     columns = [key for key in ("anchor", "positive", "negative") if key in frame.columns]
     dataset = Dataset.from_dict({key: frame[key].to_numpy() for key in columns})
 
@@ -348,8 +343,6 @@ def _train_epochs(
     dims = [width, *(d for d in (384, 256, 128, 64) if d < width)]
     ranking = losses.CachedMultipleNegativesRankingLoss(model, mini_batch_size=64)
     loss = losses.MatryoshkaLoss(model, ranking, matryoshka_dims=dims)
-    # bf16 only on GPUs with native support (compute capability 8 or newer); a T4 (7.5) can
-    # report emulated bf16 as supported, which is slow. fp16 there instead.
     cuda = torch.cuda.is_available()
     native_bf16 = cuda and torch.cuda.get_device_capability()[0] >= 8
     args = SentenceTransformerTrainingArguments(
@@ -365,24 +358,43 @@ def _train_epochs(
         seed=seed,
         data_seed=seed,
         remove_unused_columns=False,
-        save_strategy="no",
+        save_strategy="steps",
+        save_steps=checkpoint_every,
+        save_total_limit=1,
         report_to=[],
     )
     trainer = SentenceTransformerTrainer(model=model, args=args, train_dataset=dataset, loss=loss)
-    trainer.train()
+    trainer.train(resume_from_checkpoint=checkpoint)
+
+
+def _save_model(model: Any, out: Path) -> None:
+    with tempfile.TemporaryDirectory(dir=out.parent) as directory:
+        scratch = Path(directory)
+        stage = scratch / "model"
+        model.save_pretrained(str(stage), safe_serialization=True, create_model_card=False)
+        previous = scratch / "previous"
+        if out.exists():
+            out.rename(previous)
+        try:
+            stage.rename(out)
+        except BaseException:
+            if previous.exists():
+                previous.rename(out)
+            raise
 
 
 def train_encoder(
-    base: str, pairs: pl.DataFrame, cat: pl.DataFrame, cfg: EncoderConfig, out: Path
+    base: str, pairs: pl.DataFrame, cat: pl.DataFrame, cfg: EncoderConfig, out: Path,
+    *, checkpoint_every: int = 300, split_hash: str | None = None,
 ) -> Path:
     from transformers import set_seed
 
     cfg = _config(cfg)
+    if checkpoint_every < 1:
+        raise ValueError("checkpoint_every must be positive")
     if pairs.is_empty():
         raise ValueError("Training needs at least one positive pair")
     set_seed(cfg.seed)
-    model = _load_model(base)
-    model.max_seq_length = cfg.max_seq_length
     cat = _catalogue(cat)
     texts = [work_text(row) for row in cat.iter_rows(named=True)]
     for key in ("anchor", "positive"):
@@ -390,12 +402,44 @@ def train_encoder(
             raise ValueError(f"{key} contains an id outside the catalogue")
 
     out = Path(out)
-    out.parent.mkdir(parents=True, exist_ok=True)
+    scratch = out.with_name(out.name + "-ckpt")
+    scratch.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256()
+    for key in ("anchor", "positive", "negative"):
+        if key in pairs.columns:
+            digest.update(pairs[key].to_numpy().astype("<i8", copy=False).tobytes())
+    for text in texts:
+        encoded = text.encode("utf-8")
+        digest.update(len(encoded).to_bytes(8, "little"))
+        digest.update(encoded)
+    signature = asdict(cfg) | {
+        "source": str(base), "split": split_hash, "inputs": digest.hexdigest(),
+    }
+    identity = scratch / "training.json"
+    if identity.exists():
+        if json.loads(identity.read_text(encoding="utf-8")) != signature:
+            raise ValueError(f"Training inputs differ from the checkpoint in {scratch}")
+    else:
+        staged = scratch / "training.tmp"
+        staged.write_text(json.dumps(signature), encoding="utf-8")
+        staged.replace(identity)
+
     mine = cfg.hard_negatives and cfg.epochs > 1
-    with tempfile.TemporaryDirectory(dir=out.parent) as directory:
-        scratch = Path(directory)
-        _train_epochs(model, pairs, texts, cfg, 1 if mine else cfg.epochs, scratch, cfg.seed)
+    warm = scratch / "warm-model"
+    model = _load_model(warm if mine and warm.is_dir() else base)
+    model.max_seq_length = cfg.max_seq_length
+    if not mine or not warm.is_dir():
+        _train_epochs(
+            model, pairs, texts, cfg, 1 if mine else cfg.epochs, scratch, cfg.seed,
+            checkpoint_every,
+        )
         if mine:
+            _save_model(model, warm)
+    if mine:
+        mined = scratch / "mined.parquet"
+        if mined.exists():
+            later = pl.read_parquet(mined)
+        else:
             neighbours = mine_hard_negatives(
                 model, pairs, cat, max_shared_readers=cfg.max_shared_readers
             )
@@ -411,18 +455,15 @@ def train_encoder(
                         )
                     )
                 )
-            _train_epochs(model, later, texts, cfg, cfg.epochs - 1, scratch, cfg.seed + 1)
-        stage = scratch / "model"
-        model.save_pretrained(str(stage), safe_serialization=True, create_model_card=False)
-        previous = scratch / "previous"
-        if out.exists():
-            out.rename(previous)
-        try:
-            stage.rename(out)
-        except BaseException:
-            if previous.exists():
-                previous.rename(out)
-            raise
+            staged = scratch / "mined.tmp"
+            later.write_parquet(staged)
+            staged.replace(mined)
+        _train_epochs(
+            model, later, texts, cfg, cfg.epochs - 1, scratch / "with-negatives",
+            cfg.seed + 1, checkpoint_every,
+        )
+    _save_model(model, out)
+    shutil.rmtree(scratch)
     return out
 
 
@@ -441,10 +482,13 @@ def _trial(
     pairs: pl.DataFrame,
     cfg: EncoderConfig,
     rows: np.ndarray | None,
+    directory: Path,
+    checkpoint_every: int,
 ) -> dict:
-    with tempfile.TemporaryDirectory() as directory:
-        model_dir = train_encoder(cfg.base, pairs, cat, cfg, Path(directory) / "encoder")
-        vectors = embed(model_dir, cat, None, max_seq_length=cfg.max_seq_length)
+    model_dir = directory / "encoder"
+    if not model_dir.is_dir():
+        train_encoder(cfg.base, pairs, cat, cfg, model_dir, checkpoint_every=checkpoint_every)
+    vectors = embed(model_dir, cat, None, max_seq_length=cfg.max_seq_length)
     knn = TextKNN(vectors)
     knn.fit(split.train)
     pop = item_popularity(split)
@@ -472,29 +516,65 @@ def _best_base(track: str, default: str) -> str:
     return default
 
 
-def bake_off(track: str, max_pairs: int = TRIAL_PAIR_LIMIT) -> str:
+def _trial_record(
+    kind: str, track: str, sha: str, config: dict, seeds: dict,
+    measure: Callable[[Path], dict],
+) -> dict:
+    key = json.dumps([kind, track, sha, config, seeds], sort_keys=True).encode("utf-8")
+    directory = paths.ART / f"{kind}-{track}-{hashlib.sha256(key).hexdigest()}"
+    for record in iter_runs():
+        if (
+            record["kind"] == kind and record["track"] == track
+            and record["model"] == "textknn-finetuned" and record["split_sha256"] == sha
+            and record["config"] == config and record["seeds"] == seeds
+            and record.get("finished") and "error" not in record
+        ):
+            if directory.exists():
+                shutil.rmtree(directory)
+            return record["metrics"]
+    with start_run(
+        kind, track, "textknn-finetuned", "candidate", config, split_sha256=sha, seeds=seeds,
+    ) as run:
+        values = measure(directory)
+        run.log(**values)
+    if directory.exists():
+        shutil.rmtree(directory)
+    return values
+
+
+def bake_off(
+    track: str, max_pairs: int = TRIAL_PAIR_LIMIT, *, checkpoint_every: int = 300,
+) -> str:
     cfg, _ = _settings(track)
     cfg = replace(cfg, max_pairs=max_pairs, epochs=1, hard_negatives=False)
     directory = paths.PROC / f"split-{track}"
+    sha = split_sha256(directory)
     split = _load_validation_split(directory, track)
     cat = pl.read_parquet(paths.PROC / "catalogue.parquet")
     pairs = make_pairs(split, None, cfg)
     config = asdict(cfg) | {"part": "val", "bases": list(BASES), "pairs": pairs.height}
+    seeds = {"training": cfg.seed}
+    results = []
+    for base in BASES:
+        trial_cfg = replace(cfg, base=base)
+        values = _trial_record(
+            "encoder-bakeoff-trial", track, sha, config | {"base": base}, seeds,
+            lambda work, c=trial_cfg: _trial(cat, split, pairs, c, None, work, checkpoint_every),
+        )
+        results.append({"base": base, **values})
+    best = max(results, key=lambda row: (row["ndcg@20"], row["cold_recall@50"]))
     with start_run(
         "encoder-bakeoff", track, "textknn-finetuned", "candidate", config,
-        split_sha256=split_sha256(directory), seeds={"training": cfg.seed},
+        split_sha256=sha, seeds=seeds,
     ) as run:
-        results = []
-        for base in BASES:
-            values = _trial(cat, split, pairs, replace(cfg, base=base), None)
-            results.append({"base": base, **values})
-        best = max(results, key=lambda row: (row["ndcg@20"], row["cold_recall@50"]))
         run.save_table("bases", pl.DataFrame(results))
         run.log(winner=best["base"], results=results)
     return best["base"]
 
 
-def tune_encoder(track: str, grid: Mapping[str, Sequence]) -> dict:
+def tune_encoder(
+    track: str, grid: Mapping[str, Sequence], *, checkpoint_every: int = 300,
+) -> dict:
     cfg, _ = _settings(track)
     cfg = replace(cfg, base=_best_base("open", cfg.base), max_pairs=TRIAL_PAIR_LIMIT)
     unknown = set(grid) - set(GRID_NAMES)
@@ -505,13 +585,15 @@ def tune_encoder(track: str, grid: Mapping[str, Sequence]) -> dict:
     combinations = list(product(*axes))
     if not combinations:
         raise ValueError("Each grid parameter needs at least one value")
-    # The same trial count for both tracks; a host may lower it to fit its GPU time.
     limit = int(os.environ.get("PUSTAK_ENCODER_TRIALS", "6"))
+    if limit < 1:
+        raise ValueError("The encoder trial budget must be positive")
     if len(combinations) > limit:
         sample = np.random.default_rng(SAMPLE_SEED).choice(len(combinations), limit, replace=False)
         combinations = [combinations[i] for i in sorted(sample)]
 
     directory = paths.PROC / f"split-{track}"
+    sha = split_sha256(directory)
     split = _load_validation_split(directory, track)
     rows = val_subsample_rows(split)
     train_split = split
@@ -526,25 +608,31 @@ def tune_encoder(track: str, grid: Mapping[str, Sequence]) -> dict:
         "train_user_fraction": 0.2 if track == "goodreads" else 1.0,
         "space": dict(zip(GRID_NAMES, axes, strict=True)),
     }
+    seeds = {"training": cfg.seed, "subsample": SAMPLE_SEED}
     records = []
-    with start_run(
-        "tune", track, "textknn-finetuned", "candidate", config,
-        split_sha256=split_sha256(directory),
-        seeds={"training": cfg.seed, "subsample": SAMPLE_SEED},
-    ) as run:
-        for number, (lr, cap, epochs, length) in enumerate(combinations):
+    for number, (lr, cap, epochs, length) in enumerate(combinations):
+        params = dict(lr=lr, max_pairs_per_user=cap, epochs=epochs, max_seq_length=length)
+        trial_cfg = replace(cfg, **params)
+
+        def measure(work: Path, c: EncoderConfig = trial_cfg) -> dict:
             started = perf_counter()
-            params = dict(lr=lr, max_pairs_per_user=cap, epochs=epochs, max_seq_length=length)
-            trial_cfg = replace(cfg, **params)
-            pairs = make_pairs(train_split, None, trial_cfg)
-            values = _trial(cat, split, pairs, trial_cfg, rows)
-            records.append({
-                "number": number, "params": json.dumps(params, sort_keys=True),
-                "value": values["ndcg@20"], **values, "pairs": pairs.height,
-                "seconds": perf_counter() - started,
-            })
-        best = max(records, key=lambda row: (row["value"], row["cold_recall@50"]))
-        best_params = json.loads(best["params"])
+            pairs = make_pairs(train_split, None, c)
+            values = _trial(cat, split, pairs, c, rows, work, checkpoint_every)
+            return values | {"pairs": pairs.height, "seconds": perf_counter() - started}
+
+        values = _trial_record(
+            "encoder-tune-trial", track, sha, config | {"number": number, "params": params},
+            seeds, measure,
+        )
+        records.append({
+            "number": number, "params": json.dumps(params, sort_keys=True),
+            "value": values["ndcg@20"], **values,
+        })
+    best = max(records, key=lambda row: (row["value"], row["cold_recall@50"]))
+    best_params = json.loads(best["params"])
+    with start_run(
+        "tune", track, "textknn-finetuned", "candidate", config, split_sha256=sha, seeds=seeds,
+    ) as run:
         run.save_table("trials", pl.DataFrame(records))
         run.log(**{"best_ndcg@20": best["value"], "best_params": best_params})
     return best_params
@@ -558,10 +646,13 @@ def cli_train_encoder(argv: list[str]) -> int:
     parser.add_argument("--epochs", type=int)
     parser.add_argument("--lr", type=float)
     parser.add_argument("--pairs-per-user", type=int, dest="max_pairs_per_user")
+    parser.add_argument("--checkpoint-every", type=int, default=300)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--bake-off", action="store_true")
     mode.add_argument("--tune", action="store_true")
     args = parser.parse_args(argv)
+    if args.checkpoint_every < 1:
+        parser.error("--checkpoint-every must be positive")
     cfg, grid = _settings(args.track)
     overrides = {
         key: getattr(args, key)
@@ -571,12 +662,17 @@ def cli_train_encoder(argv: list[str]) -> int:
     if args.bake_off:
         if overrides.keys() - {"max_pairs"}:
             parser.error("--bake-off compares both bases with the configured short-run settings")
-        print(bake_off(args.track, overrides.get("max_pairs", TRIAL_PAIR_LIMIT)))
+        print(bake_off(
+            args.track, overrides.get("max_pairs", TRIAL_PAIR_LIMIT),
+            checkpoint_every=args.checkpoint_every,
+        ))
         return 0
     if args.tune:
         if overrides:
             parser.error("--tune reads the grid from the track configuration")
-        print(json.dumps(tune_encoder(args.track, grid), sort_keys=True))
+        print(json.dumps(
+            tune_encoder(args.track, grid, checkpoint_every=args.checkpoint_every), sort_keys=True,
+        ))
         return 0
 
     directory = paths.PROC / f"split-{args.track}"
@@ -600,7 +696,9 @@ def cli_train_encoder(argv: list[str]) -> int:
         "train-encoder", args.track, "textknn-finetuned", "candidate", asdict(cfg),
         split_sha256=sha, seeds={"training": cfg.seed},
     ) as run:
-        train_encoder(cfg.base, pairs, cat, cfg, out)
+        train_encoder(
+            cfg.base, pairs, cat, cfg, out, checkpoint_every=args.checkpoint_every, split_hash=sha,
+        )
         run.log(pairs=pairs.height)
     print(out)
     return 0
@@ -623,7 +721,6 @@ def cli_embed(argv: list[str]) -> int:
             parser.error("--base applies to --model base")
         source = f"encoder-{args.track}"
         model = _load_model(paths.ART / source)
-        # The saved encoder retains its selected sequence length.
         vectors = _encode(model, [work_text(r) for r in cat.iter_rows(named=True)], None, 256)
     out = paths.ART / "vectors" / f"{args.track}-{args.model}.npy"
     out.parent.mkdir(parents=True, exist_ok=True)
