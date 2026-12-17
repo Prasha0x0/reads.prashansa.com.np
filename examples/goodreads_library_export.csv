@@ -1,0 +1,41 @@
+Book Id,Title,Author,ISBN13,My Rating,Exclusive Shelf,Date Read
+1885,Pride and Prejudice,Jane Austen,9780141439518,5,read,2025/01/03
+,Emma,Jane Austen,,4,read,2025/01/10
+,Persuasion,Jane Austen,,5,read,2025/01/15
+,Sense and Sensibility,Jane Austen,,0,to-read,
+,Mansfield Park,Jane Austen,,3,read,2025/02/01
+,Northanger Abbey,Jane Austen,,4,read,2025/02/10
+,Great Expectations,Charles Dickens,,5,read,2025/02/20
+,Bleak House,Charles Dickens,,0,currently-reading,
+,Oliver Twist,Charles Dickens,,3,read,2025/03/05
+,David Copperfield,Charles Dickens,,4,read,2025/03/10
+,A Tale of Two Cities,Charles Dickens,,5,read,2025/03/14
+,Hard Times,Charles Dickens,,3,read,2025/03/21
+,War and Peace,Leo Tolstoy,,0,to-read,
+,Anna Karenina,Leo Tolstoy,,5,read,2025/04/11
+,Resurrection,Leo Tolstoy,,4,read,2025/04/20
+,Gitanjali,Rabindranath Tagore,,5,read,2025/05/01
+,The Home and the World,Rabindranath Tagore,,4,read,2025/05/09
+,Godan,Premchand,,5,read,2025/05/17
+,Nirmala,Premchand,,4,read,2025/05/25
+,Muna Madan,Laxmi Prasad Devkota,,5,read,2025/06/02
+,रामायण,भानुभक्त आचार्य,,4,read,2025/06/10
+,A Study in Scarlet,Arthur Conan Doyle,,4,read,2025/06/15
+,The Sign of Four,Arthur Conan Doyle,,3,read,2025/06/20
+,The Adventures of Tom Sawyer,Mark Twain,,4,read,2025/06/27
+,Adventures of Huckleberry Finn,Mark Twain,,5,read,2025/07/04
+,Moby-Dick,Herman Melville,,0,to-read,
+,Typee,Herman Melville,,3,read,2025/07/19
+,Frankenstein,Mary Shelley,,5,read,2025/07/26
+,Dracula,Bram Stoker,,4,read,2025/08/02
+,The Time Machine,H. G. Wells,,4,read,2025/08/10
+,The Invisible Man,H. G. Wells,,3,read,2025/08/16
+,Little Women,Louisa May Alcott,,5,read,2025/08/22
+,Far from the Madding Crowd,Thomas Hardy,,4,read,2025/09/03
+,Middlemarch,George Eliot,,0,currently-reading,
+,Jane Eyre,Charlotte Brontë,,5,read,2025/09/18
+,Wuthering Heights,Emily Brontë,,4,read,2025/09/25
+,Crime and Punishment,Fyodor Dostoevsky,,5,read,2025/10/03
+,The Cherry Orchard,Anton Chekhov,,4,read,2025/10/10
+,The Odyssey,Homer,,5,read,2025/10/20
+,The Iliad,Homer,,0,to-read,

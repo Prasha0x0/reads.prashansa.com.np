@@ -1,0 +1,29 @@
+---
+import { typographicCover } from '../lib/cover.ts';
+
+interface Props {
+  title?: string;
+  author?: string;
+}
+const { title = '', author = '' } = Astro.props;
+---
+<div class="cover-box" data-cover>
+  <img alt="" width="240" height="360" loading="lazy" decoding="async"
+    referrerpolicy="no-referrer" src={title ? typographicCover(title, author) : undefined} />
+</div>
+
+<style>
+  .cover-box {
+    width: min(100%, 15rem);
+    aspect-ratio: 2 / 3;
+    overflow: hidden;
+    border-radius: var(--radius);
+    background-color: var(--sage);
+  }
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+</style>

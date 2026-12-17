@@ -1,0 +1,18 @@
+@font-face {
+  font-family: "Noto Sans Devanagari";
+  src: url("/fonts/NotoSansDevanagari-subset.woff2") format("woff2");
+  font-display: swap;
+  unicode-range: U+0900-097F;
+}
+
+.pustak-devanagari-input {
+  font-family: "Noto Sans Devanagari", Manrope, sans-serif;
+}
+
+pustak-vibe {
+  display: block;
+}
+
+pustak-vibe [hidden] {
+  display: none;
+}

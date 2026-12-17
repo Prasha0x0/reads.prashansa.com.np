@@ -1,0 +1,107 @@
+export type Version = "open" | "goodreads";
+export type Shelf = "read" | "to_read" | "current" | "dnf";
+
+export interface ProfileBook {
+  id: number;
+  rating: number;
+  shelf: Shelf;
+  date?: string;
+  source: "import" | "pick" | "thumb";
+}
+
+export interface Profile {
+  books: ProfileBook[];
+  updated: string;
+}
+
+export interface Settings {
+  gems: number;
+  varied: number;
+  version: Version | null;
+  noExternal: boolean;
+  theme: "system" | "light" | "dark";
+}
+
+export interface Reason {
+  book: number;
+  kind: "cf" | "text";
+  amount: number;
+}
+
+export interface Pick {
+  id: number;
+  score: number;
+  reasons: Reason[];
+}
+
+export interface CatalogueRow {
+  id: number;
+  work: string;
+  title: string;
+  authors: string;
+  year: number | null;
+  coverId: number | null;
+  lang: string | null;
+  subjects: string[];
+  wikipedia: string | null;
+}
+
+export interface FusionParams {
+  cf?: string;
+  dim: number;
+  k_neigh: number;
+  w_cf: number;
+  w_txt: number;
+  w_pop: number;
+  w_gems?: number;
+  prior_prec?: number;
+  noise?: number;
+}
+
+export interface FileRecord {
+  path: string;
+  bytes: number;
+  sha256: string;
+  start?: number;
+  rows?: number;
+  bucket?: number;
+  first?: string;
+  last?: string;
+}
+
+export interface ModelVersion {
+  default: boolean;
+  dim: number;
+  params: FusionParams;
+  pop_max: number;
+  files: Record<string, FileRecord[]>;
+  runs: string[];
+  card: string;
+}
+
+export interface Manifest {
+  schema: 1;
+  built: string;
+  catalogue: { n: number; files: FileRecord[] };
+  versions: Partial<Record<Version, ModelVersion>>;
+  previous?: FileRecord[];
+}
+
+export interface PickSettings {
+  gems: number;
+  varied: number;
+  k: number;
+}
+
+export type ScorerInput =
+  | { type: "init"; version: Version | null }
+  | { type: "recommend"; profile: ProfileBook[]; settings: PickSettings }
+  | { type: "similar"; id: number; kind: "cf" | "text"; k: number }
+  | { type: "feedback"; id: number; reward: 0 | 1 }
+  | { type: "vibe"; vector: Float32Array; k: number };
+
+export type ScorerOutput =
+  | { type: "picks"; pass: 1 | 2; picks: Pick[]; thin: boolean }
+  | { type: "similar"; id: number; kind: "cf" | "text"; picks: Pick[] }
+  | { type: "progress"; what: string; bytes: number; total: number }
+  | { type: "error"; what: string; retry: boolean };

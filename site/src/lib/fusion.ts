@@ -1,0 +1,187 @@
+import type { FusionParams, ProfileBook, Reason } from "./types.ts";
+
+export interface WeightedBook { id: number; weight: number }
+export interface VectorTable {
+  rows: number;
+  cols: number;
+  values: Int8Array;
+  scales: Float32Array;
+}
+
+export interface FusionData extends VectorTable {
+  dim: number;
+  inverse: Float32Array;
+  cf: Map<number, { ids: Uint32Array; weights: Float32Array }>;
+  pop: Float32Array;
+}
+
+const f32 = Math.fround;
+
+export function profileWeights(books: ProfileBook[], n: number): WeightedBook[] {
+  const weights = new Map<number, number>();
+  for (const b of books) {
+    if (!Number.isInteger(b.id) || b.id < 0 || b.id >= n) continue;
+    const weight = b.shelf === "dnf" ? -1 : [0, -1, -0.5, 0.4, 0.8, 1][b.rating] ||
+      ({ read: 0.6, current: 0.4, to_read: 0.2 } as const)[b.shelf];
+    weights.set(b.id, f32(weight));
+  }
+  return Array.from(weights, ([id, weight]) => ({ id, weight })).sort((a, b) => a.id - b.id);
+}
+
+export function prepare(table: VectorTable, dim: number, pop: Float32Array): FusionData {
+  const { rows, cols, values, scales } = table;
+  if (pop.length !== rows || scales.length !== rows || values.length !== rows * cols ||
+      !Number.isInteger(dim) || dim < 1 || dim > cols) throw new Error("Inconsistent fusion shape");
+  const inverse = new Float32Array(rows);
+  for (let i = 0; i < rows; i++) {
+    const offset = i * cols;
+    let square = 0;
+    for (let j = 0; j < dim; j++) square += values[offset + j] ** 2;
+    inverse[i] = square && scales[i] ? Math.sign(scales[i]) / Math.sqrt(square) : 0;
+  }
+  return { ...table, dim, pop, inverse, cf: new Map() };
+}
+
+export function norm(x: Float32Array, mask?: Uint8Array, out = new Float32Array(x.length)) {
+  let sum = 0, count = 0;
+  for (let i = 0; i < x.length; i++) {
+    if (!mask || mask[i]) { sum += x[i]; count++; }
+  }
+  const mean = count ? sum / count : 0;
+  let squares = 0;
+  for (let i = 0; i < x.length; i++) if (!mask || mask[i]) squares += (x[i] - mean) ** 2;
+  const inv = squares ? Math.sqrt(count / squares) : 0;
+  for (let i = 0; i < x.length; i++) out[i] = !mask || mask[i] ? (x[i] - mean) * inv : 0;
+  return out;
+}
+
+export function dotRows(data: FusionData, a: number, b: number) {
+  let sum = 0;
+  const start = a * data.cols, other = b * data.cols;
+  for (let j = 0; j < data.dim; j++) sum += data.values[start + j] * data.values[other + j];
+  return f32(sum * data.inverse[a] * data.inverse[b]);
+}
+
+export function dotVector(data: FusionData, vector: Float32Array, out: Float32Array) {
+  const { rows, cols, dim, inverse, values } = data;
+  let square = 0;
+  for (let j = 0; j < dim; j++) square += vector[j] ** 2;
+  const factor = square ? 1 / Math.sqrt(square) : 0;
+  for (let i = 0; i < rows; i++) {
+    const offset = i * cols;
+    let dot = 0;
+    for (let j = 0; j < dim; j++) dot += vector[j] * values[offset + j];
+    out[i] = dot * inverse[i] * factor;
+  }
+  return out;
+}
+
+export function fusedScores(profile: WeightedBook[], data: FusionData, params: FusionParams,
+                            gems = 0, mask?: Uint8Array) {
+  const { rows, dim, cols, values, inverse } = data;
+  const scores = norm(data.pop, mask);
+  if (profile.some(p => p.weight > 0)) {
+    const popularity = f32(params.w_pop - gems * (params.w_gems ?? 0));
+    for (let i = 0; i < rows; i++) scores[i] *= popularity;
+    const term = new Float32Array(rows);
+    function add(weight: number) {
+      norm(term, mask, term);
+      const w = f32(weight);
+      for (let i = 0; i < rows; i++) scores[i] += f32(w * term[i]);
+    }
+    if (params.w_cf) {
+      for (const { id, weight } of profile) {
+        const row = data.cf.get(id);
+        if (row) for (let j = 0; j < row.ids.length; j++) {
+          term[row.ids[j]] += f32(weight * row.weights[j]);
+        }
+      }
+      add(params.w_cf);
+    }
+    if (params.w_txt) {
+      const reader = new Float32Array(dim);
+      for (const { id, weight } of profile) {
+        const offset = id * cols;
+        for (let j = 0; j < dim; j++) reader[j] += f32(weight * f32(values[offset + j] * inverse[id]));
+      }
+      dotVector(data, reader, term);
+      add(params.w_txt);
+    }
+  }
+  if (mask) for (let i = 0; i < rows; i++) if (!mask[i]) scores[i] = -Infinity;
+  for (const p of profile) scores[p.id] = -Infinity;
+  return scores;
+}
+
+export function topK(scores: ArrayLike<number>, k: number, candidates?: ArrayLike<number>) {
+  const heap = new Uint32Array(Math.max(0, Math.min(k, candidates?.length ?? scores.length)));
+  let size = 0;
+  const worse = (a: number, b: number) => scores[a] < scores[b] || (scores[a] === scores[b] && a > b);
+  if (!heap.length) return [];
+  for (let i = 0; i < (candidates?.length ?? scores.length); i++) {
+    const id = candidates ? candidates[i] : i;
+    if (!Number.isFinite(scores[id])) continue;
+    if (size < heap.length) {
+      let pos = size++;
+      while (pos > 0) {
+        const parent = (pos - 1) >>> 1;
+        if (!worse(id, heap[parent])) break;
+        heap[pos] = heap[parent];
+        pos = parent;
+      }
+      heap[pos] = id;
+    } else if (worse(heap[0], id)) {
+      let pos = 0;
+      while (2 * pos + 1 < size) {
+        let child = 2 * pos + 1;
+        if (child + 1 < size && worse(heap[child + 1], heap[child])) child++;
+        if (!worse(heap[child], id)) break;
+        heap[pos] = heap[child];
+        pos = child;
+      }
+      heap[pos] = id;
+    }
+  }
+  return Array.from(heap.subarray(0, size)).sort((a, b) => scores[b] - scores[a] || a - b);
+}
+
+export function mmr(cands: ArrayLike<number> | undefined, scores: Float32Array, data: FusionData,
+                    lam: number, k: number) {
+  const ids = topK(scores, 200, cands);
+  const count = Math.min(k, ids.length);
+  if (lam === 1 || count < 2) return ids.slice(0, count);
+  const relevance = norm(Float32Array.from(ids, id => scores[id]));
+  const similarity = new Float32Array(ids.length).fill(-Infinity);
+  const used = new Uint8Array(ids.length);
+  const selected: number[] = [];
+  let best = 0;
+  while (selected.length < count) {
+    const chosen = ids[best];
+    selected.push(chosen);
+    used[best] = 1;
+    if (selected.length === count) break;
+    let maximum = -Infinity;
+    for (let j = 0; j < ids.length; j++) {
+      if (used[j]) continue;
+      similarity[j] = Math.max(similarity[j], dotRows(data, chosen, ids[j]));
+      const objective = f32(f32(f32(lam) * relevance[j]) - f32(f32(1 - lam) * similarity[j]));
+      if (objective > maximum) { best = j; maximum = objective; }
+    }
+  }
+  return selected;
+}
+
+export function explain(id: number, profile: WeightedBook[], data: FusionData, top = 3): Reason[] {
+  if (top <= 0 || !profile.some(p => p.weight > 0)) return [];
+  const reasons: Reason[] = [];
+  for (const p of profile) {
+    const row = data.cf.get(p.id);
+    const j = row?.ids.indexOf(id) ?? -1;
+    const cf = j >= 0 ? f32(p.weight * row!.weights[j]) : 0;
+    const text = f32(p.weight * dotRows(data, p.id, id));
+    if (cf > 0) reasons.push({ book: p.id, kind: "cf", amount: cf });
+    if (text > 0) reasons.push({ book: p.id, kind: "text", amount: text });
+  }
+  return reasons.sort((a, b) => b.amount - a.amount || a.book - b.book ||
+    (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0)).slice(0, top);
+}

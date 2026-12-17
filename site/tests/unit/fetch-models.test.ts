@@ -12,7 +12,7 @@ async function fixture(t: TestContext) {
   t.after(() => rm(root, { recursive: true, force: true }));
   const bytes = Buffer.from('a small catalogue\n');
   let requests = 0;
-  const host = 'localhost';
+  const host = '127.0.0.1';
   const server = createServer((_req, res) => {
     requests++;
     res.end(bytes);

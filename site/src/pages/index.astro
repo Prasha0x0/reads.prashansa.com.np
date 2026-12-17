@@ -1,13 +1,48 @@
 ---
 import Base from '../layouts/Base.astro';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-const hasCatalogue = existsSync(resolve('public/models/manifest.json'));
+
+type RecordFile = { path: string };
+type VersionInfo = { default: boolean; card: string };
+type Shelf = { title: string; rule: string; ids: number[] };
+const root = resolve('public/models');
+const read = (path: string) => JSON.parse(readFileSync(resolve(root, path), 'utf8'));
+const available = existsSync(resolve(root, 'manifest.json'));
+const manifest = available ? read('manifest.json') : null;
+const versions = Object.entries<VersionInfo>(manifest?.versions ?? {});
+const preferred = versions.find(([, version]) => version.default);
+const files: RecordFile[] = Object.values(manifest?.catalogue?.files ?? {}).flat() as RecordFile[];
+const shelfFile = files.find(file => /(?:^|\/)shelves\./.test(file.path));
+const shelfData = shelfFile ? read(shelfFile.path) : [];
+const shelves: Shelf[] = Array.isArray(shelfData) ? shelfData : shelfData.shelves;
+const wanted = new Set(shelves.flatMap(shelf => shelf.ids.slice(0, 6)));
+const links = new Map<number, { work: string; title: string }>();
+for (const file of files) {
+  if (!wanted.size || !/(?:^|\/)catalogue\./.test(file.path)) continue;
+  const part = read(file.path);
+  for (const row of Array.isArray(part) ? part : part.rows) {
+    const [id, work, title] = Array.isArray(row) ? row : [row.id, row.work, row.title];
+    if (wanted.delete(id)) links.set(id, { work, title });
+  }
+}
 ---
-<Base title="Book picks" description="Find a book through your own reading, a title you love, or a starting shelf. Your library stays in your browser.">
+<Base title="Book picks" description="Find your next book through your own reading or a starting shelf. Your library stays in your browser.">
+  <pustak-version>
+    <label for="reader-version">Version</label>
+    <select id="reader-version" disabled={!preferred}>
+      <option value="">{preferred ? `${preferred[0]} (default)` : 'Catalogue pending'}</option>
+      {versions.map(([key]) => <option value={key}>{key}</option>)}
+    </select>
+    {preferred && <a href={preferred[1].card}>{preferred[0]} model card</a>}
+    {versions.some(([key]) => key === 'goodreads') && <details>
+      <summary>Goodreads terms</summary>
+      <p>The Goodreads weights come from academic-use data and are released for research and personal, non-commercial use under the <a href="/about/#goodreads">Goodreads caveat</a>.</p>
+    </details>}
+  </pustak-version>
   <section class="hero" aria-labelledby="home-title">
     <h1 id="home-title">What will you read next?</h1>
-    <book-search data-available={String(hasCatalogue)}>
+    <pustak-search data-available={String(available)}>
       <form role="search">
         <label for="book-search">A book you love, or what you are in the mood for</label>
         <div class="find-row">
@@ -17,32 +52,98 @@ const hasCatalogue = existsSync(resolve('public/models/manifest.json'));
       </form>
       <p role="status"></p>
       <ul hidden></ul>
-    </book-search>
+    </pustak-search>
     <div class="actions">
-      <library-import>
+      <pustak-import>
         <button class="primary" type="button">Import your library</button>
-        <input hidden type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values" aria-label="Library export" />
-      </library-import>
-      <a href="#book-search" class="button">Pick a few books</a>
+        <input hidden type="file" accept=".csv,.tsv,.txt,.json" aria-label="Library export" />
+        <span role="status"></span>
+      </pustak-import>
+      <pustak-pick-few><button type="button" aria-pressed="false">Pick a few books</button></pustak-pick-few>
     </div>
-    <p id="import-status" role="status"></p>
-    <noscript><p>Turn on JavaScript to search books, open shelves or select a library file.</p></noscript>
+    <noscript><p>Turn on JavaScript to search or import books. You can browse the starting shelves below.</p></noscript>
   </section>
   <section aria-labelledby="shelves-heading">
     <h2 id="shelves-heading">Starting shelves</h2>
-    <starting-shelves data-available={String(hasCatalogue)}>
-      <p class="muted">{hasCatalogue ? 'Explore a shelf to find a place to start.' : 'Shelves will appear with the first catalogue.'}</p>
-      {hasCatalogue && <button type="button">Show shelves</button>}
-      <p role="status"></p>
-    </starting-shelves>
+    <pustak-shelves>
+      {shelves.map(shelf => <section class="shelf">
+        <h3>{shelf.title}</h3>
+        <p>{shelf.rule}</p>
+        <ul class="cover-grid">{shelf.ids.slice(0, 6).map(id => {
+          const book = links.get(id);
+          return book && <li><a dir="auto" href={`/book/?w=${encodeURIComponent(book.work)}`}>{book.title}</a></li>;
+        })}</ul>
+      </section>)}
+      {!shelves.length && <p>Shelves will appear with the first catalogue.</p>}
+    </pustak-shelves>
   </section>
-  <section id="picks" aria-labelledby="picks-heading">
+  <section aria-labelledby="picks-heading">
     <h2 id="picks-heading">Your picks</h2>
-    <div aria-live="polite" aria-relevant="additions text" id="pick-results"></div>
+    <p>Learns from your thumbs up and down during this visit.</p>
+    <pustak-sliders>
+      {(['gems', 'varied'] as const).map((name, i) => <div>
+        <label for={name}>{i ? 'Focused ... Varied' : 'Familiar ... Hidden gems'}</label>
+        <input id={name} name={name} type="range" min="0" max="1" step=".05" value="0" />
+        <output for={name}>0%</output>
+      </div>)}
+    </pustak-sliders>
+    <pustak-picks><p>Import your library or pick a few books to begin.</p></pustak-picks>
+  </section>
+  <section aria-labelledby="library-heading">
+    <h2 id="library-heading">Your library</h2>
+    <pustak-profile>
+      <p data-summary role="status"></p>
+      <details><summary>Your books</summary><ul data-books></ul></details>
+      <div data-unmatched></div>
+    </pustak-profile>
+  </section>
+  <section aria-labelledby="settings-heading">
+    <h2 id="settings-heading">Settings</h2>
+    <pustak-settings>
+      <label><input type="checkbox" /> No external requests</label>
+      <label>Theme <select><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <div class="actions">
+        <button type="button" data-export>Export my data</button>
+        <button type="button" data-remove>Delete everything</button>
+      </div>
+      <div data-confirm hidden>
+        <p>Delete your books, ratings and settings from this browser?</p>
+        <button type="button" data-cancel>Keep my data</button>
+        <button type="button" data-delete>Confirm deletion</button>
+      </div>
+      <p data-mode></p>
+      <p role="status"></p>
+    </pustak-settings>
   </section>
 </Base>
 <script>
-  import '../client/shelves.ts';
   import '../client/search-box.ts';
   import '../client/import-button.ts';
+  import '../client/pick-few.ts';
+  import '../client/sliders.ts';
+  import '../client/version-switch.ts';
+  import '../client/profile-list.ts';
+  import '../client/settings.ts';
+  import '../client/picks.ts';
 </script>
+<style is:global>
+  pustak-version { display: flex; flex-wrap: wrap; align-items: baseline; gap: .55rem; }
+  pustak-version p { max-width: 38ch; font-size: .95rem; }
+  pustak-sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 1.5rem; margin: 1.5rem 0; }
+  pustak-sliders > div { display: grid; grid-template-columns: 1fr auto; column-gap: .75rem; }
+  pustak-sliders label { grid-column: span 2; }
+  pustak-sliders input { width: 100%; accent-color: var(--accent); }
+  pustak-sliders output { min-width: 4ch; text-align: end; font-variant-numeric: tabular-nums; }
+  .picks-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(13rem, 100%), 1fr)); gap: 2rem 1.5rem; }
+  .picks-grid article { min-width: 0; overflow-wrap: anywhere; border-bottom: 2px solid var(--line); padding-bottom: 1rem; }
+  .picks-grid img { width: 100%; height: auto; aspect-ratio: 2/3; object-fit: contain; background: var(--card); }
+  .picks-grid h3 { font-family: var(--display); font-size: 1.35rem; margin: .8rem 0 0; }
+  .picks-grid p { margin: .25rem 0 .6rem; }
+  .votes, [data-books] li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .85rem; }
+  .votes button { padding-inline: .6rem; }
+  [data-books] { padding: 0; }
+  [data-books] span { flex: 1 1 14rem; overflow-wrap: anywhere; }
+  pustak-settings { display: grid; gap: .8rem; }
+  summary { cursor: pointer; }
+  html { scroll-behavior: auto; }
+</style>

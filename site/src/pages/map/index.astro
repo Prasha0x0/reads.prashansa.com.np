@@ -1,16 +1,74 @@
 ---
 import Base from '../../layouts/Base.astro';
 ---
-<Base title="Taste map" description="Explore how books form groups through the language of their titles, subjects and descriptions.">
+<Base title="Taste map" description="Explore groups of books with similar subjects and descriptions.">
   <h1>Taste map</h1>
-  <p>Books with similar subjects and descriptions sit close together on the map.</p>
-  <figure class="map-slot">
-    <canvas hidden id="taste-map" width="800" height="480" aria-label="Map of books grouped by their text">
-      A static view of the map appears here when a layout is available.
-    </canvas>
-    <picture id="map-fallback" hidden>
-      <img width="800" height="480" alt="Clusters of books in the catalogue, grouped by subject" />
-    </picture>
-    <figcaption>The first catalogue layout will appear here. In the meantime, explore the <a href="/#shelves-heading">starting shelves</a>.</figcaption>
-  </figure>
+  <p>Each point is a book. Books with similar subjects and descriptions sit close together.</p>
+  <pustak-map>
+    <div data-controls hidden>
+      <label for="find-map-book">Search to fly to a book</label>
+      <input id="find-map-book" type="search" autocomplete="off" />
+      <div data-results></div>
+      <p id="map-help">Drag to pan. Scroll or pinch to zoom. With the map focused, use the arrow keys
+        and + or - to explore. Tap a book or press Enter to open the selected book.</p>
+      <p><i class="reader-dot" aria-hidden="true"></i> Your books appear as larger green points.
+        Point colours show the clusters listed below.</p>
+    </div>
+    <p data-status role="status"></p>
+    <div data-stage hidden>
+      <canvas id="taste-map" tabindex="0" role="application" aria-label="Interactive taste map"
+        aria-describedby="map-help">Explore the cluster list below.</canvas>
+      <div data-labels aria-hidden="true"></div>
+      <div class="center-mark" aria-hidden="true"></div>
+    </div>
+    <img hidden id="map-fallback" alt="Static map of the catalogue, with a dot for each book and clusters in shades of grey."
+      width="1024" height="1024" />
+    <p data-book role="status"></p>
+    <details hidden>
+      <summary>Clusters and book counts</summary>
+      <ul data-clusters></ul>
+    </details>
+    <noscript><p>Enable JavaScript to explore the map, or browse the <a href="/#shelves-heading">starting shelves</a>.</p></noscript>
+  </pustak-map>
 </Base>
+
+<script>
+  import '../../client/map-page.ts';
+</script>
+
+<style>
+  pustak-map { display: block; }
+  [data-controls] label { display: block; font-weight: 650; margin-bottom: .35rem; }
+  input { width: min(100%, 32rem); }
+  [data-results] { display: grid; max-width: 32rem; gap: .3rem; }
+  [data-results] :global(button) { text-align: start; }
+  [data-stage] {
+    position: relative;
+    height: clamp(19rem, 60svh, 42rem);
+    background: var(--paper);
+    border: 1px solid var(--edge);
+  }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  canvas:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  [data-labels] { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+  [data-labels] :global(span) {
+    position: absolute; left: 0; top: 0; visibility: hidden;
+    background: var(--paper); color: var(--ink); padding: .1rem .35rem;
+    border-radius: var(--radius); font-size: .8rem; line-height: 1.3;
+    max-width: 13rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .center-mark { display: none; pointer-events: none; position: absolute; left: 50%; top: 50%;
+    transform: translate(-50%, -50%); width: 1rem; height: 1rem; border: 1px solid var(--ink);
+    border-radius: 50%; box-shadow: 0 0 0 1px var(--paper); }
+  canvas:focus-visible ~ .center-mark { display: block; }
+  [data-book] { min-height: 1.5em; }
+  [data-status]:empty { display: none; }
+  img { max-width: 100%; height: auto; }
+  [data-clusters] { columns: 15rem; list-style: none; padding: 0; }
+  [data-clusters] :global(li) { break-inside: avoid; padding-block: .2rem; }
+  .reader-dot, [data-clusters] :global(i) {
+    display: inline-block; width: .75rem; height: .75rem; margin-right: .45rem;
+    border-radius: 50%; background: var(--accent);
+  }
+</style>

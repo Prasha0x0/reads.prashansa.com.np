@@ -64,6 +64,7 @@ const navigation = [['/', 'Picks'], ['/map/', 'Map'], ['/how/', 'How it works'],
       </div>
     </footer>
     <script>
+      import '../client/register-sw.ts';
       const theme = document.querySelector<HTMLSelectElement>('#theme')!;
       theme.value = document.documentElement.dataset.theme ?? 'system';
       theme.hidden = false;

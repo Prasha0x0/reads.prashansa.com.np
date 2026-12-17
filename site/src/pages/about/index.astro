@@ -1,50 +1,67 @@
 ---
 import Base from '../../layouts/Base.astro';
 import fontLicence from '../../assets/fonts/OFL.txt?url';
+const repo = 'https://github.com/Prasha0x0/reads.prashansa.com.np';
 ---
-<Base title="About Pustak" description="Learn where Pustak keeps your reading data, who supplies the catalogue and how to request a removal.">
+<Base title="About Pustak" description="Find out what stays on your device, how to delete it and who supplies the books, covers and reading data.">
   <article>
     <h1>About Pustak</h1>
-    <p>Pustak means “book” in Nepali. It brings public book data to your browser so that you can find your next read privately.</p>
+    <p>Pustak means “book” in Nepali. It brings a public book catalogue to your browser
+      so you can find your next read.</p>
     <section>
-      <h2>Your library stays here</h2>
-      <p>This site has no account, analytics or cookies. The theme control saves your choice
-        in local storage in this browser. Selecting a library export in this build does not upload
-        it or save its contents.</p>
-      <p>The library feature is designed to keep matched books, ratings, shelves and settings in
-        this site's IndexedDB database. Reviews and private notes are discarded. Session votes
-        guide picks during the visit.</p>
-      <p>To delete local data, open your browser's site settings for this site and choose
-        <strong>Clear site data</strong>. This also removes the theme setting. Your original
-        library file stays on your device.</p>
+      <h2>Your library stays on this device</h2>
+      <p>Your browser reads your import and makes your picks. It sends no library file, profile,
+        rating, vote or search text to any server. Pustak has no account, analytics or cookies.</p>
+      <p>Your profile and settings use IndexedDB in this browser. The profile contains matched
+        books, shelves and ratings. The importer drops review text and private notes.
+        The site also keeps a copy of your theme choice in local storage.</p>
+      <p>A service worker keeps pages, site assets and downloaded model files in the browser cache.
+        You can open the saved pages offline. A feature that needs a file you have yet to download
+        needs a connection.</p>
+      <h3>External requests</h3>
+      <p>For a cover, your browser requests the cover ID from <code>covers.openlibrary.org</code>.
+        Open Library can redirect that request to the Internet Archive at <code>archive.org</code>.
+        On a book page, your browser can request an article summary from <code>en.wikipedia.org</code>
+        using the article title. Turn on <strong>No external requests</strong> in settings to stop
+        both kinds of request.</p>
+      <h3>Delete everything</h3>
+      <p>Close the Pustak tabs. In your browser's site settings, find this site and choose
+        <strong>Clear site data</strong> or <strong>Delete site data</strong>. This removes the
+        profile, settings, saved pages, model files and service worker for this site.
+        You keep the original library file.</p>
     </section>
     <section>
-      <h2>Data, art and licences</h2>
+      <h2>Credits and licences</h2>
       <p>The Internet Archive asserts no new rights over the Open Library data. It asks contributors
         to dedicate their contributions under <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>.
-        Wikidata uses CC0. Pustak releases its catalogue compilation, Open Library list baskets
-        without owner names, and Open Library popularity counts under CC0. Some descriptions
-        may come from publishers.</p>
-      <p>Files derived from Zygmunt Zajac's goodbooks-10k ratings use
+        Wikidata uses CC0. Pustak releases its catalogue compilation, public list baskets without
+        owner names, and Open Library popularity counts under CC0. Some book descriptions may come
+        from publishers.</p>
+      <p>Zygmunt Zajac supplies the goodbooks-10k ratings sample. Files derived from it use
         <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
-        Open Library supplies cover images by cover ID. Publishers and artists retain their rights.
-        Wikipedia summaries, when shown, use CC BY-SA 4.0 and link to the article.</p>
-      <p>The site code uses the <a href="https://github.com/Prasha0x0/reads.prashansa.com.np/blob/main/LICENSE">MIT licence</a>.
-        Manrope uses the <a href={fontLicence}>SIL Open Font License</a>.</p>
-      <p><a href="https://github.com/Prasha0x0/reads.prashansa.com.np/issues/new?template=removal.yml">Request a removal</a>
+        Cover images belong to their publishers and artists. Wikipedia summaries use CC BY-SA 4.0.
+        Each summary links to its article.</p>
+      <p>The site code uses the <a href={`${repo}/blob/main/LICENSE`}>MIT licence</a>.
+        Manrope and Noto Sans Devanagari use the SIL Open Font License.
+        Read the <a href={fontLicence}>Manrope licence</a>.</p>
+      <p><a href={`${repo}/issues/new?template=removal.yml`}>Request a removal</a>
         if a description, cover reference or other record needs attention.</p>
     </section>
     <section id="versions">
       <h2>Model versions and terms</h2>
-      <p>Use the open model for unrestricted model use. Its source data keeps the licences above.</p>
-      <p>The goodreads model trains on the UCSD Goodreads Book Graph. Its authors share the data for
-        academic use only and ask users to keep it out of redistributions. Pustak does not
-        redistribute the UCSD data. The weights and derived files are for research and personal,
-        non-commercial use. Whether the dataset terms cover trained weights is unsettled.</p>
-      <p>The dataset papers are <cite>Item Recommendation on Monotonic Behavior Chains</cite>
-        (Wan and McAuley, RecSys 2018) and <cite>Fine-Grained Spoiler Detection from Large-Scale Review Corpora</cite>
-        (Wan and colleagues, ACL 2019). Both are listed on the
-        <a href="https://mengtingwan.github.io/data/goodreads.html">Goodreads Book Graph dataset page</a>.</p>
+      <p>Choose the open model for unrestricted model use. Its source data keeps the licences above.</p>
+      <div id="goodreads">
+        <h3>Goodreads model</h3>
+        <p>Pustak trained this model on the UCSD Goodreads Book Graph. Its authors share the
+          data for academic use only and ask users to keep it out of redistributions.
+          Pustak does not redistribute the UCSD data. The weights and derived files are for
+          research and personal, non-commercial use. Whether the dataset terms cover trained
+          weights is unsettled.</p>
+        <p>The dataset papers are <cite>Item Recommendation on Monotonic Behavior Chains</cite>
+          (Wan and McAuley, RecSys 2018) and <cite>Fine-Grained Spoiler Detection from Large-Scale Review Corpora</cite>
+          (Wan and colleagues, ACL 2019). Read the citations on the
+          <a href="https://mengtingwan.github.io/data/goodreads.html">Goodreads Book Graph dataset page</a>.</p>
+      </div>
     </section>
   </article>
 </Base>

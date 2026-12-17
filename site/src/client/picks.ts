@@ -1,0 +1,201 @@
+import type { CatalogueRow, Pick } from '../lib/types.ts';
+import { activate, latest, profile, ready, settings, vote, type Result } from './store.ts';
+
+function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+class Picks extends HTMLElement {
+  private listeners = new AbortController();
+  private renderNumber = 0;
+  private pass = 0;
+  private external = false;
+  private voting = false;
+  private rows = new Map<number, CatalogueRow>();
+  private grid = element('div');
+  private notice = element('p');
+  private status = element('p');
+  private retry = element('button', 'Try picks again');
+
+  connectedCallback() {
+    this.listeners = new AbortController();
+    const { signal } = this.listeners;
+    this.grid.className = 'picks-grid';
+    this.status.setAttribute('role', 'status');
+    this.status.setAttribute('aria-live', 'polite');
+    this.retry.hidden = true;
+    this.replaceChildren(this.status, this.notice, this.retry, this.grid);
+    this.retry.onclick = () => {
+      this.retry.hidden = true;
+      if (latest) void this.render(latest);
+      void activate();
+    };
+    document.addEventListener('pustak:picks', e => void this.render((e as CustomEvent<Result>).detail), { signal });
+    document.addEventListener('pustak:settings-changed', () => {
+      if (latest && this.external !== settings.noExternal) void this.render(latest);
+    }, { signal });
+    document.addEventListener('pustak:score-progress', e => {
+      const { what, bytes, total } = (e as CustomEvent).detail;
+      if (!this.pass) this.status.textContent = `${what}${total ? ` (${Math.round(bytes / total * 100)}%)` : ''}`;
+    }, { signal });
+    document.addEventListener('pustak:score-error', e => this.error((e as CustomEvent).detail), { signal });
+    document.addEventListener('pustak:reset-picks', () => {
+      this.renderNumber++;
+      this.pass = 0;
+      this.voting = false;
+      this.grid.replaceChildren();
+      this.notice.textContent = '';
+      this.status.textContent = '';
+      this.retry.hidden = true;
+      delete this.dataset.pass;
+    }, { signal });
+    const interaction = () => {
+      for (const name of ['pointerdown', 'keydown', 'click', 'change']) {
+        window.removeEventListener(name, interaction, true);
+      }
+      void activate();
+    };
+    for (const name of ['pointerdown', 'keydown', 'click', 'change']) {
+      window.addEventListener(name, interaction, { signal, capture: true });
+    }
+    void ready.then(() => { if (latest && !signal.aborted) void this.render(latest); });
+  }
+
+  disconnectedCallback() {
+    this.listeners.abort();
+    this.renderNumber++;
+  }
+
+  private error(message: string) {
+    this.status.textContent = message;
+    this.retry.hidden = false;
+  }
+
+  private async render(result: Result) {
+    const ticket = ++this.renderNumber;
+    try {
+      const [{ getRows }, covers] = await Promise.all([
+        import('../lib/catalogue.ts'), import('../lib/cover.ts'),
+      ]);
+      const ids = new Set<number>();
+      for (const pick of result.picks) {
+        if (!this.rows.has(pick.id)) ids.add(pick.id);
+        for (const reason of pick.reasons) if (!this.rows.has(reason.book)) ids.add(reason.book);
+      }
+      if (ids.size) {
+        const rows = await getRows([...ids]);
+        for (const [id, row] of rows) this.rows.set(id, row);
+      }
+      if (ticket !== this.renderNumber) return;
+      const own = new Set(profile.books.map(book => book.id));
+      const active = document.activeElement?.closest<HTMLElement>('[data-action]');
+      const activeId = active?.closest<HTMLElement>('article')?.dataset.id;
+      const expanded = new Set([...this.grid.querySelectorAll('details[open]')].map(
+        node => node.closest('article')?.dataset.id,
+      ));
+      const positions = new Map<string, DOMRect>();
+      if (this.voting && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        for (const card of this.grid.querySelectorAll('article')) {
+          positions.set(card.dataset.id!, card.getBoundingClientRect());
+        }
+      }
+      this.external = settings.noExternal;
+      const fragment = document.createDocumentFragment();
+      for (const pick of result.picks) {
+        const row = this.rows.get(pick.id);
+        if (!row || own.has(row.id)) continue;
+        const title = row.title?.trim() || 'Untitled book';
+        const author = row.authors?.trim() || 'Author unknown';
+        const card = element('article');
+        card.dataset.id = String(row.id);
+        const image = element('img');
+        image.alt = '';
+        image.width = 144;
+        image.height = 216;
+        image.loading = 'lazy';
+        image.referrerPolicy = 'no-referrer';
+        const fallback = covers.typographicCover(title, author);
+        image.src = !settings.noExternal && row.coverId && row.coverId > 0
+          ? covers.coverUrl(row.coverId, 'M') : fallback;
+        image.onerror = () => { image.onerror = null; image.src = fallback; };
+        const link = element('a', title);
+        link.href = `/book/?w=${encodeURIComponent(row.work)}`;
+        link.dataset.action = 'book';
+        link.dir = 'auto';
+        const heading = element('h3');
+        heading.append(link);
+        const byline = element('p', author);
+        byline.dir = 'auto';
+        const why = this.reasons(row, pick, own);
+        why.open = expanded.has(card.dataset.id);
+        const actions = element('div');
+        actions.className = 'votes';
+        for (const reward of [1, 0] as const) {
+          const label = reward ? 'Thumbs up' : 'Thumbs down';
+          const button = element('button', label);
+          button.setAttribute('aria-label', `${label} for ${title}`);
+          button.dataset.action = reward ? 'up' : 'down';
+          button.onclick = () => {
+            this.voting = true;
+            const next = card.nextElementSibling ?? card.previousElementSibling;
+            card.remove();
+            (next?.querySelector<HTMLElement>(`[data-action="${button.dataset.action}"]`) ?? this.status).focus();
+            void vote(row.id, reward).catch(() => this.error('Your vote could not be saved.'));
+          };
+          actions.append(button);
+        }
+        card.append(image, heading, byline, why, actions);
+        fragment.append(card);
+      }
+      this.grid.replaceChildren(fragment);
+      if (activeId && active && this.contains(this.grid)) {
+        this.grid.querySelector<HTMLElement>(`[data-id="${Number(activeId)}"] [data-action="${active.dataset.action}"]`)?.focus({ preventScroll: true });
+      }
+      for (const card of this.grid.querySelectorAll('article')) {
+        const before = positions.get(card.dataset.id!);
+        if (!before) continue;
+        const after = card.getBoundingClientRect();
+        if (before.x !== after.x || before.y !== after.y) card.animate([
+          { transform: `translate(${before.x - after.x}px, ${before.y - after.y}px)` },
+          { transform: 'none' },
+        ], { duration: 150 });
+      }
+      this.voting = false;
+      this.notice.textContent = result.thin ? 'A few books to go on. Add more for more personal picks.' : '';
+      this.status.textContent = result.pass === 2 && (this.pass === 1 || this.pass === 0)
+        ? 'Picks refined with reading data' : `${this.grid.childElementCount} picks updated.`;
+      this.status.tabIndex = -1;
+      this.pass = result.pass;
+      this.dataset.pass = String(result.pass);
+      this.retry.hidden = true;
+    } catch {
+      if (ticket === this.renderNumber) this.error('Book details could not load.');
+    }
+  }
+
+  private reasons(row: CatalogueRow, pick: Pick, own: Set<number>) {
+    const details = element('details');
+    const summary = element('summary', 'Why this pick');
+    summary.dataset.action = 'why';
+    details.append(summary);
+    const list = element('ul');
+    const seen = new Set<number>();
+    const shared = new Set<string>();
+    for (const reason of pick.reasons) {
+      const other = this.rows.get(reason.book);
+      if (!other || !own.has(reason.book) || seen.has(reason.book)) continue;
+      seen.add(reason.book);
+      const kind = reason.kind === 'cf' ? 'readers like you also read it' : 'similar in content';
+      list.append(element('li', `${other.title || 'Untitled book'} (${kind})`));
+      for (const subject of other.subjects ?? []) if (row.subjects?.includes(subject)) shared.add(subject);
+      if (seen.size === 3) break;
+    }
+    details.append(list.childElementCount ? list : element('p', 'From the catalogue popularity prior.'));
+    if (shared.size) details.append(element('p', `Shared subjects: ${[...shared].join(', ')}`));
+    return details;
+  }
+}
+
+customElements.define('pustak-picks', Picks);

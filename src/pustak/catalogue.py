@@ -476,12 +476,91 @@ def build_catalogue(
     return stats
 
 
+def _catalogue_isbns(
+    works: list[str], existing: pl.Series, additions: pl.Series
+) -> pl.Series:
+    candidates = []
+    wanted = set()
+    for old, extra in zip(existing.to_list(), additions.to_list(), strict=True):
+        values = dict.fromkeys(
+            isbn for raw in (*(old or ()), *(extra or ())) if (isbn := resolve.normalize_isbn(raw))
+        )
+        candidates.append(list(values))
+        wanted.update(values)
+    owners = {}
+    if wanted:
+        owners = dict(
+            pl.scan_parquet(PROC / "index" / "isbn13.parquet")
+            .select("isbn13", "work")
+            .filter(pl.col("isbn13").is_in(list(wanted)))
+            .collect(engine="streaming")
+            .iter_rows()
+        )
+    return pl.Series("isbn13", [
+        [isbn for isbn in values if owners.get(isbn, work) == work]
+        for work, values in zip(works, candidates, strict=True)
+    ], dtype=STRINGS)
+
+
+def enrich_catalogue(path: Path = PROC / "catalogue.parquet", *, out: Path | None = None) -> dict:
+    path = Path(path)
+    dest = path if out is None else Path(out)
+    config = {"path": str(path), "out": str(dest)}
+    run = start_run("data", "shared", "wikidata-enrich", "data", config)
+    catalogue = pl.read_parquet(path)
+    works = catalogue["work"].to_list()
+    existing_ids = catalogue["goodreads_work_ids"].to_list()
+    pairs = [
+        (gr, work) for work, ids in zip(works, existing_ids, strict=True) for gr in (ids or [])
+    ]
+    items = wikidata.work_items(works, pairs)
+    items = catalogue.select("work").join(
+        items, on="work", how="left", maintain_order="left", validate="m:1"
+    )
+    qids = items.select(pl.concat_list("genre_qids", "series_qids").alias("qid"))
+    labels = wikidata.genre_labels(qids["qid"].explode().drop_nulls().unique().to_list())
+    english = dict(labels.filter(pl.col("lang") == "en").select("qid", "label").iter_rows())
+    genres = [
+        list(dict.fromkeys(english[q] for q in (ids or []) if english.get(q)))
+        for ids in items["genre_qids"].to_list()
+    ]
+    series = [english.get(ids[0]) if ids else None for ids in items["series_qids"].to_list()]
+    combined_ids = [
+        list(dict.fromkeys((old or []) + (extra or [])))
+        for old, extra in zip(existing_ids, items["gr_work_ids"].to_list(), strict=True)
+    ]
+    result = catalogue.with_columns(
+        items["qid"].alias("wikidata"),
+        items["enwiki"].alias("wikipedia_en"),
+        items["genre_qids"],
+        pl.Series("genres", genres, dtype=STRINGS),
+        pl.Series("series", series, dtype=pl.String),
+        pl.Series("goodreads_work_ids", combined_ids, dtype=IDS),
+        _catalogue_isbns(works, catalogue["isbn13"], items["isbn13"]),
+    )
+    counts = {
+        "with_qid": result["wikidata"].count(),
+        "with_genres": (result["genres"].list.len() > 0).sum(),
+        "with_wikipedia": result["wikipedia_en"].count(),
+        "with_series": result["series"].count(),
+    }
+    _atomic(result, dest)
+    run.log(**counts)
+    run.finish()
+    return counts
+
+
 def cli_catalogue(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="pustak catalogue")
     parser.add_argument("--n", type=int)
     parser.add_argument("--force-stage", action="store_true")
     parser.add_argument("--skip-wikidata", action="store_true")
+    parser.add_argument("--enrich-only", action="store_true")
     args = parser.parse_args(argv)
+    if args.enrich_only:
+        counts = enrich_catalogue()
+        print(f"Matched {counts['with_qid']} works to Wikidata.")
+        return 0
     cfg = CatalogueConfig.load()
     stats = build_catalogue(replace(
         cfg, n_target=cfg.n_target if args.n is None else args.n,

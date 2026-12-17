@@ -11,7 +11,7 @@
   "scripts": {
     "dev": "astro dev",
     "models": "node scripts/fetch-models.mjs",
-    "build": "node scripts/fetch-models.mjs && astro build && node scripts/build-headers.mjs",
+    "build": "node scripts/fetch-models.mjs && astro build && node scripts/build-sw.mjs && node scripts/build-headers.mjs",
     "preview": "wrangler dev",
     "check": "astro check",
     "verify": "astro check && npm run build && node scripts/check-links.mjs",

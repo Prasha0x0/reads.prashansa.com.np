@@ -1,0 +1,113 @@
+import { createHash } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
+
+test.use({ serviceWorkers: 'block', hasTouch: true });
+
+interface RecordEntry {
+  path: string;
+  bytes: number;
+  sha256: string;
+}
+interface TestManifest {
+  catalogue: { n: number };
+  versions: Record<string, { default: boolean; files: Record<string, RecordEntry[]> }>;
+}
+
+async function manifest(request: APIRequestContext): Promise<TestManifest> {
+  const response = await request.get('/models/manifest.json');
+  test.skip(response.status() === 404, 'No local model release at /models/manifest.json (404).');
+  expect(response.ok()).toBeTruthy();
+  return response.json();
+}
+
+function selected(m: TestManifest) {
+  const entry = Object.entries(m.versions).find(([, version]) => version.default);
+  if (!entry) throw new Error('Manifest is missing its default version');
+  return entry;
+}
+
+async function drawn(page: Page, n: number) {
+  await page.goto('/map/');
+  await expect.poll(() => page.evaluate(() => window.__pustakMap?.count)).toBe(n);
+}
+
+test('map_draws_n_points', async ({ page, request }) => {
+  const m = await manifest(request);
+  await drawn(page, m.catalogue.n);
+  await page.getByText('Clusters and book counts').click();
+  await expect(page.locator('[data-clusters] li').first()).toBeVisible();
+});
+
+test('tap_opens_book', async ({ page, request }) => {
+  const m = await manifest(request);
+  const record = selected(m)[1].files.map.find(file => file.path.endsWith('.bin'))!;
+  const response = await request.get(`/models/${record.path}`);
+  expect(response.ok()).toBeTruthy();
+  const binary = await response.body();
+  await drawn(page, m.catalogue.n);
+  const canvas = page.locator('#taste-map');
+  await canvas.scrollIntoViewIfNeeded();
+  const box = (await canvas.boundingBox())!;
+  const scale = 0.92 * Math.min(box.width, box.height) / 65535;
+  const x = (id: number) => box.x + box.width / 2 + (binary.readUInt16LE(32 + id * 6) - 32767.5) * scale;
+  const y = (id: number) => box.y + box.height / 2 - (binary.readUInt16LE(34 + id * 6) - 32767.5) * scale;
+  const tapX = Math.round(x(0));
+  const tapY = Math.round(y(0));
+  let nearest = 0;
+  let best = Infinity;
+  for (let id = 0; id < m.catalogue.n; id++) {
+    const distance = (x(id) - tapX) ** 2 + (y(id) - tapY) ** 2;
+    if (distance < best) {
+      nearest = id;
+      best = distance;
+    }
+  }
+  await page.touchscreen.tap(tapX, tapY);
+  await expect(page).toHaveURL(new RegExp(`/book/\\?id=${nearest}$`));
+});
+
+test('reader_books_highlighted', async ({ page, request }) => {
+  const m = await manifest(request);
+  await drawn(page, m.catalogue.n);
+  const setBooks = (ids: number[]) => page.evaluate(ids => {
+    const books = ids.map(id => ({ id, rating: 4, shelf: 'read', source: 'pick' }));
+    document.dispatchEvent(new CustomEvent('pustak:profile-changed', {
+      detail: { books, updated: new Date(0).toISOString() },
+    }));
+  }, ids);
+  await setBooks([0, 0, m.catalogue.n]);
+  await expect.poll(() => page.evaluate(() => window.__pustakMap?.highlighted)).toBe(1);
+  await setBooks([]);
+  await expect.poll(() => page.evaluate(() => window.__pustakMap?.highlighted)).toBe(0);
+});
+
+test('no_webgl2_shows_static_png', async ({ page, context, request }) => {
+  const m = await manifest(request);
+  const [version, model] = selected(m);
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+    'base64',
+  );
+  const path = `${version}/map.png`;
+  model.files.map = [
+    ...model.files.map.filter(file => !file.path.endsWith('.png')),
+    { path, bytes: png.length, sha256: createHash('sha256').update(png).digest('hex') },
+  ];
+  await context.route('**/models/manifest.json', route => route.fulfill({ json: m }));
+  await context.route(`**/models/${path}`, route => route.fulfill({ contentType: 'image/png', body: png }));
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = new Proxy(original, {
+      apply(target, canvas, args) {
+        return args[0] === 'webgl2' ? null : Reflect.apply(target, canvas, args);
+      },
+    });
+  });
+  await page.goto('/map/');
+  const image = page.locator('#map-fallback');
+  await expect(image).toBeVisible();
+  await expect(image).toHaveAttribute('src', `/models/${path}`);
+  await expect.poll(() => image.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBe(1);
+  await expect(page.locator('#taste-map')).toBeHidden();
+});

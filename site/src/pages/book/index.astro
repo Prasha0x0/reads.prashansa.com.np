@@ -1,39 +1,48 @@
 ---
 import Base from '../../layouts/Base.astro';
+import Cover from '../../components/Cover.astro';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 const available = existsSync(resolve('public/models/manifest.json'));
 ---
-<Base title="Book details" description="Read about a work in the shared Open Library catalogue.">
-  <article id="book" data-available={String(available)}>
-    <h1>Book details</h1>
-    <p id="book-status" role="status">Choose a title from a shelf or search for a book.</p>
-    <p id="book-subjects"></p>
-    <a href="/#book-search">Search books</a>
-  </article>
+<Base title="Book details" description="Read about a work in the shared catalogue and find related books.">
+  <pustak-book data-available={String(available)}>
+    <article>
+      <h1 data-title>Book details</h1>
+      <p data-status role="status">Choose a title from a shelf or search for a book.</p>
+      <a data-search-link href="/#book-search">Search books</a>
+      <div data-details hidden>
+        <div class="book-heading">
+          <Cover />
+          <div>
+            <p data-byline></p>
+            <p data-subjects class="muted"></p>
+            <div class="actions">
+              <button type="button" data-shelf="read">I've read it</button>
+              <button type="button" data-shelf="to_read">Want to read</button>
+            </div>
+          </div>
+        </div>
+        <section data-description hidden><h2>Description</h2><p></p></section>
+        <section data-wiki hidden><h2>From Wikipedia</h2><p></p></section>
+        <section data-cf><h2>Readers also loved</h2><p role="status"></p><ul></ul></section>
+        <section data-text><h2>Similar in content</h2><p role="status"></p><ul></ul></section>
+      </div>
+    </article>
+  </pustak-book>
 </Base>
-<script>
-  import { readCatalogue } from '../../client/catalogue.ts';
-  const work = new URLSearchParams(location.search).get('w');
-  const article = document.getElementById('book')!;
-  const status = document.getElementById('book-status')!;
-  if (work && !/^OL\d+W$/.test(work)) {
-    status.textContent = 'This book link has an unknown work key.';
-  } else if (work && article.dataset.available !== 'true') {
-    status.textContent = `${work} will be searchable when the catalogue is available.`;
-  } else if (work) {
-    status.textContent = `Looking up ${work}.`;
-    try {
-      const result = await readCatalogue({ type: 'book', work });
-      if (result.type === 'book' && result.book) {
-        const book = result.book;
-        article.querySelector('h1')!.textContent = book.title;
-        document.title = `${book.title} | Pustak`;
-        status.textContent = [book.authors?.join(', '), book.year].filter(Boolean).join(' · ');
-        document.getElementById('book-subjects')!.textContent = book.subjects?.join(', ') ?? '';
-      } else status.textContent = 'This work is missing from the catalogue.';
-    } catch {
-      status.textContent = 'The book could not load. Reload the page to try again.';
-    }
+<style>
+  pustak-book { display: block; }
+  .book-heading {
+    display: grid;
+    grid-template-columns: minmax(7rem, 15rem) minmax(0, 1fr);
+    align-items: start;
+    gap: var(--gutter);
   }
+  [data-description] p { white-space: pre-line; }
+  section { margin-block-start: var(--section); max-width: 70ch; }
+  @media (max-width: 34rem) { .book-heading { grid-template-columns: 1fr; } }
+</style>
+<script>
+  import '../../client/book-page.ts';
 </script>

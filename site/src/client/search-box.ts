@@ -1,43 +1,213 @@
-class BookSearch extends HTMLElement {
+import { bookLink, catalogueWorker, lookup } from './catalogue.ts';
+import type { CatalogueRow } from '../lib/types.ts';
+import type { SearchReply } from '../workers/search.ts';
+
+let nextId = 0;
+
+class PustakSearch extends HTMLElement {
+  private lifetime?: AbortController;
+
   connectedCallback() {
+    this.lifetime?.abort();
+    const lifetime = new AbortController();
+    this.lifetime = lifetime;
+    const { signal } = lifetime;
+    const prefix = `book-search-${++nextId}`;
+    if (!this.querySelector('form')) {
+      this.innerHTML = `<form role="search"><label>A book you love, or what you are in the mood for</label>
+        <div class="find-row"><input type="search" autocomplete="off"><button>Search</button></div>
+        </form><p role="status"></p><ul hidden></ul>`;
+    }
     const input = this.querySelector('input')!;
-    const status = this.querySelector<HTMLElement>('[role=status]')!;
     const list = this.querySelector('ul')!;
+    const status = this.querySelector<HTMLElement>('[role=status]')!;
+    input.id ||= prefix;
+    this.querySelector('label')!.htmlFor = input.id;
+    list.id = `${prefix}-list`;
+    list.setAttribute('role', 'listbox');
+    list.setAttribute('aria-label', 'Matching books');
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-controls', list.id);
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-expanded', 'false');
+
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    const selected = document.createElement('strong');
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.textContent = 'Add to my books';
+    actions.append(selected, add);
+    actions.hidden = true;
+    this.append(actions);
+    signal.addEventListener('abort', () => actions.remove(), { once: true });
+
+    let matches: CatalogueRow[] = [];
+    let active = -1;
+    let chosen: CatalogueRow | undefined;
+    let worker: Worker | undefined;
     let revision = 0;
-    input.addEventListener('input', () => {
+    let searching = false;
+    let partial = '';
+
+    function close() {
+      searching = false;
       revision++;
-      list.replaceChildren();
+      active = -1;
+      matches = [];
       list.hidden = true;
+      list.replaceChildren();
+      input.removeAttribute('aria-activedescendant');
+      input.setAttribute('aria-expanded', 'false');
+    }
+
+    function choose(index: number) {
+      const row = matches[index];
+      if (!row) return;
+      close();
+      chosen = row;
+      input.value = row.title;
+      selected.textContent = row.title;
+      const open = bookLink(row);
+      open.textContent = 'Open';
+      actions.replaceChildren(selected, add, open);
+      actions.hidden = false;
+      add.disabled = false;
       status.textContent = '';
-    });
-    this.querySelector('form')!.addEventListener('submit', async event => {
-      event.preventDefault();
-      const query = input.value.trim();
-      if (!query) return input.focus();
+      add.focus();
+    }
+
+    function highlight(index: number) {
+      active = index;
+      Array.from(list.children).forEach((item, i) => {
+        item.setAttribute('aria-selected', String(i === active));
+      });
+      const item = list.children[active];
+      if (item) {
+        input.setAttribute('aria-activedescendant', item.id);
+        item.scrollIntoView({ block: 'nearest' });
+      } else input.removeAttribute('aria-activedescendant');
+    }
+
+    function ask() {
+      worker?.postMessage({ type: 'query', q: input.value.trim(), limit: 12 });
+    }
+
+    async function receive({ data }: MessageEvent<SearchReply>) {
+      if (!searching || signal.aborted) return;
+      if (data.type === 'ready') {
+        if (data.level === 'full') partial = '';
+        ask();
+        return;
+      }
+      if (data.type === 'error') {
+        if (data.partial) partial = data.what;
+        status.textContent = data.what;
+        return;
+      }
+      if (data.type !== 'results' || data.q !== input.value.trim()) return;
       const current = ++revision;
-      list.replaceChildren();
-      list.hidden = true;
-      if (this.dataset.available !== 'true') {
+      try {
+        const ids = data.hits.map(hit => hit.id);
+        const rows = await lookup({ kind: 'rows', ids });
+        if (signal.aborted || current !== revision) return;
+        const activeId = matches[active]?.id;
+        matches = ids.flatMap(id => rows.get(id) ?? []);
+        list.replaceChildren(...matches.map((row, index) => {
+          const option = document.createElement('li');
+          option.id = `${prefix}-option-${row.id}`;
+          option.dataset.index = String(index);
+          option.setAttribute('role', 'option');
+          option.textContent = [row.title, row.authors, row.year].filter(Boolean).join(' · ');
+          return option;
+        }));
+        list.hidden = matches.length === 0;
+        input.setAttribute('aria-expanded', String(!list.hidden));
+        highlight(matches.findIndex(book => book.id === activeId));
+        const result = matches.length ? `${matches.length} matching books.` : 'No matching title.';
+        status.textContent = [result, partial].filter(Boolean).join(' ');
+      } catch {
+        if (current === revision) status.textContent = 'Matching books could not load. Try again.';
+      }
+    }
+
+    const search = () => {
+      close();
+      chosen = undefined;
+      actions.hidden = true;
+      status.textContent = '';
+      if (!input.value.trim()) return;
+      if (this.dataset.available === 'false') {
         status.textContent = 'Search will open with the first catalogue.';
         return;
       }
-      status.textContent = 'Looking for matching titles.';
+      searching = true;
       try {
-        const { readCatalogue, bookLink } = await import('./catalogue.ts');
-        const result = await readCatalogue({ type: 'search', query });
-        if (current !== revision || result.type !== 'search') return;
-        for (const book of result.books) {
-          const item = document.createElement('li');
-          item.append(bookLink(book));
-          list.append(item);
+        if (!worker) {
+          worker = catalogueWorker();
+          worker.addEventListener('message', receive, { signal });
+          worker.addEventListener('error', () => {
+            close();
+            worker = undefined;
+            status.textContent = 'Search could not load. Try again.';
+          }, { signal });
         }
-        list.hidden = !result.books.length;
-        status.textContent = result.books.length ? 'Matching titles' : 'No matching title. Try a book name.';
+        status.textContent = 'Looking for matching titles.';
+        worker.postMessage({ type: 'init' });
+        ask();
       } catch {
-        if (current === revision) status.textContent = 'Search could not load. Try again.';
+        status.textContent = 'Search could not open. Try again.';
       }
-    });
+    };
+
+    input.addEventListener('input', search, { signal });
+    this.querySelector('form')!.addEventListener('submit', event => {
+      event.preventDefault();
+      if (matches.length) choose(active < 0 ? 0 : active);
+      else search();
+    }, { signal });
+    input.addEventListener('keydown', event => {
+      if (event.isComposing) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        close();
+        status.textContent = '';
+      } else if (matches.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+        event.preventDefault();
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        highlight(active < 0 && step < 0 ? matches.length - 1 :
+          (active + step + matches.length) % matches.length);
+      }
+    }, { signal });
+    list.addEventListener('mousedown', event => event.preventDefault(), { signal });
+    list.addEventListener('click', event => {
+      const item = (event.target as Element).closest<HTMLElement>('[role=option]');
+      if (item) choose(Number(item.dataset.index));
+    }, { signal });
+    this.addEventListener('focusout', event => {
+      if (!this.contains(event.relatedTarget as Node | null)) close();
+    }, { signal });
+    add.addEventListener('click', async () => {
+      const row = chosen;
+      if (!row) return;
+      add.disabled = true;
+      try {
+        const { setBookShelf } = await import('./store.ts');
+        await setBookShelf(row.id, 'read', true);
+        if (chosen === row) status.textContent = `${row.title} is in your books.`;
+      } catch {
+        if (chosen === row) {
+          status.textContent = 'Your book could not be saved. Try again.';
+          add.disabled = false;
+        }
+      }
+    }, { signal });
+    close();
   }
+
+  disconnectedCallback() { this.lifetime?.abort(); }
 }
 
-customElements.define('book-search', BookSearch);
+customElements.define('pustak-search', PustakSearch);
+// Older static pages can still contain the original element name.
+customElements.define('book-search', class extends PustakSearch {});

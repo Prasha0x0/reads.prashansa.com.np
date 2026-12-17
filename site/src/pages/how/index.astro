@@ -3,20 +3,23 @@ import Base from '../../layouts/Base.astro';
 import scoreboard from '../../data/scoreboard.json';
 const repo = 'https://github.com/Prasha0x0/reads.prashansa.com.np';
 const tracks: Record<string, { hybrid?: Record<string, number | null>; baseline?: Record<string, number | null> }> = scoreboard.tracks;
+const metric = 'ndcg@20';
+const hasMetric = Object.values(tracks).some(track =>
+  Object.hasOwn(track.hybrid ?? {}, metric) || Object.hasOwn(track.baseline ?? {}, metric));
 function display(value: unknown) {
-  return typeof value === 'number' && Number.isFinite(value) ? String(value) : 'measured soon';
+  return typeof value === 'number' && Number.isFinite(value) ? String(value) : 'No result yet';
 }
 ---
-<Base title="How it works" description="Follow a book from the catalogue to a pick. See what the sliders change and how the picks are measured.">
+<Base title="How it works" description="See how Pustak uses your shelf, a mood or a vote to find books. Compare its picks with other methods.">
   <article>
     <h1>How it works</h1>
-    <p>Start with a book you love. Pustak looks for books that share something with it,
-      including books that the same readers have enjoyed. Your browser does the scoring.</p>
+    <p>Choose a book you love or import your library. Your browser compares your shelf with the
+      catalogue and puts the books you might like near the top of your list.</p>
     <section>
       <h2>From the catalogue to your shelf</h2>
       <p>Open Library supplies titles, authors, subjects and descriptions. Wikidata adds details
-        such as genre and series. The open version learns reading patterns from goodbooks-10k
-        ratings and books that appear together on Open Library lists.</p>
+        such as genre and series. The open version learns reading patterns from ratings and from
+        books that appear together on public lists.</p>
       <figure class="diagram">
         <svg viewBox="0 0 380 180" role="img" aria-labelledby="flow-title flow-desc">
           <title id="flow-title">How a pick gets its score</title>
@@ -32,41 +35,46 @@ function display(value: unknown) {
       </figure>
     </section>
     <section>
-      <h2>What adds up to a pick?</h2>
-      <p>The score adds three parts. The first looks for books that readers often put together.
-        The second compares the words in a book with the books on your shelf.
-        The third gives widely read books a starting advantage. A book you disliked can pull
-        a related title down the list. A reason for a pick points back to the books that helped it score.</p>
+      <h2>What affects a pick?</h2>
+      <p>Books gain points when readers often read them alongside books you like. They can
+        also gain points when their descriptions or subjects resemble those on your shelf.
+        Widely read books get a starting advantage. A low rating can move related books down
+        the list. Open “Why this pick” to see which books on your shelf contributed.</p>
       <h3>Familiar ... Hidden gems</h3>
       <p>Move toward Hidden gems to reduce the advantage that popular books get.</p>
       <h3>Focused ... Varied</h3>
-      <p>Move toward Varied to give a book more room if it differs from the picks already on your list.</p>
+      <p>Move toward Varied to make room for books that differ from the picks already on the list.</p>
       <h3>Feedback during a visit</h3>
-      <p>Pustak learns from your thumbs up and down during this visit. A contextual bandit uses
-        the features of the books you vote on to adjust the order. It sometimes tries a book
-        whose appeal is still uncertain.</p>
+      <p>Pustak learns from your thumbs up and down during this visit. Your votes change the
+        order of the picks. You may also see a book whose appeal is still uncertain.</p>
+    </section>
+    <section>
+      <h2>Search by mood</h2>
+      <p>Describe what you feel like reading. Choose “Find books in this mood” to search.
+        Your browser downloads the mood search files on first use. It compares your words with
+        the catalogue and lists books with a similar meaning. The words stay on your device.</p>
     </section>
     <section>
       <h2>How the picks compare</h2>
-      <p>We keep some books from each test reader's shelf out of view. NDCG@20 measures
-        whether a method puts those books near the top of its first twenty picks.
-        Each version competes against methods tuned on a separate set of readers.</p>
-      <table>
-        <caption>Test results for NDCG@20</caption>
-        <thead><tr><th scope="col">Version</th><th scope="col">Pustak</th><th scope="col">Best tuned baseline</th></tr></thead>
-        <tbody>
-          {['open', 'goodreads'].map(track => (
-            <tr><th scope="row">{track}</th><td>{display(tracks[track]?.hybrid?.['ndcg@20'])}</td>
-              <td>{display(tracks[track]?.baseline?.['ndcg@20'])}</td></tr>
-          ))}
-        </tbody>
-      </table>
+      <p>We hide some books from each test reader's shelf. A method scores higher when it puts
+        those books near the top of the list. We tune each method using a separate group of readers.</p>
+      {hasMetric ? (
+        <table>
+          <caption>Test results for {metric.toUpperCase()}</caption>
+          <thead><tr><th scope="col">Version</th><th scope="col">Pustak</th><th scope="col">Best tuned baseline</th></tr></thead>
+          <tbody>
+            {['open', 'goodreads'].map(track => (
+              <tr><th scope="row">{track}</th><td>{display(tracks[track]?.hybrid?.[metric])}</td>
+                <td>{display(tracks[track]?.baseline?.[metric])}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      ) : <p>This build has no published test scores.</p>}
     </section>
     <section>
       <h2>Limits and sources</h2>
       <p>A short shelf gives the scorer little to work with. A book with few readers depends
-        more on its text, and a sparse description gives fewer clues. The scoreboard shows
-        how each method does on books with little reading history.</p>
+        more on its text. A short or missing description gives fewer clues.</p>
       <div class="actions">
         <a href={repo}>Source code</a><a href={`${repo}/blob/main/SCOREBOARD.md`}>Scoreboard</a>
         <a href={`${repo}/tree/main/models/cards`}>Model cards</a>
