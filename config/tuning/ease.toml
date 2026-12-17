@@ -1,0 +1,9 @@
+[params.lam]
+type = "float"
+low = 1.0
+high = 5000.0
+log = true
+
+[params.min_weight]
+type = "categorical"
+choices = [2, 3, 4]

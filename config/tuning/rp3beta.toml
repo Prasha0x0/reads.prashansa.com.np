@@ -1,0 +1,19 @@
+[params.alpha]
+type = "float"
+low = 0.3
+high = 1.5
+
+[params.beta]
+type = "float"
+low = 0.0
+high = 1.0
+
+[params.k]
+type = "int"
+low = 20
+high = 1000
+log = true
+
+[params.min_weight]
+type = "categorical"
+choices = [2, 3, 4]

@@ -1,0 +1,18 @@
+[params.weighting]
+type = "categorical"
+choices = ["cosine", "bm25"]
+
+[params.k]
+type = "int"
+low = 10
+high = 1000
+log = true
+
+[params.shrink]
+type = "float"
+low = 0.0
+high = 200.0
+
+[params.min_weight]
+type = "categorical"
+choices = [2, 3, 4]

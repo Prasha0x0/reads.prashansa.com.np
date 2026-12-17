@@ -1,0 +1,26 @@
+[params.w_cf]
+type = "float"
+low = 0.0
+high = 1.0
+
+[params.w_txt]
+type = "float"
+low = 0.0
+high = 1.0
+
+[params.w_pop]
+type = "float"
+low = 0.0
+high = 0.5
+
+[params.k_neigh]
+type = "categorical"
+choices = [20, 30, 50]
+
+[params.dim]
+type = "categorical"
+choices = [64, 128, 256, 384]
+
+[params.cf]
+type = "categorical"
+choices = ["sansa", "ease", "rp3beta"]
