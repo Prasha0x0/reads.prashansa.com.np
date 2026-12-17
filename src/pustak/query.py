@@ -552,7 +552,8 @@ def cli_query(argv: list[str]) -> int:
     if args.build:
         with start_run("query", track, variant, "candidate", source | {"stage": "build"},
                        split_sha256=sha, seeds=[0]) as run:
-            run.log(**(size_metrics | build_stats), counts=build_stats)
+            stats = build_stats or {}
+            run.log(**(size_metrics | stats), counts=stats)
         if not args.eval:
             return 0
 

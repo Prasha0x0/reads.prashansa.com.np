@@ -35,11 +35,21 @@ which retains its source bytes.
 | `versions[t].default` | Boolean. Exactly one version has `true`. |
 | `versions[t].dim` | Integer width of the stored full vector |
 | `versions[t].params` | Hybrid settings. `cf` is the CF model name. `k_neigh` and `dim` are integers. `w_cf`, `w_txt`, `w_pop` and optional `w_gems` are numbers. A missing `w_gems` means zero. Use `params.dim` coordinates for full-pass fusion. |
+| `versions[t].params.weights` | Profile weight mode for CF and text. Values are `rating` and `binary`. The default for older manifests is `rating`. |
+| `versions[t].params.min_weight` | Inclusive split weight threshold in `binary` mode. Values are 2, 3 and 4. The default for older manifests is 2. |
+| `versions[t].params.prior_prec` | Optional positive precision of the zero-mean session prior. Defaults to 1. |
+| `versions[t].params.noise` | Optional positive observation standard deviation for session feedback. Defaults to 1. |
 | `versions[t].pop_max` | Maximum unscaled log popularity for this version |
 | `versions[t].files` | Object mapping group names to arrays of file records. Groups are `vec64`, `vec`, `vecscale`, `cf`, `pop`, `pca64`, `map`, `clusters` and `query`. |
 | `versions[t].runs` | Array of source run id strings |
 | `versions[t].card` | Model card URL string |
 | `previous` | Optional array of file records kept for readers of the previous release |
+
+Use a positive rating as the split weight. For unrated books, use 4 for `read`,
+3 for `current`, 2 for `to_read` and -1 for `dnf`. In `rating` mode, split
+values `[-1,1,2,3,4,5]` give profile weights `[-1,-1,0.2,0.4,0.8,1]`.
+In `binary` mode, use 1 at or above `min_weight` and 0 below it. Both modes
+exclude every profile book from the recommendations.
 
 Each file record has `path` (relative path string with `/` separators), `bytes`
 (integer) and `sha256` (lowercase hex string). Catalogue, description, full search,
@@ -55,7 +65,7 @@ files. Here `H` represents a full hash and `h` represents its ten-digit prefix.
   "schema":1,
   "built":"2026-12-17T00:00:00+00:00",
   "catalogue":{"n":1,"files":[{"path":"shared/catalogue.h.0.json","bytes":43,"sha256":"H","start":0,"rows":1}]},
-  "versions":{"open":{"default":true,"dim":384,"params":{"cf":"rp3beta","dim":256,"k_neigh":20,"w_cf":0.5,"w_txt":0.4,"w_pop":0.1},"pop_max":3.2,"files":{"vec":[{"path":"open/vec.h.0.bin","sha256":"H","bytes":416,"start":0,"rows":1}]},"runs":["example-run"],"card":"models/cards/encoder-open.md"}},
+  "versions":{"open":{"default":true,"dim":384,"params":{"cf":"rp3beta","dim":256,"k_neigh":20,"weights":"binary","min_weight":2,"w_cf":0.5,"w_txt":0.4,"w_pop":0.1},"pop_max":3.2,"files":{"vec":[{"path":"open/vec.h.0.bin","sha256":"H","bytes":416,"start":0,"rows":1}]},"runs":["example-run"],"card":"models/cards/encoder-open.md"}},
   "previous":[]
 }
 ```
@@ -129,7 +139,10 @@ gives all zeros. Versions with equal file bytes can share the same path.
 
 `pca64.<hash>.bin` has `R=64`. Subtract the mean vector from the full
 dequantised item vector. Take the dot product with each component row to get
-the 64 bandit features.
+the 64 bandit features. For session feedback, standardise the fused scores
+over the current top 2,000 candidates, using zero for a constant list. Add
+the dot product of the features and sampled session coefficients to this
+offset. A thumbs up supplies a response of +1 and a thumbs down supplies -1.
 
 `map.<hash>.bin` stores `[x,y,cluster]` for each work. Both axes range from
 0 through 65535. Positive y points up. `clusters.<hash>.json` is an array in

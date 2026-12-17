@@ -52,6 +52,16 @@ export function ridgePrior(features: Vector, targets: Vector, d = 64) {
   return solve(factor(gram, d), rhs);
 }
 
+export function fusedOffset(scores: Vector) {
+  const offset = Float64Array.from(scores);
+  if (!offset.length) return offset;
+  const mean = offset.reduce((sum, score) => sum + score, 0) / offset.length;
+  const variance = offset.reduce((sum, score) => sum + (score - mean) ** 2, 0) / offset.length;
+  const std = Math.sqrt(variance);
+  for (let i = 0; i < offset.length; i++) offset[i] = std ? (offset[i] - mean) / std : 0;
+  return offset;
+}
+
 export function seedStream(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
   return () => {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
@@ -93,9 +103,11 @@ export class LinTS {
     return (this.seed + 0.5) / 4294967296;
   }
 
-  sample(feats: Vector) {
+  sample(feats: Vector, offset?: Vector) {
     const d = this.d;
-    if (feats.length % d) throw new Error("Invalid feature matrix");
+    if (feats.length % d || (offset && offset.length !== feats.length / d)) {
+      throw new Error("Invalid bandit score dimensions");
+    }
     const lower = factor(this.a, d);
     const mean = solve(lower, this.b);
     const z = new Float64Array(d);
@@ -111,7 +123,7 @@ export class LinTS {
     for (let i = 0; i < scores.length; i++) {
       let sum = 0;
       for (let j = 0; j < d; j++) sum += feats[i * d + j] * mean[j];
-      scores[i] = sum;
+      scores[i] = (offset?.[i] ?? 0) + sum;
     }
     return scores;
   }

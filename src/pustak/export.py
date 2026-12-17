@@ -91,6 +91,7 @@ def _shared(writer: Writer, cat: pl.DataFrame) -> None:
     finished = _finished(cat)
     rows, search, descriptions = [], [], {}
     maps = {"isbn": defaultdict(dict), "gr": defaultdict(dict)}
+    ambiguous: dict[str, set[tuple[int, int]]] = {"isbn": set(), "gr": set()}
     titles: dict[str, int | None] = {}
     shelves = [[], [], []]
     for r in cat.iter_rows(named=True):
@@ -119,8 +120,10 @@ def _shared(writer: Writer, cat: pl.DataFrame) -> None:
                 else:
                     bucket = key % 64
                 mapping = maps[group][bucket]
+                # A key shared by two works cannot match reliably: drop it from the map
+                # (the import then falls back to the title and author key) and count it.
                 if mapping.setdefault(key, i) != i:
-                    raise ValueError(f"Ambiguous {group} key {key}")
+                    ambiguous[group].add((bucket, key))
         if year is not None and year < 1950:
             shelves[0].append((-finished[i], i))
         if r["south_asian"]:
@@ -140,6 +143,11 @@ def _shared(writer: Writer, cat: pl.DataFrame) -> None:
     order = np.argsort(-popularity, kind="stable")[:5000]
     writer.table("search-top5k", [search[i] for i in order])
     writer.table("titlekey", {k: v for k, v in titles.items() if v is not None})
+    for group, pairs in ambiguous.items():
+        for bucket, key in pairs:
+            maps[group][bucket].pop(key, None)
+        if pairs:
+            print(f"{group}: dropped {len(pairs)} keys shared by several works")
     for group, buckets in maps.items():
         for bucket, mapping in sorted(buckets.items()):
             keys = np.asarray(sorted(mapping), dtype="<u8")
@@ -218,20 +226,34 @@ def _version(
         tune = latest_tune_run(track, "pustak-hybrid")
         hp = tune["metrics"]["best_params"]
         ids.append(tune["id"])
-    hp = {"vectors": "finetuned"} | hp
+    defaults = {"vectors": "finetuned", "weights": "rating", "min_weight": 2}
+    hp = defaults | hp
+    if hp["weights"] not in ("rating", "binary") or hp["min_weight"] not in (2, 3, 4):
+        raise ValueError(f"Invalid {track} profile weighting settings")
     vectors = hp["vectors"]
     v = np.load(vector_path(track, vectors), mmap_mode="r")
     if v.ndim != 2 or len(v) != cat.height or v.shape[1] < 64:
         raise ValueError(f"Invalid {track} vector shape")
     matches = [
         rec for rec in records if rec["track"] == track and rec["kind"] == "slider"
-        and ({"vectors": "finetuned"} | rec["config"]).items() >= hp.items()
+        and (defaults | rec["config"]).items() >= hp.items()
         and "w_gems" in rec["config"]
     ]
     if matches:
         slider = max(matches, key=lambda rec: rec["finished"])
         hp["w_gems"] = slider["config"]["w_gems"]
         ids.append(slider["id"])
+    bandit_runs = [
+        r for r in records if r["track"] == track and r["kind"] == "bandit"
+        and r["config"].get("offset") == "fused_zscore"
+        and r["config"].get("grid_part") == "val"
+        and r["config"].get("hybrid_run") in ids
+    ]
+    if bandit_runs:
+        bandit_run = max(bandit_runs, key=lambda r: (r["finished"], r["id"]))
+        for key in ("prior_prec", "noise"):
+            hp.setdefault(key, bandit_run["config"][key])
+        ids.append(bandit_run["id"])
     dim, cf, k = hp["dim"], hp["cf"], hp["k_neigh"]
     if not 64 <= dim <= v.shape[1] or cf not in ("rp3beta", "ease", "sansa") or not 1 <= k <= 255:
         raise ValueError(f"Invalid {track} hybrid parameters")

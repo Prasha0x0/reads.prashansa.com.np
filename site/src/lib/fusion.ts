@@ -19,13 +19,17 @@ export interface FusionData extends VectorTable {
 export interface ReasonWeights { cf: number; text: number }
 
 const f32 = Math.fround;
+const shelfWeight = { read: 4, current: 3, to_read: 2, dnf: -1 } as const;
+const ratingWeight = [0, -1, 0.2, 0.4, 0.8, 1];
 
-export function profileWeights(books: ProfileBook[], n: number): WeightedBook[] {
+export function profileWeights(books: ProfileBook[], n: number,
+                               mode: FusionParams["weights"] = "rating", minWeight = 2): WeightedBook[] {
   const weights = new Map<number, number>();
   for (const b of books) {
     if (!Number.isInteger(b.id) || b.id < 0 || b.id >= n) continue;
-    const weight = b.shelf === "dnf" ? -1 : [0, -1, -0.5, 0.4, 0.8, 1][b.rating] ||
-      ({ read: 0.6, current: 0.4, to_read: 0.2 } as const)[b.shelf];
+    const split = b.rating > 0 ? b.rating : shelfWeight[b.shelf];
+    const weight = mode === "binary" ? Number(split >= minWeight) :
+      split === -1 ? -1 : ratingWeight[split];
     weights.set(b.id, f32(weight));
   }
   return Array.from(weights, ([id, weight]) => ({ id, weight })).sort((a, b) => a.id - b.id);
@@ -92,9 +96,9 @@ export function fusedScores(profile: WeightedBook[], data: FusionData, params: F
                             gems = 0, mask?: Uint8Array, reasons?: ReasonWeights) {
   const { rows, dim, cols, values, inverse } = data;
   const scores = norm(data.pop, mask);
+  const popularity = f32(params.w_pop - gems * (params.w_gems ?? 0));
   if (reasons) { reasons.cf = 0; reasons.text = 0; }
   if (profile.some(p => p.weight > 0)) {
-    const popularity = f32(params.w_pop - gems * (params.w_gems ?? 0));
     for (let i = 0; i < rows; i++) scores[i] *= popularity;
     const term = new Float32Array(rows);
     function add(weight: number) {
@@ -124,6 +128,8 @@ export function fusedScores(profile: WeightedBook[], data: FusionData, params: F
       const multiplier = add(params.w_txt);
       if (reasons) reasons.text = multiplier * factor;
     }
+  } else if (params.weights === "binary" && params.w_cf > 0 && !params.w_txt && !popularity) {
+    scores.fill(0);
   }
   if (mask) for (let i = 0; i < rows; i++) if (!mask[i]) scores[i] = -Infinity;
   for (const p of profile) scores[p.id] = -Infinity;

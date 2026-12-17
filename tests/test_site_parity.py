@@ -8,18 +8,18 @@ from pathlib import Path
 from shutil import copyfile
 
 import numpy as np
-from scipy.sparse import csr_matrix
+from scipy.sparse import csr_matrix, vstack
 
 from pustak import artifacts as wire
 from pustak.encoder import quantize_int8
 from pustak.export import Writer, json_bytes
 from pustak.fusion import (
     FusionWeights,
-    Profile,
     explain,
     fused_scores,
     item_directions,
     mmr,
+    profile_from_row,
     ranked_ids,
 )
 
@@ -50,8 +50,6 @@ def build(root: Path) -> None:
     )
     for part, (start, data) in enumerate(wire.csr_parts(matrix, limit=550)):
         writer.put("cf", data, "bin", f".{part}", start=start, rows=wire.unpack(data, "cf")[0])
-    from scipy.sparse import vstack
-
     decoded = vstack(
         [wire.read_csr(root / r["path"]) for r in writer.groups["cf"]], format="csr"
     )
@@ -62,57 +60,60 @@ def build(root: Path) -> None:
     writer.groups["pop"] = [shared.put("pop", wire.pack("pop", n, 1, popularity.tobytes()), "bin")]
     pca = np.vstack([np.eye(64, width), np.zeros(width)]).astype("<f4")
     writer.put("pca64", wire.pack("pca64", 64, width, pca.tobytes()), "bin")
-    w = FusionWeights(0.48, 0.67, 0.21, 3, 80, 0.38)
-    version = {
-        "default": True, "dim": width, "params": asdict(w) | {"cf": "rp3beta"},
-        "pop_max": maximum, "files": writer.groups, "runs": [], "card": "",
-    }
+    rating = FusionWeights(0.48, 0.67, 0.21, 3, 80, 0.38)
+    binary = replace(rating, weights="binary", min_weight=4, w_txt=0.1)
     rows = [[i, f"OL{i}W", f"Book {i}", "", None, None, None, [], None] for i in range(n)]
     catalogue = shared.table("catalogue", rows, ".0", start=0, rows=n)
+    versions = {
+        track: {
+            "default": track == "open", "dim": width, "params": asdict(w) | {"cf": "rp3beta"},
+            "pop_max": maximum, "files": writer.groups, "runs": [], "card": "",
+        }
+        for track, w in (("open", rating), ("goodreads", binary))
+    }
     manifest = {
         "schema": 1, "built": "2026-12-17T00:00:00+00:00",
-        "catalogue": {"n": n, "files": [catalogue]}, "versions": {
-            "open": version, "goodreads": version | {
-                "default": False, "params": version["params"] | {"w_txt": 0.1},
-            },
-        },
+        "catalogue": {"n": n, "files": [catalogue]}, "versions": versions,
     }
     (root / "manifest.json").write_bytes(json_bytes(manifest))
-    cases = []
-    ratings = [5, 4, 3, 2, 1, 0, 0, 0]
-    shelves = ["read"] * 6 + ["current", "to_read"]
-    weights = [1.0, 0.8, 0.4, -0.5, -1.0, 0.6, 0.4, 0.2]
+    ratings = [5, 4, 3, 2, 1, 0, 0, 0, 0]
+    shelves = ["read"] * 6 + ["current", "to_read", "dnf"]
+    split_values = np.array([5, 4, 3, 2, 1, 4, 3, 2, -1], dtype=np.int8)
+    cases: dict[str, list[dict]] = {"rating": [], "binary": []}
     for case in range(20):
         count = case % 8
         items = np.sort(rng.choice(n, count, replace=False))
-        tags = [(case + j) % 8 for j in range(count)]
+        tags = [(case + j) % len(ratings) for j in range(count)]
         if case == 1:
             tags = [4]
-        profile = Profile(items, [weights[tag] for tag in tags])
+        row = csr_matrix((split_values[tags], items, [0, count]), shape=(1, n))
         books = [
             {"id": int(i), "shelf": shelves[t], "rating": ratings[t], "source": "import"}
             for i, t in zip(items, tags, strict=True)
         ]
         gems = (case % 5) / 4
         varied = 0.4 if count >= 3 and case % 3 == 0 else 0
-        entry = {"profile": books, "settings": {"gems": gems, "varied": varied, "k": 50}}
-        for key, vec, scale, params in (
-            ("first", prefix, factors, replace(w, dim=64, w_cf=0)),
-            ("full", q, scales, w),
-        ):
-            scores = fused_scores(profile, decoded, vec, scale, pop, params, gems)
-            order = ranked_ids(ids, scores, 50)
-            if varied:
-                directions = item_directions(vec, scale, params.dim)
-                order = mmr(ids, scores, directions, 1 - 0.7 * varied, 50)
-            entry[key] = order.tolist()
-            assert len(order) == 50
-            reasons = explain(int(order[0]), profile, decoded, vec, w=params, scale=scale)
-            entry[f"{key}Reasons"] = [
-                asdict(reason) | {"amount": round(reason.amount, 5)} for reason in reasons
-            ]
-        cases.append(entry)
-    (root / "profiles.json").write_bytes(json_bytes(cases))
+        for w in (rating, binary):
+            profile = profile_from_row(row, w.weights, w.min_weight)
+            entry = {"profile": books, "settings": {"gems": gems, "varied": varied, "k": 50}}
+            for key, vec, scale, params in (
+                ("first", prefix, factors, replace(w, dim=64, w_cf=0)),
+                ("full", q, scales, w),
+            ):
+                scores = fused_scores(profile, decoded, vec, scale, pop, params, gems)
+                order = ranked_ids(ids, scores, 50)
+                if varied:
+                    directions = item_directions(vec, scale, params.dim)
+                    order = mmr(ids, scores, directions, 1 - 0.7 * varied, 50)
+                entry[key] = order.tolist()
+                assert len(order) == 50
+                reasons = explain(int(order[0]), profile, decoded, vec, w=params, scale=scale)
+                entry[f"{key}Reasons"] = [
+                    asdict(reason) | {"amount": round(reason.amount, 5)} for reason in reasons
+                ]
+            cases[w.weights].append(entry)
+    (root / "profiles.json").write_bytes(json_bytes(cases["rating"]))
+    (root / "profiles-binary.json").write_bytes(json_bytes(cases["binary"]))
 
 
 def snapshot(root: Path) -> dict[Path, bytes]:

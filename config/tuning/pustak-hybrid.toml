@@ -24,3 +24,11 @@ choices = [64, 128, 256, 384]
 [params.cf]
 type = "categorical"
 choices = ["sansa", "ease", "rp3beta"]
+
+[params.weights]
+type = "categorical"
+choices = ["rating", "binary"]
+
+[params.min_weight]
+type = "categorical"
+choices = [2, 3, 4]

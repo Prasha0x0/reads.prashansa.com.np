@@ -54,6 +54,8 @@ export interface FusionParams {
   w_txt: number;
   w_pop: number;
   w_gems?: number;
+  weights?: "rating" | "binary";
+  min_weight?: number;
   prior_prec?: number;
   noise?: number;
 }

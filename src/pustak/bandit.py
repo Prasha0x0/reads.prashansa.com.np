@@ -23,7 +23,6 @@ from pustak.vectors import vector_path
 
 STEPS = (5, 10, 20)
 CANDIDATE_LIMIT = 2000
-RIDGE = 1.0
 type ScoreFn = Callable[[csr_matrix], np.ndarray]
 
 
@@ -53,9 +52,9 @@ class LinTS:
         return cho_solve(cho_factor(self.A, lower=True), self.b)
 
     def sample_scores(self, cands_feats: np.ndarray) -> np.ndarray:
+        """Draw the feature contribution to add to the fused offset."""
         lower, _ = cho_factor(self.A, lower=True, check_finite=False)
         mean = cho_solve((lower, True), self.b, check_finite=False)
-        # A = L L.T, so L.T delta = z gives covariance inv(A).
         delta = solve_triangular(
             lower, self.rng.standard_normal(self.d), lower=True, trans="T", check_finite=False
         )
@@ -75,10 +74,10 @@ class Greedy(LinTS):
 
 
 class NoUpdate(LinTS):
-    """Keep the input candidates in their original fused-score order."""
+    """Keep the fused offset for every candidate."""
 
     def sample_scores(self, cands_feats: np.ndarray) -> np.ndarray:
-        return -np.arange(len(cands_feats), dtype=np.float64)
+        return np.zeros(len(cands_feats), dtype=np.float64)
 
     def update(self, feat: np.ndarray, reward: float) -> None:
         pass
@@ -152,23 +151,30 @@ def _candidates(scores: np.ndarray, candidates: np.ndarray, row: csr_matrix) -> 
     return ids[np.lexsort((ids, -scores[ids]))]
 
 
+def _offset(scores: np.ndarray) -> np.ndarray:
+    values = np.asarray(scores, dtype=np.float64)
+    if not values.size:
+        return values.copy()
+    std = values.std()
+    return (values - values.mean()) / std if std else np.zeros_like(values)
+
+
 def _play(
     policy: LinTS,
     features: np.ndarray,
-    mu0: np.ndarray,
+    offset: np.ndarray,
     relevant: np.ndarray,
     steps: Sequence[int],
 ) -> dict[str, int]:
-    policy.reset(mu0)
     shown = np.zeros(len(features), dtype=bool)
     rewards = np.zeros(max(steps), dtype=np.int32)
     for turn in range(min(len(rewards), len(features))):
-        scores = policy.sample_scores(features)
+        scores = offset + policy.sample_scores(features)
         scores[shown] = -np.inf
         pick = int(np.argmax(scores))
         shown[pick] = True
         rewards[turn] = relevant[pick]
-        policy.update(features[pick], float(rewards[turn]))
+        policy.update(features[pick], 1.0 if relevant[pick] else -1.0)
     cumulative = rewards.cumsum()
     result = {}
     for step in steps:
@@ -202,22 +208,20 @@ def _simulate_many(
     rng = np.random.default_rng(seed)
     rows = rng.choice(foldin.shape[0], min(users, foldin.shape[0]), replace=False)
     d = features.shape[1]
-    ridge = RIDGE * np.eye(d)
     records: dict[str, list[dict]] = {name: [] for name in factories}
-    # Each reader uses many small solves and matrix-vector products.
     with threadpool_limits(limits=1, user_api="blas"):
         for index in rows:
             row = foldin.getrow(index)
             scores = np.asarray(score_fn(row))
             ids = _candidates(scores, candidates, row)
             x = features[ids].astype(np.float64)
-            mu0 = cho_solve(cho_factor(x.T @ x + ridge, lower=True), x.T @ scores[ids])
+            offset = _offset(scores[ids])
             target = holdout.getrow(index)
             relevant = np.isin(ids, target.indices[target.data > 0])
             policy_seed = int(rng.integers(2**32))
             for name, factory in factories.items():
                 policy = factory(d=d, seed=policy_seed)
-                counts = _play(policy, x, mu0, relevant, steps)
+                counts = _play(policy, x, offset, relevant, steps)
                 records[name].append({"row": int(index), **counts})
     return {name: pl.DataFrame(items) for name, items in records.items()}
 
@@ -267,6 +271,7 @@ def _cached_settings(track: str, sha: str, hybrid_id: str) -> dict | None:
         and run.get("split_sha256") == sha
         and run["config"].get("hybrid_run") == hybrid_id
         and run["config"].get("grid_part") == "val"
+        and run["config"].get("offset") == "fused_zscore"
         and not run.get("error")
     )
     latest = max(runs, key=lambda run: (run["finished"], run["id"]), default=None)
@@ -299,7 +304,7 @@ def cli_bandit_sim(argv: list[str]) -> int:
     features = _features(track, args.seed, None, save=True, vectors=vectors)
     trials = []
     if cached is None:
-        settings = list(product((0.1, 1.0, 10.0), (0.1, 0.5, 1.0)))
+        settings = list(product((1, 10, 100, 1000), (0.5, 1, 2)))
         factories = {
             str(i): partial(LinTS, prior_prec=precision, noise=noise)
             for i, (precision, noise) in enumerate(settings)
@@ -332,7 +337,7 @@ def cli_bandit_sim(argv: list[str]) -> int:
         foldin, holdout, candidates, features, scorer, STEPS, args.users, args.seed,
     )
     config = {
-        **vars(args), **hp, "grid_part": "val", "hybrid_run": tune["id"], "ridge": RIDGE,
+        **vars(args), **hp, "grid_part": "val", "hybrid_run": tune["id"], "offset": "fused_zscore",
         "candidate_limit": CANDIDATE_LIMIT, "grid_objective": "thompson.hit@10", "vectors": vectors,
     }
     run = start_run(

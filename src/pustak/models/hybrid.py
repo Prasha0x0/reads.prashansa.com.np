@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import copy
 from dataclasses import replace
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import polars as pl
@@ -42,6 +43,8 @@ class Hybrid(BaseRecommender):
         cf: str = "sansa",
         vectors: str = "finetuned",
         w_gems: float = 0.0,
+        weights: Literal["rating", "binary"] = "rating",
+        min_weight: int = 2,
         logpop: np.ndarray | None = None,
         candidates: np.ndarray | None = None,
         train_user_rows: int | None = None,
@@ -51,6 +54,8 @@ class Hybrid(BaseRecommender):
         from pustak.encoder import quantize_int8
         from pustak.models.ease import TooLarge
 
+        if weights not in ("rating", "binary") or min_weight not in (2, 3, 4):
+            raise ValueError("Invalid profile weighting settings")
         filename = vector_path(track, vectors)
         directory = Path(split_dir) if split_dir is not None else paths.PROC / f"split-{track}"
         if candidates is None:
@@ -81,7 +86,7 @@ class Hybrid(BaseRecommender):
         }
         self.S = collaborative.load_or_build_S(track, cf, k_neigh, train, fit_context=context)
         self.logpop = np.asarray(logpop, dtype=np.float32)
-        self.w = FusionWeights(w_cf, w_txt, w_pop, k_neigh, dim, w_gems)
+        self.w = FusionWeights(w_cf, w_txt, w_pop, k_neigh, dim, w_gems, weights, min_weight)
         self.gems = self.varied = 0.0
 
     def with_sliders(self, *, gems: float, varied: float, w_gems: float) -> Hybrid:

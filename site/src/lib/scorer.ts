@@ -1,5 +1,5 @@
 import { readCfRow, readHeader, readPca64, readPop, readVec, readVec64, readVecScale } from "./artifacts.ts";
-import { LinTS, ridgePrior, seedStream } from "./bandit.ts";
+import { fusedOffset, LinTS, seedStream } from "./bandit.ts";
 import { dotRows, dotVector, explain, fusedScores, mmr, prepare, profileWeights, topK } from "./fusion.ts";
 import type { FusionData, WeightedBook } from "./fusion.ts";
 import { createManifestClient, fileRecord, ManifestChanged } from "./manifest.ts";
@@ -125,10 +125,10 @@ export function createScorer(send: (msg: ScoreReply) => void, request?: typeof f
     const ids = topK(scores, 2000);
     const features = new Float32Array(ids.length * 64);
     ids.forEach((id, i) => features.set(feature(c, id), i * 64));
+    const offset = fusedOffset(ids.map(id => scores[id]));
     const policy = new LinTS(64, c.model.params.prior_prec, c.model.params.noise, nextSeed?.());
-    policy.reset(ridgePrior(features, Float32Array.from(ids, id => scores[id])));
-    for (const [id, reward] of feedback) policy.update(feature(c, id), reward);
-    const sampled = policy.sample(features);
+    for (const [id, reward] of feedback) policy.update(feature(c, id), reward === 1 ? 1 : -1);
+    const sampled = policy.sample(features, offset);
     scores.fill(-Infinity);
     ids.forEach((id, i) => { if (!feedback.has(id)) scores[id] = sampled[i]; });
   }
@@ -138,7 +138,9 @@ export function createScorer(send: (msg: ScoreReply) => void, request?: typeof f
     for (const pass of [1, 2] as const) {
       const d = await vectors(c, pass === 1);
       if (pass === 2) {
-        for (const b of p) if (!d.cf.has(b.id)) d.cf.set(b.id, await neighbours(c, b.id));
+        for (const b of p) {
+          if (b.weight && !d.cf.has(b.id)) d.cf.set(b.id, await neighbours(c, b.id));
+        }
       }
       const params = pass === 1 ? { ...c.model.params, dim: 64, w_cf: 0 } : c.model.params;
       const weights = { cf: 0, text: 0 };
@@ -173,7 +175,7 @@ export function createScorer(send: (msg: ScoreReply) => void, request?: typeof f
         break;
       case "recommend":
         profile = msg.profile;
-        await recommend(c, profileWeights(profile, n), msg);
+        await recommend(c, profileWeights(profile, n, c.model.params.weights, c.model.params.min_weight), msg);
         break;
       case "feedback":
         feedback.set(msg.id, msg.reward);
@@ -198,7 +200,7 @@ export function createScorer(send: (msg: ScoreReply) => void, request?: typeof f
         const dim = Math.min(msg.vector.length, full.cols);
         if (!dim) throw new Error("Empty vibe vector");
         const d = dim === full.dim ? full : prepare(full, dim, full.pop);
-        const p = profileWeights(profile, n);
+        const p = profileWeights(profile, n, c.model.params.weights, c.model.params.min_weight);
         const scores = dotVector(d, msg.vector, new Float32Array(n));
         for (const b of p) scores[b.id] = -Infinity;
         post({ type: "picks", pass: 2, thin: p.length < 5,

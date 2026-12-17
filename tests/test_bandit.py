@@ -6,29 +6,50 @@ import numpy as np
 import pytest
 from scipy.sparse import csr_matrix
 
-from pustak.bandit import Greedy, LinTS, NoUpdate, fit_pca, simulate
+from pustak.bandit import Greedy, LinTS, NoUpdate, _offset, _play, fit_pca, simulate
 
 
 @pytest.mark.parametrize("policy_type", [Greedy, LinTS])
-def test_update_moves_mean_towards_reward(policy_type: type[LinTS]) -> None:
+@pytest.mark.parametrize("reward", [1.0, -1.0])
+def test_update_moves_mean_towards_reward(policy_type: type[LinTS], reward: float) -> None:
     policy = policy_type(d=2, prior_prec=2.0, noise=0.5, seed=7)
-    prior = np.array([0.1, -0.2])
+    np.testing.assert_array_equal(policy.mean, np.zeros(2))
     x = np.array([1.0, 0.5])
-    policy.reset(prior)
-    policy.update(x, 1.0)
+    policy.update(x, reward)
     expected_a = 2 * np.eye(2) + 4 * np.outer(x, x)
-    expected_b = 2 * prior + 4 * x
+    expected_b = 4 * reward * x
     np.testing.assert_allclose(policy.A, expected_a)
     np.testing.assert_allclose(policy.b, expected_b)
     np.testing.assert_allclose(policy.mean, np.linalg.solve(expected_a, expected_b))
-    assert prior @ x < policy.mean @ x < 1
-    policy.reset(prior)
-    np.testing.assert_allclose(policy.mean, prior)
+    assert 0 < reward * (policy.mean @ x) < 1
+    policy.reset(np.zeros(2))
+    np.testing.assert_array_equal(policy.mean, np.zeros(2))
+
+
+def test_offset_preserves_initial_ranking_and_stays_fixed() -> None:
+    # Identical features cannot encode the score gaps or distinguish the two leaders.
+    x = np.ones((4, 1))
+    scores = np.array([12, 4, 12, -3])
+    offset = _offset(scores)
+    np.testing.assert_allclose(offset, (scores - scores.mean()) / scores.std())
+    np.testing.assert_array_equal(_offset(np.ones(3)), np.zeros(3))
+    none = NoUpdate(d=1)
+    greedy = Greedy(d=1)
+    np.testing.assert_array_equal(offset + greedy.sample_scores(x), offset + none.sample_scores(x))
+    draw = LinTS(d=1, seed=8).sample_scores(x)
+    np.testing.assert_allclose(np.diff(offset + draw), np.diff(offset))
+    assert draw[0] != 0
+    relevant = np.array([False, False, True, False])
+    for policy in (none, greedy):
+        counts = _play(policy, x, offset, relevant, (1, 2))
+        assert counts["hits@1"] == 0 and counts["hits@2"] == 1
+    # The miss and hit supplied equal and opposite feedback on the same feature.
+    np.testing.assert_array_equal(greedy.b, [0.0])
+    np.testing.assert_array_equal(greedy.A, [[3.0]])
 
 
 def _world() -> tuple[SimpleNamespace, np.ndarray, np.ndarray]:
     readers, items = 24, 32
-    # Items in the second group have reward one. The fused ranking ties all items.
     groups = np.repeat([0, 1], items // 2)
     vectors = np.eye(2, dtype=np.float32)[groups]
     foldin = csr_matrix((readers, items), dtype=np.float32)
@@ -42,10 +63,10 @@ def _world() -> tuple[SimpleNamespace, np.ndarray, np.ndarray]:
 def test_no_update_policy_is_static() -> None:
     policy = NoUpdate(d=2)
     x = np.array([[0.0, 1.0], [1.0, 0.0], [0.5, 0.5]])
-    policy.reset(np.array([1.0, 0.0]))
-    for reward in (0, 1):
+    offset = _offset(np.array([8, 5, 2]))
+    for reward in (-1, 1):
         policy.update(x[1], reward)
-        np.testing.assert_array_equal(np.argsort(-policy.sample_scores(x)), [0, 1, 2])
+        np.testing.assert_array_equal(offset + policy.sample_scores(x), offset)
 
     split, vectors, scores = _world()
     # Seen items include negatives. A fused leader also lies outside the candidates.

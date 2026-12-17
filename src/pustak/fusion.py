@@ -45,6 +45,8 @@ class FusionWeights:
     k_neigh: int
     dim: int
     w_gems: float = 0.0
+    weights: Literal["rating", "binary"] = "rating"
+    min_weight: int = 2
 
 
 @dataclass(frozen=True)
@@ -54,22 +56,32 @@ class Reason:
     amount: float
 
 
-def _split_weights(rows: csr_matrix) -> csr_matrix:
+def _split_weights(rows: csr_matrix, mode: str = "rating", min_weight: int = 2) -> csr_matrix:
     matrix = csr_matrix(rows, dtype=np.float32, copy=True)
+    matrix.sum_duplicates()
     matrix.eliminate_zeros()
     values = matrix.data
     if not np.isin(values, [-1, 1, 2, 3, 4, 5]).all():
         raise ValueError("Fold-in rows must use the split rating and shelf weights")
-    table = np.array([0, -1, 0.2, 0.4, 0.8, 1, -1], dtype=np.float32)
-    matrix.data = table[values.astype(np.intp)]
-    matrix.sum_duplicates()
+    if mode == "binary":
+        if min_weight not in (2, 3, 4):
+            raise ValueError("Binary min_weight must be 2, 3 or 4")
+        # Keep the indices of zero-weight books so they remain masked.
+        matrix.data = (values >= min_weight).astype(np.float32)
+    elif mode in ("rating", "split"):
+        table = np.array([0, -1, 0.2, 0.4, 0.8, 1, -1], dtype=np.float32)
+        matrix.data = table[values.astype(np.intp)]
+    else:
+        raise ValueError(f"Unknown profile weight mode {mode!r}")
     return matrix
 
 
-def profile_from_row(row: csr_matrix, weights_rule: str = "split") -> Profile:
+def profile_from_row(
+    row: csr_matrix, mode: str = "rating", min_weight: int = 2, *, weights_rule: str = "split"
+) -> Profile:
     if row.shape[0] != 1 or weights_rule != "split":
         raise ValueError("Expected one row with split weights")
-    weights = _split_weights(row)
+    weights = _split_weights(row, mode, min_weight)
     return Profile(weights.indices, weights.data)
 
 
@@ -141,7 +153,8 @@ def _score_profiles(
     mask = _mask(candidates, n)
     prior = norm(logpop, mask)
     scores = np.empty((users, n), dtype=np.float32)
-    scores[:] = (w.w_pop - gems * w.w_gems) * prior
+    pop_weight = w.w_pop - gems * w.w_gems
+    scores[:] = pop_weight * prior
     active = np.flatnonzero(np.asarray((rows > 0).getnnz(axis=1)) > 0)
     if active.size:
         history = rows[active]
@@ -150,9 +163,10 @@ def _score_profiles(
         if w.w_txt:
             readers = _normalize_rows(history @ directions)
             scores[active] += w.w_txt * norm(readers @ directions.T, mask)
-    empty = np.ones(users, dtype=bool)
-    empty[active] = False
-    scores[empty] = prior
+    if not (w.weights == "binary" and w.w_cf > 0 and w.w_txt == 0 and pop_weight == 0):
+        empty = np.ones(users, dtype=bool)
+        empty[active] = False
+        scores[empty] = prior
     scores[:, ~mask] = -np.inf
     owners = np.repeat(np.arange(users), np.diff(rows.indptr))
     scores[owners, rows.indices] = -np.inf
@@ -195,7 +209,8 @@ def fused_scores_batch(
     """Score split rows together. A fitted model can reuse its item directions."""
     if directions is None:
         directions = item_directions(vecs, scale, w.dim)
-    return _score_profiles(_split_weights(foldin_rows), S, directions, logpop, w, gems, candidates)
+    rows = _split_weights(foldin_rows, w.weights, w.min_weight)
+    return _score_profiles(rows, S, directions, logpop, w, gems, candidates)
 
 
 def ranked_ids(ids: np.ndarray, scores: np.ndarray, k: int) -> np.ndarray:
@@ -286,7 +301,6 @@ def explain(
             directions = item_directions(vecs, scale, w.dim)
         sources = directions[p.items]
         reader = p.weights @ sources
-        # Reader length cancels between the numerator and standard deviation.
         totals = directions @ reader
         amounts = p.weights * (sources @ directions[i])
         add("text", w.w_txt, totals, amounts)
