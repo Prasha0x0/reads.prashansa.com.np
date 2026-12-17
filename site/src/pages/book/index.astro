@@ -1,0 +1,39 @@
+---
+import Base from '../../layouts/Base.astro';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+const available = existsSync(resolve('public/models/manifest.json'));
+---
+<Base title="Book details" description="Read about a work in the shared Open Library catalogue.">
+  <article id="book" data-available={String(available)}>
+    <h1>Book details</h1>
+    <p id="book-status" role="status">Choose a title from a shelf or search for a book.</p>
+    <p id="book-subjects"></p>
+    <a href="/#book-search">Search books</a>
+  </article>
+</Base>
+<script>
+  import { readCatalogue } from '../../client/catalogue.ts';
+  const work = new URLSearchParams(location.search).get('w');
+  const article = document.getElementById('book')!;
+  const status = document.getElementById('book-status')!;
+  if (work && !/^OL\d+W$/.test(work)) {
+    status.textContent = 'This book link has an unknown work key.';
+  } else if (work && article.dataset.available !== 'true') {
+    status.textContent = `${work} will be searchable when the catalogue is available.`;
+  } else if (work) {
+    status.textContent = `Looking up ${work}.`;
+    try {
+      const result = await readCatalogue({ type: 'book', work });
+      if (result.type === 'book' && result.book) {
+        const book = result.book;
+        article.querySelector('h1')!.textContent = book.title;
+        document.title = `${book.title} | Pustak`;
+        status.textContent = [book.authors?.join(', '), book.year].filter(Boolean).join(' · ');
+        document.getElementById('book-subjects')!.textContent = book.subjects?.join(', ') ?? '';
+      } else status.textContent = 'This work is missing from the catalogue.';
+    } catch {
+      status.textContent = 'The book could not load. Reload the page to try again.';
+    }
+  }
+</script>

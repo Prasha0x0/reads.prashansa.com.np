@@ -1,0 +1,16 @@
+---
+import Base from '../../layouts/Base.astro';
+---
+<Base title="Taste map" description="Explore how books form groups through the language of their titles, subjects and descriptions.">
+  <h1>Taste map</h1>
+  <p>Books with similar subjects and descriptions sit close together on the map.</p>
+  <figure class="map-slot">
+    <canvas hidden id="taste-map" width="800" height="480" aria-label="Map of books grouped by their text">
+      A static view of the map appears here when a layout is available.
+    </canvas>
+    <picture id="map-fallback" hidden>
+      <img width="800" height="480" alt="Clusters of books in the catalogue, grouped by subject" />
+    </picture>
+    <figcaption>The first catalogue layout will appear here. In the meantime, explore the <a href="/#shelves-heading">starting shelves</a>.</figcaption>
+  </figure>
+</Base>

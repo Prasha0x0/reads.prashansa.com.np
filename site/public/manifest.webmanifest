@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "Pustak",
+  "short_name": "Pustak",
+  "description": "Private book picks from your reading shelf.",
+  "lang": "en",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#285c49",
+  "background_color": "#fbf8f0",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

@@ -1,0 +1,78 @@
+---
+import '../styles/tokens.css';
+import '../styles/base.css';
+import '../styles/layout.css';
+
+interface Props {
+  title: string;
+  description: string;
+  noindex?: boolean;
+}
+const { title, description, noindex } = Astro.props;
+const navigation = [['/', 'Picks'], ['/map/', 'Map'], ['/how/', 'How it works'], ['/about/', 'About']];
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>{title} | Pustak</title>
+    <meta name="description" content={description} />
+    {noindex && <meta name="robots" content="noindex" />}
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <script is:inline>
+      try {
+        const theme = localStorage.getItem('pustak-theme');
+        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="/"><img src="/favicon.svg" width="30" height="30" alt="" />Pustak</a>
+        <nav aria-label="Main navigation">
+          {navigation.map(([href, label]) => (
+            <a href={href} aria-current={Astro.url.pathname === href ? 'page' : undefined}>{label}</a>
+          ))}
+        </nav>
+        <div class="settings">
+          <label for="version">Version</label>
+          <select disabled id="version"><option>Open</option></select>
+          <a href="/about/#versions">Terms</a>
+          <label hidden id="theme-label" for="theme">Theme</label>
+          <select hidden id="theme">
+            <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+          </select>
+        </div>
+      </div>
+    </header>
+    <main id="main" class="wrap" tabindex="-1"><slot /></main>
+    <footer>
+      <div class="wrap">
+        <p>Book data comes from <a href="https://openlibrary.org/">Open Library</a> (no rights asserted,
+          contributions under CC0) and <a href="https://www.wikidata.org/">Wikidata</a>
+          (<a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>).
+          Covers come from Open Library and belong to their publishers and artists.</p>
+        <p>The ratings sample comes from <a href="https://github.com/zygmuntz/goodbooks-10k">goodbooks-10k</a>
+          by Zygmunt Zajac. It uses <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
+          Summaries, when shown, come from Wikipedia under the same licence and include a link to the article.</p>
+        <a href="/about/">Privacy and credits</a>
+      </div>
+    </footer>
+    <script>
+      const theme = document.querySelector<HTMLSelectElement>('#theme')!;
+      theme.value = document.documentElement.dataset.theme ?? 'system';
+      theme.hidden = false;
+      document.getElementById('theme-label')!.hidden = false;
+      theme.addEventListener('change', () => {
+        if (theme.value === 'system') delete document.documentElement.dataset.theme;
+        else document.documentElement.dataset.theme = theme.value;
+        try { localStorage.setItem('pustak-theme', theme.value); } catch {}
+      });
+    </script>
+  </body>
+</html>

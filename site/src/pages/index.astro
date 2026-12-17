@@ -1,0 +1,48 @@
+---
+import Base from '../layouts/Base.astro';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+const hasCatalogue = existsSync(resolve('public/models/manifest.json'));
+---
+<Base title="Book picks" description="Find a book through your own reading, a title you love, or a starting shelf. Your library stays in your browser.">
+  <section class="hero" aria-labelledby="home-title">
+    <h1 id="home-title">What will you read next?</h1>
+    <book-search data-available={String(hasCatalogue)}>
+      <form role="search">
+        <label for="book-search">A book you love, or what you are in the mood for</label>
+        <div class="find-row">
+          <input id="book-search" type="search" autocomplete="off" required />
+          <button type="submit">Search</button>
+        </div>
+      </form>
+      <p role="status"></p>
+      <ul hidden></ul>
+    </book-search>
+    <div class="actions">
+      <library-import>
+        <button class="primary" type="button">Import your library</button>
+        <input hidden type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values" aria-label="Library export" />
+      </library-import>
+      <a href="#book-search" class="button">Pick a few books</a>
+    </div>
+    <p id="import-status" role="status"></p>
+    <noscript><p>Turn on JavaScript to search books, open shelves or select a library file.</p></noscript>
+  </section>
+  <section aria-labelledby="shelves-heading">
+    <h2 id="shelves-heading">Starting shelves</h2>
+    <starting-shelves data-available={String(hasCatalogue)}>
+      <p class="muted">{hasCatalogue ? 'Explore a shelf to find a place to start.' : 'Shelves will appear with the first catalogue.'}</p>
+      {hasCatalogue && <button type="button">Show shelves</button>}
+      <p role="status"></p>
+    </starting-shelves>
+  </section>
+  <section id="picks" aria-labelledby="picks-heading">
+    <h2 id="picks-heading">Your picks</h2>
+    <div aria-live="polite" aria-relevant="additions text" id="pick-results"></div>
+  </section>
+</Base>
+<script>
+  import '../client/shelves.ts';
+  import '../client/search-box.ts';
+  import '../client/import-button.ts';
+</script>
