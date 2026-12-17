@@ -1,0 +1,303 @@
+import { chromium } from '@playwright/test';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+const example = fileURLToPath(new URL('../../examples/goodreads_library_export.csv', import.meta.url));
+const query = 'a slow, sad family saga in a mountain village';
+const cards = '.picks-grid article';
+const viewports = [
+  { name: 'desktop', width: 1440, height: 900, density: 1 },
+  { name: 'tablet', width: 820, height: 1180, density: 1 },
+  { name: 'phone', width: 390, height: 844, density: 2 },
+];
+
+export function siteURL(value) {
+  if (!value) throw new Error('Pass the site address with --url.');
+  const url = new URL(value);
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+    throw new Error('--url must be an HTTP or HTTPS site address without credentials.');
+  }
+  return url.origin;
+}
+
+export function launchBrowser() {
+  return chromium.launch({ args: ['--no-sandbox'] });
+}
+
+export async function openPage(browser, baseURL, theme, viewport, deviceScaleFactor) {
+  // browser.newPage creates a fresh context, including fresh profile and theme storage.
+  const page = await browser.newPage({
+    baseURL, viewport, deviceScaleFactor, colorScheme: theme, reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(20_000);
+  page.setDefaultNavigationTimeout(60_000);
+  return page;
+}
+
+async function navigate(page, url, status = 200) {
+  const response = await page.goto(url, { waitUntil: 'domcontentloaded' });
+  if (response?.status() !== status) {
+    throw new Error(`Expected HTTP ${status} at ${url}, received ${response?.status() ?? 'no response'}.`);
+  }
+}
+
+export async function importPicks(page) {
+  await page.waitForFunction(() => !!customElements.get('pustak-import'));
+  await page.getByLabel('Library export', { exact: true }).setInputFiles(example);
+  try {
+    await page.locator(`pustak-picks[data-pass="2"] ${cards}`).first()
+      .waitFor({ state: 'visible', timeout: 30_000 });
+  } catch (cause) {
+    const status = await page.locator('pustak-import').getByRole('status').allTextContents();
+    throw new Error(`Pass 2 picks did not appear within 30 seconds. ${status.join(' ')}`.trim(), { cause });
+  }
+}
+
+export async function capture(page, fullPage = false) {
+  // Allow visible cover requests and font swaps to finish, even on a long picks page.
+  await page.evaluate(async () => {
+    const images = [...document.images].filter(image => {
+      const bounds = image.getBoundingClientRect();
+      return bounds.bottom > 0 && bounds.top < innerHeight && bounds.width > 0;
+    });
+    let timer;
+    try {
+      await Promise.race([
+        Promise.allSettled([document.fonts.ready, ...images.map(image => image.decode())]),
+        new Promise(resolve => { timer = setTimeout(resolve, 5_000); }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+  return page.screenshot({
+    type: 'png', fullPage, scale: 'device', animations: 'disabled', caret: 'hide', timeout: 60_000,
+  });
+}
+
+function homePair(flow, description) {
+  return [
+    { flow: `${flow}-full`, description: `${description} Full page.`, fullPage: true },
+    { flow: `${flow}-first`, description: `${description} First screen.`, fullPage: false },
+  ];
+}
+
+async function moveSlider(page) {
+  const before = await page.locator(cards).evaluateAll(nodes => nodes.map(node => node.dataset.id));
+  await page.getByRole('slider', { name: 'Familiar ... Hidden gems', exact: true }).press('End');
+  await page.waitForFunction(({ cards, before }) => {
+    const output = document.querySelector('output[for="gems"]');
+    const picks = document.querySelector('pustak-picks[data-pass="2"]');
+    const after = [...(picks?.querySelectorAll(cards) ?? [])].map(node => node.dataset.id);
+    return output?.textContent.trim() === '100%' && after.length > 0
+      && (after.length !== before.length || after.some((id, index) => id !== before[index]));
+  }, { cards, before }, { timeout: 30_000 });
+}
+
+async function searchVibe(page) {
+  await page.waitForFunction(() => !!customElements.get('pustak-search'));
+  const search = page.getByRole('search');
+  await search.getByRole('searchbox').fill(query);
+  await search.getByRole('button', { name: 'Search', exact: true }).click();
+  const vibe = page.locator('pustak-vibe');
+  try {
+    await vibe.getByRole('listitem').first().waitFor({ state: 'visible', timeout: 60_000 });
+  } catch (cause) {
+    const messages = await page.locator('pustak-search, pustak-vibe')
+      .getByRole('status').allTextContents();
+    throw new Error(`No vibe results appeared. ${messages.join(' ').trim()}`.trim(), { cause });
+  }
+}
+
+async function review(page, baseURL, flows, out, metadata, shots) {
+  const modelErrors = new Set();
+  const isModel = url => {
+    const { origin, pathname } = new URL(url);
+    return origin === baseURL && pathname.startsWith('/models/');
+  };
+  page.on('response', response => {
+    if (isModel(response.url()) && response.status() >= 400) {
+      modelErrors.add(`HTTP ${response.status()} for ${new URL(response.url()).pathname}`);
+    }
+  });
+  page.on('requestfailed', request => {
+    const reason = request.failure()?.errorText;
+    if (isModel(request.url()) && reason !== 'net::ERR_ABORTED') {
+      modelErrors.add(`${new URL(request.url()).pathname} failed (${reason ?? 'unknown error'})`);
+    }
+  });
+
+  // A readiness failure still yields a picture of the actual empty, partial or error state.
+  // A failed navigation must never label the previous page as the requested destination.
+  async function record(specs, { url, status, prepare, prerequisite } = {}) {
+    const target = url ? new URL(url, baseURL).href : page.url();
+    const errors = [];
+    let canCapture = !prerequisite;
+    if (prerequisite) errors.push(prerequisite);
+    if (url) modelErrors.clear();
+    if (url && canCapture) {
+      try {
+        await navigate(page, target, status);
+      } catch (error) {
+        errors.push(error.message);
+        canCapture = false;
+      }
+    }
+    if (prepare && canCapture) {
+      try {
+        await prepare();
+      } catch (error) {
+        errors.push(error.message);
+      }
+    }
+    for (const { flow, description, fullPage = true } of specs) {
+      const entry = {
+        flow, ...metadata, url: canCapture ? page.url() : target, description, fullPage, file: null,
+      };
+      const issues = [...errors];
+      if (canCapture) {
+        try {
+          if (!fullPage) await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+          const name = `${flow}-${metadata.theme}-${metadata.viewport.name}.png`;
+          await writeFile(join(out, name), await capture(page, fullPage));
+          entry.file = name;
+        } catch (error) {
+          issues.push(error.message);
+        }
+      }
+      issues.push(...modelErrors);
+      if (issues.length) {
+        entry.error = issues.join('\n');
+        console.error(`${flow} (${metadata.theme}, ${metadata.viewport.name}): ${entry.error}`);
+      }
+      shots.push(entry);
+    }
+    return canCapture;
+  }
+
+  const heading = () => page.getByRole('heading', { level: 1 }).first().waitFor();
+  const home = await record([{ flow: 'home', description: 'Home before any interaction.' }], {
+    url: '/', prepare: heading,
+  });
+
+  let firstBook;
+  let firstBookTitle;
+  if (flows === 'all') {
+    await record(homePair('picks', 'Home after importing the example library.'), {
+      prerequisite: home ? null : 'Home could not be loaded.',
+      prepare: () => importPicks(page),
+    });
+    const first = page.locator(cards).first();
+    const unavailable = home && await first.isVisible() ? null : 'The import produced no visible pick.';
+    let linkError = unavailable;
+    if (!unavailable) {
+      try {
+        const link = first.getByRole('link').first();
+        const href = await link.getAttribute('href');
+        if (!href) throw new Error('The first pick has no book URL.');
+        firstBook = new URL(href, page.url()).href;
+        firstBookTitle = (await link.innerText()).trim();
+      } catch (error) {
+        linkError = error.message;
+      }
+    }
+
+    await record(homePair('why', 'Home with the first pick explanation open.'), {
+      prerequisite: unavailable,
+      prepare: async () => {
+        const summary = page.locator(cards).locator('summary')
+          .filter({ hasText: /why this pick/i }).first();
+        await summary.click();
+        if (!await summary.evaluate(node => node.closest('details')?.open)) {
+          throw new Error('The pick explanation did not open.');
+        }
+      },
+    });
+    await record(homePair('gems', 'Home after moving Hidden gems to its maximum.'), {
+      prerequisite: unavailable, prepare: () => moveSlider(page),
+    });
+    await record([{ flow: 'book-first-pick', description: 'Book linked by the first imported pick.' }], {
+      url: firstBook,
+      prerequisite: linkError,
+      prepare: async () => {
+        if (firstBookTitle) await page.getByText(firstBookTitle, { exact: true }).first().waitFor();
+        await page.waitForLoadState('networkidle', { timeout: 20_000 });
+      },
+    });
+  }
+
+  await record([{ flow: 'book', description: 'Book page requested with catalogue ID zero.' }], {
+    url: '/book/?id=0',
+    prepare: async () => {
+      await heading();
+      await page.waitForLoadState('networkidle', { timeout: 20_000 });
+    },
+  });
+  await record([{ flow: 'map', description: 'Taste map of catalogue books.' }], {
+    url: '/map/',
+    prepare: () => page.waitForFunction(() => window.__pustakMap?.count > 0, null, { timeout: 20_000 }),
+  });
+  for (const [flow, url, status, description] of [
+    ['how', '/how/', 200, 'How Pustak recommends books.'],
+    ['about', '/about/', 200, 'About Pustak and its data.'],
+    ['404', '/missing-page-for-design-review/', 404, 'The not-found page for an unknown address.'],
+  ]) {
+    await record([{ flow, description }], { url, status, prepare: heading });
+  }
+  if (flows === 'all') {
+    await record([{ flow: 'vibe', description: `Vibe search results for "${query}".` }], {
+      url: '/', prepare: () => searchVibe(page),
+    });
+  }
+}
+
+async function main() {
+  const { values } = parseArgs({
+    options: {
+      url: { type: 'string' }, out: { type: 'string' },
+      flows: { type: 'string', default: 'all' }, scale: { type: 'string', default: '1' },
+    },
+  });
+  const baseURL = siteURL(values.url);
+  const scale = Number(values.scale);
+  if (!values.out) throw new Error('Pass the output directory with --out.');
+  if (!['static', 'all'].includes(values.flows)) throw new Error('--flows must be all or static.');
+  if (!Number.isFinite(scale) || scale <= 0) throw new Error('--scale must be a positive number.');
+
+  await mkdir(values.out, { recursive: true });
+  const shots = [];
+  const browser = await launchBrowser();
+  try {
+    for (const theme of ['light', 'dark']) {
+      for (const { name, width, height, density } of viewports) {
+        const deviceScaleFactor = density * scale;
+        const metadata = { theme, viewport: { name, width, height, deviceScaleFactor } };
+        let page;
+        try {
+          page = await openPage(browser, baseURL, theme, { width, height }, deviceScaleFactor);
+          await review(page, baseURL, values.flows, values.out, metadata, shots);
+        } catch (error) {
+          shots.push({
+            ...metadata, flow: 'session', url: baseURL, file: null,
+            description: 'Browser session for this theme and viewport.', error: error.message,
+          });
+          console.error(`${theme} ${name}: ${error.message}`);
+        } finally {
+          await page?.close().catch(error => console.error(error.message));
+          await writeFile(join(values.out, 'index.json'), `${JSON.stringify(shots, null, 2)}\n`, 'utf8');
+        }
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
+if (import.meta.main) {
+  main().catch(error => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}

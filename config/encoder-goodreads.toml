@@ -1,5 +1,7 @@
 base = "bekko"
 max_pairs_per_user = 32
+# The final training uses at most this many pairs (T4 time budget; the same for both tracks).
+max_pairs = 500000
 epochs = 2
 lr = 0.00002
 max_seq_length = 256

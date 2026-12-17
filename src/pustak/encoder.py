@@ -169,10 +169,13 @@ def _load_model(base: str | Path) -> Any:
     import torch
     from sentence_transformers import SentenceTransformer
 
+    # Float32 master weights: some bases default to bf16, which breaks the fp16 gradient scaler
+    # on GPUs without native bf16. Autocast runs the arithmetic in half precision.
     return SentenceTransformer(
         BASES.get(str(base), str(base)),
         device="cuda" if torch.cuda.is_available() else "cpu",
         trust_remote_code=True,
+        model_kwargs={"torch_dtype": torch.float32},
     )
 
 
@@ -183,9 +186,17 @@ def _encode(model: Any, texts: list[str], dim: int | None, batch: int) -> np.nda
         raise ValueError("Invalid embedding dimension or batch size")
     if not texts:
         return np.empty((0, dim), dtype=np.float32)
-    vectors = model.encode(
-        texts, batch_size=batch, convert_to_numpy=True, show_progress_bar=False
-    )
+    import contextlib
+
+    import torch
+
+    # fp16 inference on CUDA (about 2x faster on a T4); the output is cast back to float32.
+    on_cuda = str(getattr(model, "device", "cpu")).startswith("cuda")
+    context = torch.autocast("cuda", dtype=torch.float16) if on_cuda else contextlib.nullcontext()
+    with context, torch.inference_mode():
+        vectors = model.encode(
+            texts, batch_size=batch, convert_to_numpy=True, show_progress_bar=False
+        )
     vectors = np.ascontiguousarray(vectors[:, :dim], dtype=np.float32)
     norms = np.linalg.norm(vectors, axis=1, keepdims=True)
     return np.divide(vectors, norms, out=np.zeros_like(vectors), where=norms > 0)
@@ -335,8 +346,12 @@ def _train_epochs(
     dataset = dataset.with_transform(lookup)
     width = int(model.get_sentence_embedding_dimension())
     dims = [width, *(d for d in (384, 256, 128, 64) if d < width)]
-    ranking = losses.CachedMultipleNegativesRankingLoss(model, mini_batch_size=32)
+    ranking = losses.CachedMultipleNegativesRankingLoss(model, mini_batch_size=64)
     loss = losses.MatryoshkaLoss(model, ranking, matryoshka_dims=dims)
+    # bf16 only on GPUs with native support (compute capability 8 or newer); a T4 (7.5) can
+    # report emulated bf16 as supported, which is slow. fp16 there instead.
+    cuda = torch.cuda.is_available()
+    native_bf16 = cuda and torch.cuda.get_device_capability()[0] >= 8
     args = SentenceTransformerTrainingArguments(
         output_dir=str(scratch),
         num_train_epochs=epochs,
@@ -344,8 +359,9 @@ def _train_epochs(
         optim="adamw_torch",
         per_device_train_batch_size=cfg.batch_size,
         batch_sampler=BatchSamplers.NO_DUPLICATES,
-        bf16=torch.cuda.is_available() and torch.cuda.is_bf16_supported(),
-        use_cpu=not torch.cuda.is_available(),
+        bf16=native_bf16,
+        fp16=cuda and not native_bf16,
+        use_cpu=not cuda,
         seed=seed,
         data_seed=seed,
         remove_unused_columns=False,
@@ -489,8 +505,10 @@ def tune_encoder(track: str, grid: Mapping[str, Sequence]) -> dict:
     combinations = list(product(*axes))
     if not combinations:
         raise ValueError("Each grid parameter needs at least one value")
-    if len(combinations) > 6:
-        sample = np.random.default_rng(SAMPLE_SEED).choice(len(combinations), 6, replace=False)
+    # The same trial count for both tracks; a host may lower it to fit its GPU time.
+    limit = int(os.environ.get("PUSTAK_ENCODER_TRIALS", "6"))
+    if len(combinations) > limit:
+        sample = np.random.default_rng(SAMPLE_SEED).choice(len(combinations), limit, replace=False)
         combinations = [combinations[i] for i in sorted(sample)]
 
     directory = paths.PROC / f"split-{track}"

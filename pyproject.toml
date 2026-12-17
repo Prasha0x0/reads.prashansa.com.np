@@ -26,6 +26,9 @@ dependencies = [
 encoder = [
   "torch",
   "sentence-transformers>=6.3.0",
+  # SentenceTransformerTrainer needs both.
+  "datasets",
+  "accelerate",
   "transformers",
   "model2vec[distill]>=0.13.0",
   "onnx",
