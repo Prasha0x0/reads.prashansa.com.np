@@ -42,12 +42,15 @@ class SANSA(FeedbackModel):
         else:
             raise ValueError("factorizer must be icf or cholmod")
 
+        # On tiny catalogues, UMR can hit an empty sparse reduction during fine-tuning.
+        # Keep the initial inversion scan and skip refinement for these fits.
+        finetune_steps = 0 if train.shape[1] <= 32 else 5
         config = SANSAConfig(
             l2=l2,
             weight_matrix_density=weight_matrix_density,
             gramian_factorizer_config=factor_config,
             lower_triangle_inverter_config=UMRUnitLowerTriangleInverterConfig(
-                scans=1, finetune_steps=5
+                scans=1, finetune_steps=finetune_steps
             ),
         )
         model = LibrarySANSA(config)
