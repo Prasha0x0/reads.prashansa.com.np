@@ -10,6 +10,8 @@ from pustak.models.base import binarize, register
 @register("sansa")
 class SANSA(FeedbackModel):
     name = "sansa"
+    # One fit takes about 25 minutes on 8 CPUs: keep finished trials across host losses.
+    RESUMABLE = True
 
     def fit(
         self,

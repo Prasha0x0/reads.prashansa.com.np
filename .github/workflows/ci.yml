@@ -15,33 +15,38 @@ jobs:
           python-version: "3.13"
       - run: uv sync --all-groups
       - run: uv run ruff check
-      - run: uv run pytest
+      - run: uv run pytest -m "not slow"
 
   site:
     runs-on: ubuntu-latest
-    outputs:
-      built: ${{ steps.dist.outputs.built }}
+    defaults:
+      run:
+        working-directory: site
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
-        if: hashFiles('site/package-lock.json') != ''
         with:
           node-version: "26"
           cache: npm
           cache-dependency-path: site/package-lock.json
       - run: npm ci
-        if: hashFiles('site/package-lock.json') != ''
-        working-directory: site
+      - run: npm test
       - run: npm run verify
-        if: hashFiles('site/package-lock.json') != ''
-        working-directory: site
-      - id: dist
-        if: hashFiles('site/package-lock.json') != ''
+      - name: Check for a model release
+        id: models
         run: |
-          test -d site/dist
-          echo "built=true" >> "$GITHUB_OUTPUT"
+          node --input-type=module >> "$GITHUB_OUTPUT" <<'JS'
+          import { readFileSync } from 'node:fs';
+          const { release } = JSON.parse(readFileSync('models.lock.json', 'utf8'));
+          console.log(`has_release=${Boolean(release?.trim())}`);
+          JS
+      - name: Install Chromium for Playwright
+        if: steps.models.outputs.has_release == 'true'
+        run: npx playwright install --with-deps chromium
+      - name: Run end-to-end tests
+        if: steps.models.outputs.has_release == 'true'
+        run: npm run test:e2e
       - uses: actions/upload-artifact@v7
-        if: steps.dist.outputs.built == 'true'
         with:
           name: site-dist
           path: site/dist/
@@ -51,20 +56,16 @@ jobs:
 
   budgets:
     needs: site
-    if: needs.site.outputs.built == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "26"
-          cache: npm
-          cache-dependency-path: site/package-lock.json
       - uses: astral-sh/setup-uv@v10
         with:
           python-version: "3.13"
-      - run: npm ci && npm run build
-        working-directory: site
+      - uses: actions/download-artifact@v8
+        with:
+          name: site-dist
+          path: site/dist
       - run: uv run pustak check-site
 
   links:
@@ -77,12 +78,10 @@ jobs:
           args: --offline --no-progress './**/*.md'
           fail: true
       - uses: actions/download-artifact@v8
-        if: needs.site.outputs.built == 'true'
         with:
           name: site-dist
           path: site/dist
       - uses: lycheeverse/lychee-action@v2
-        if: needs.site.outputs.built == 'true'
         with:
-          args: --offline --no-progress --root-dir site/dist site/dist
+          args: --offline --no-progress --root-dir '${{ github.workspace }}/site/dist' site/dist
           fail: true

@@ -1,0 +1,40 @@
+name: Request a removal
+description: Ask Pustak to remove a book or part of its listing.
+title: "Request a removal"
+body:
+  - type: input
+    id: book-key
+    attributes:
+      label: Book key
+      description: Enter the Open Library work key for the book.
+      placeholder: OL123W
+    validations:
+      required: true
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: What should Pustak remove?
+      options:
+        - Cover
+        - Description
+        - The whole book
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: reason
+    attributes:
+      label: Why should Pustak remove it?
+      description: Give the reason for your request. If you selected Other, identify the material to remove.
+    validations:
+      required: true
+
+  - type: input
+    id: contact
+    attributes:
+      label: Contact (optional)
+      description: Your answer is public. Leave this field blank or give a public username.
+    validations:
+      required: false

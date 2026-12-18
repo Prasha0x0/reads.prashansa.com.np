@@ -1,54 +1,83 @@
 # Deploy your own copy
 
-Pustak serves static files from `site/dist/`. A copy can use the published models without building the Python package. Use Node.js 26 for a local build.
+Pustak serves static files from `site/dist/`. To use the published model files, choose one of the deployment procedures below. Both procedures use `site/models.lock.json` to select the model release. If the lock has no release, the build creates the pages without the catalogue or recommendations.
 
 ## Deploy to Cloudflare
 
-Select [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/Prasha0x0/reads.prashansa.com.np/tree/main/site). Choose your Cloudflare account and connect the repository for your copy. The button copies only the contents of `site/`. That directory includes the pages, package lock, model lock and Wrangler configuration. The build downloads the model files from the release in the lock.
+1. Select [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/Prasha0x0/reads.prashansa.com.np/tree/main/site).
+2. Sign in to Cloudflare and select the account for your Worker.
+3. Connect your Git provider and create a repository for your copy. The button copies the contents of `site/` to the root of that repository.
+4. Start the deployment. Wait for the build and deployment to finish.
+5. Open the Worker address that Cloudflare shows. If the lock names a release, search for a book and select it. Check that recommendations appear.
 
-A failed button run can leave a repository with only the README and the Wrangler configuration. That copy lacks the site source. To recover, get a fresh copy of the full Pustak repository and use the manual procedure below. [Cloudflare issue 70](https://github.com/cloudflare/developer-platform/issues/70)
+If the new repository contains only a README and the Wrangler configuration, the copy is incomplete. Get a fresh copy of the full Pustak repository. Follow the local deployment procedure below. See [Cloudflare issue 70](https://github.com/cloudflare/developer-platform/issues/70).
 
-## Manual deployment
+## Deploy from your computer
 
-Start in the root of the full repository. Run this command and sign in to Cloudflare if prompted.
+Use Node.js 26. Start in the root of the full Pustak repository.
 
-```sh
-cd site && npm ci && npm run build && npx wrangler deploy
-```
+1. Open the site directory.
 
-The build checks the model downloads, builds the pages and writes the service worker and response headers. Open the address that Wrangler reports. Search for a book and select it to check that your copy can load the catalogue and show picks. A lock with no release builds only the site shell.
+   ```sh
+   cd site
+   ```
 
-To attach a custom domain, run the following command from `site/`. Replace `books.example.org` with a domain in your Cloudflare account. Keep the domain out of the shared Wrangler configuration.
+2. Install the dependencies from the package lock.
 
-```sh
-npx wrangler deploy --domain books.example.org
-```
+   ```sh
+   npm ci
+   ```
 
-## Workers Builds
+3. Build the site. The build checks the model downloads, builds the pages, and writes the service worker and response headers.
 
-Connect the full repository to Workers Builds. Use these settings.
+   ```sh
+   npm run build
+   ```
 
-| Setting | Value |
-| --- | --- |
-| Root directory | `site` |
-| Build command | `npm run build` |
-| Deploy command | `npx wrangler deploy` |
+4. After the build succeeds, deploy the files in `dist/`. Sign in to the Cloudflare account for your Worker if Wrangler prompts you.
 
-For a button copy with `package.json` at the repository root, use that root as the build directory. To deploy to a custom domain on each build, add `--domain` and your domain to the deploy command.
+   ```sh
+   npx wrangler deploy
+   ```
+
+5. Open the address that Wrangler shows. If the lock names a release, select a book and check that recommendations appear.
+
+## Attach a custom domain
+
+1. Choose a hostname in an active DNS zone in the same Cloudflare account as your Worker.
+2. From the directory that contains `wrangler.jsonc` and the built `dist/`, run the command below. Replace `YOUR_HOSTNAME` with the full hostname.
+
+   ```sh
+   npx wrangler deploy --domain YOUR_HOSTNAME
+   ```
+
+3. Open the hostname in a browser and check that the site loads.
+
+Keep your hostname out of the shared Wrangler configuration. For automatic deployments, include the same `--domain` option and hostname in the Workers Builds deploy command.
+
+## Configure Workers Builds
+
+To deploy after a Git push, connect your repository to Workers Builds. Set the build environment variable `NODE_VERSION` to `26`. Use these settings.
+
+| Setting | Full Pustak repository | Repository from the deploy button |
+| --- | --- | --- |
+| Root directory | `site` | Repository root |
+| Build command | `npm run build` | `npm run build` |
+| Deploy command | `npx wrangler deploy` | `npx wrangler deploy` |
 
 ## Use your own model files
 
-1. From the full project root, run `uv run pustak export-site` with your trained models. The output is in `artifacts/site-models/`.
-2. Create a GitHub Release in your repository. Upload the manifest and every part it lists, including any files kept for the previous release. Preserve the file bytes. In each release asset name, replace `/` in its model-relative path with `__`.
-3. Run `uv run pustak export-site --lock-only --release <tag>` from the project root. Replace `<tag>` with your release tag. Check that each URL in `site/models.lock.json` points to an asset in your release.
-4. Commit `site/models.lock.json`. The build downloads the files into `site/public/models/`. It reuses local files that match their SHA-256 digest. Keep the model files out of Git. Keep the release available for as long as a deployment uses its lock.
-5. Run `npm run verify` in `site/`. From the full project root, run `uv run pustak check-site` against the build. Deploy the checked build.
+1. From the full project root, run `uv run pustak export-site` with your trained models. Find the files in `artifacts/site-models/`.
+2. Create a GitHub Release in your repository. Upload the manifest and every part it lists, including files it keeps for the previous release. Keep the file contents intact. In each asset name, replace each `/` in the model-relative path with `__`.
+3. From the project root, run `uv run pustak export-site --lock-only --release TAG`. Replace `TAG` with your release tag. Check that each URL in `site/models.lock.json` points to an asset in your release.
+4. Commit `site/models.lock.json`. Keep the model files out of Git. The build downloads them into `site/public/models/`. It reuses local files that match their SHA-256 digest. Keep the release available while a deployment uses its lock.
+5. In `site/`, run `npm ci` and then `npm run verify`. From the project root, run `uv run pustak check-site`. After both checks pass, return to `site/` and run `npx wrangler deploy`.
 
-See [Site file format](ARTIFACTS.md) for the manifest, release lock and asset names.
+See [Site file format](ARTIFACTS.md) for the manifest, release lock, and asset names.
 
 ## Size limits
 
-Cloudflare static assets on the Free plan allow up to 25 MiB per file and 20,000 files per deployed version. Pustak applies these limits to each build.
+Cloudflare static assets on the Free plan allow up to 25 MiB per file and 20,000 files per deployed version. Pustak checks these limits before release.
 
 | Pustak check | Limit |
 | --- | --- |
@@ -57,4 +86,4 @@ Cloudflare static assets on the Free plan allow up to 25 MiB per file and 20,000
 | Files in `site/dist/` | At most 15,000 |
 | Total size of `site/dist/` | At most 300,000,000 bytes |
 
-The check also rejects tracked model files and the settings `route`, `routes`, `custom_domain` and `run_worker_first` in the site configuration.
+The check also rejects tracked model files and the settings `route`, `routes`, `custom_domain`, and `run_worker_first` in the site configuration.

@@ -121,6 +121,8 @@ def _forward(tokenizer, table, weights, normalize: bool, texts: Sequence[str]) -
         unknown = None
     for i, encoded in enumerate(tokenizer.encode_batch(list(texts), add_special_tokens=False)):
         ids = np.asarray(encoded.ids, dtype=np.intp)
+        # Batch padding must not join the mean: the browser encodes one query at a time.
+        ids = ids[np.asarray(encoded.attention_mask, dtype=bool)]
         if ids.size and (ids.min() < 0 or ids.max() >= len(table)):
             raise ValueError("Tokenizer produced an id outside the embedding table")
         if unknown is not None:

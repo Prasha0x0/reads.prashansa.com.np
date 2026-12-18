@@ -139,12 +139,11 @@ def _shelf(title: str, rule: str, items: list[ShelfItem]) -> dict:
                 break
     selected = {item[1] for item in opening}
     display = opening.copy()
-    if len(opening) == 6:
-        for item in ranked:
-            if item[1] not in selected:
-                display.append(item)
-                if len(display) == 24:
-                    break
+    for item in ranked:
+        if len(display) == 24:
+            break
+        if item[1] not in selected:
+            display.append(item)
     return {
         "title": title, "rule": rule,
         "ids": [item[1] for item in display],
@@ -293,7 +292,7 @@ def _version(
         tune = latest_tune_run(track, "pustak-hybrid")
         hp = tune["metrics"]["best_params"]
         ids.append(tune["id"])
-    defaults = {"vectors": "finetuned", "weights": "rating", "min_weight": 2}
+    defaults = {"vectors": "finetuned", "weights": "rating", "min_weight": 2, "cf": "sansa"}
     hp = defaults | hp
     if hp["weights"] not in ("rating", "binary") or hp["min_weight"] not in (2, 3, 4):
         raise ValueError(f"Invalid {track} profile weighting settings")
@@ -346,9 +345,12 @@ def _version(
     writer.groups["pop"] = [
         shared.put("pop", wire.pack("pop", len(v), 1, values.tobytes()), "bin")
     ]
-    bandit = paths.ART / "bandit"
-    projection = np.load(bandit / f"{track}-pca64.npy")
-    mean = np.load(bandit / f"{track}-pca64-mean.npy")
+    # Recompute the basis from the exported vectors and the simulated seed. The files that
+    # bandit-sim saves are overwritten by every simulation, whatever vectors it used.
+    from pustak.bandit import _projection
+
+    pca_seed = int(bandit_run["config"].get("seed", 0)) if bandit_runs else 0
+    projection, mean = _projection(np.asarray(v, dtype=np.float32), 64, pca_seed)
     if projection.shape != (64, v.shape[1]) or mean.shape != (v.shape[1],):
         raise ValueError("PCA and item vector widths differ")
     data = np.vstack((projection, mean)).astype("<f4").tobytes()

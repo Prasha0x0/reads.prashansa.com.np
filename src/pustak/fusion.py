@@ -27,7 +27,12 @@ class Profile:
     weights: np.ndarray
 
     def __post_init__(self) -> None:
-        items = np.asarray(self.items, dtype=np.int32)
+        raw = np.asarray(self.items)
+        if raw.size and (
+            raw.dtype.kind not in "iu" or raw.min() < 0 or raw.max() > np.iinfo(np.int32).max
+        ):
+            raise ValueError("Profile ids must be nonnegative int32 integers")
+        items = raw.astype(np.int32, copy=False)
         weights = np.asarray(self.weights, dtype=np.float32)
         if items.ndim != 1 or items.shape != weights.shape:
             raise ValueError("A profile needs one weight per item")

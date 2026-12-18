@@ -13,13 +13,20 @@ for (const path of ['/', '/book/', '/map/', '/how/', '/about/']) {
     await expect(page.locator('h1')).toBeVisible();
     expect(errors).toEqual([]);
   });
+
+  test(`${path} fits a 320 px screen`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.goto(path, { waitUntil: 'networkidle' });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  });
 }
 
-test('unknown path serves the search link and a 404 status', async ({ page }) => {
+test('unknown path serves a catalogue search and a 404 status', async ({ page }) => {
   const response = await page.goto('/missing-shelf-page/');
   expect(response?.status()).toBe(404);
   await expect(page.locator('h1')).toHaveText('Page not found');
-  await expect(page.getByRole('link', { name: 'Search for a book' })).toHaveAttribute('href', '/#book-search');
+  await expect(page.getByRole('searchbox', { name: 'Search the catalogue' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Back to picks' })).toHaveAttribute('href', '/');
 });
 
 test('home stays idle until a reader interacts', async ({ page, context }) => {

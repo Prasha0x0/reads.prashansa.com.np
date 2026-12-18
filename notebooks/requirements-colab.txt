@@ -1,3 +1,5 @@
+# Use these constraints with the dependencies in pyproject.toml.
+# Install the encoder extra for training. Select the GPU build of torch at runtime.
 accelerate==1.12.0
 datasets==4.4.1
 duckdb==2.0.1

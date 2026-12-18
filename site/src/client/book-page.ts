@@ -112,7 +112,8 @@ class PustakBook extends HTMLElement {
       this.row = row;
       this.showExternal(row, this.settings);
       void this.showRelated(row);
-    } catch {
+    } catch (error) {
+      console.error(error);
       if (!signal.aborted) {
         status.textContent = 'Book details could not load. Reload to try again.';
         this.field('search-link').hidden = false;

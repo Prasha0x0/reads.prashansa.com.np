@@ -34,7 +34,7 @@ function validate(m: Manifest) {
   for (const record of [...m.catalogue.files, ...Object.values(m.versions).flatMap(
     v => Object.values(v.files).flat(),
   )]) {
-    if (!/^(?:shared|open|goodreads)\/(?:query\/)?[\w-]+\.[a-f0-9]{10}(?:\.\d+)*\.(?:bin|json)$/.test(record.path) ||
+    if (!/^(?:shared|open|goodreads)\/(?:query\/)?[\w-]+\.[a-f0-9]{10}(?:\.\d+)*\.(?:bin|json)$|^(?:open|goodreads)\/map\.[a-f0-9]{10}\.png$/.test(record.path) ||
         !/^[0-9a-f]{64}$/.test(record.sha256) || !Number.isSafeInteger(record.bytes) ||
         record.bytes < 0) throw new Error("Invalid model file record");
   }

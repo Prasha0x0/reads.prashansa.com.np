@@ -29,7 +29,8 @@ nav a:hover, nav [aria-current='page'] { background: var(--selection); color: va
 .settings select { font-size: 1rem; }
 .skip { position: absolute; top: -5rem; left: 1rem; z-index: 4; padding: .75rem; background: var(--card); }
 .skip:focus { top: .5rem; }
-.home { display: grid; gap: var(--section); }
+.home { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section); }
+.home > * { min-width: 0; }
 .home-head {
   display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 1rem;
   padding: clamp(1rem, 3vw, 2.5rem); border: 1px solid var(--line);
@@ -182,9 +183,9 @@ footer { border-top: 1px solid var(--line); padding-block: 1.5rem; color: var(--
 @media (max-width: 59.99rem) {
   .bar { flex-wrap: nowrap; gap: .3rem; }
   .bar > nav { margin-inline-start: auto; }
-  .site-menu { flex: none; }
+  .site-menu { flex: none; position: static; }
   .menu-body {
-    position: absolute; z-index: 3; inset-inline-end: 0; top: 100%; width: min(20rem, 100%);
+    position: absolute; z-index: 3; inset-inline-end: 0; top: 100%; width: min(20rem, calc(100vw - 2rem));
     padding: .85rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
   }
   .menu-body, .menu-body .settings { align-items: flex-start; flex-direction: column; }

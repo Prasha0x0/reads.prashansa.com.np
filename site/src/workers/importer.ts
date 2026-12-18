@@ -223,6 +223,6 @@ if (typeof self !== "undefined" && typeof document === "undefined") {
     }
     void matchExport(projected, catalogueMaps,
       (done, total) => self.postMessage({ type: "progress", done, total }))
-      .then(result => self.postMessage(result), failed);
+      .then(result => self.postMessage(result), error => { console.error(error); failed(); });
   });
 }

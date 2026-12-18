@@ -66,7 +66,7 @@ def test_charts_show_recorded_values(tmp_path, monkeypatch):
         assert svg.findtext("s:desc", namespaces=NS)
         style = svg.findtext("s:style", namespaces=NS)
         assert "@media (prefers-color-scheme: dark)" in style
-        assert "Manrope" in style and "#215d48" in style and "#a3dec1" in style
+        assert "Manrope" in style and "#225e47" in style and "#a9dfbf" in style
         labels = [node.text for node in svg.findall(".//s:text", NS)]
         observed = {float(v) for label in labels for v in NUMBER.findall(label)}
         assert observed <= expected[path.stem]
