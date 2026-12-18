@@ -63,7 +63,7 @@ For the publication year, enrichment prefers the earliest valid original publica
 
 ### Open
 
-Goodbooks supplies the reader histories. Its ratings sample covers about {{sb:open.ratings_sample.books}} books from {{sb:open.ratings_sample.year}}. Each ratings row retains its physical position in `ratings.csv` before any filter or join. A rating gives the work the `read` shelf. A `to_read.csv` entry has no rating or time. The build maps source book IDs to catalogue IDs and drops entries outside the catalogue.
+Goodbooks supplies the reader histories. Its ratings sample covers ten thousand popular books, collected in 2017. Each ratings row retains its physical position in `ratings.csv` before any filter or join. A rating gives the work the `read` shelf. A `to_read.csv` entry has no rating or time. The build maps source book IDs to catalogue IDs and drops entries outside the catalogue.
 
 Open Library ratings and reading-log entries supply **counts per work** for catalogue ranking and public popularity. They supply no reader histories to the split. Open Library lists serve a different purpose. The build follows each list reference through redirects, edition links and catalogue merges. It removes repeated works within a list and keeps lists with multiple distinct catalogue works. Each retained list becomes a training basket with a local basket ID.
 
