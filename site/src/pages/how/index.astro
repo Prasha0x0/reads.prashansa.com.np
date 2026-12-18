@@ -48,12 +48,39 @@ function display(value: unknown) {
       <h3>Your votes</h3>
       <p>Pustak learns from your thumbs up and down during this visit. You may also see a book
         whose appeal is still uncertain.</p>
+      <h3>Adjust and share your picks</h3>
+      <p>Open <strong>Adjust picks</strong> to filter by available edition language, year or genre.
+        Your browser applies the filters and shows how many books match. Choose Covers or List
+        to change the view.</p>
+      <p>Choose <strong>Share a list</strong>, select up to 10 picks and check the public preview.
+        Copy the link. Only the public work keys appear after <code>#</code> in the list link.
+        The browser keeps this part out of the request to Pustak. Anyone with the link can see
+        your choices and save a book to Want to read.</p>
+      <p>In <a href="/shelves/">My shelves</a>, move a book between Want to read, Currently reading
+        and Read. Set or clear a rating, remove a book, or undo your last edit. You can download
+        your shelves as a Goodreads CSV. Your browser makes the file locally.</p>
     </section>
     <section>
       <h2>You can search by mood</h2>
       <p>Describe what you feel like reading. Choose “Find books in this mood” to search.
-        Your browser downloads the mood search files on first use. It compares your words with
-        the catalogue and lists books with a similar meaning. The words stay on your device.</p>
+        Your browser downloads the mood search files from Pustak on first use. It compares your
+        words with the catalogue. A result shows a subject under the title when that subject
+        closely matches your words. Your words stay on your device.</p>
+    </section>
+    <section>
+      <h2>Read an edition</h2>
+      <p>Open the reader from a book page that offers an edition. The reader checks the site's
+        release manifest. It opens the cached edition or downloads the file from Pustak and
+        checks its SHA-256 digest before showing the text. If your browser can cache the page
+        and edition, you can open the same link offline. Your place and text size stay on this device.</p>
+      <p>Pustak includes selected Standard Ebooks editions of works in the US public domain.
+        Each comes from a specific commit in a public source repository. At the end of the last
+        chapter, you can read the credits, licence, colophon and uncopyright text. Outside the US,
+        check your local copyright law.</p>
+      <p>Pustak serves the pages and the catalogue and model files each feature needs. With external
+        requests on, covers can load from Open Library or from the Internet Archive after a redirect.
+        Book pages can request a Wikipedia summary by article title. Following an external link opens
+        its destination. See the <a href="/about/">request details and privacy settings</a>.</p>
     </section>
     <section>
       <h2>How we evaluate picks</h2>

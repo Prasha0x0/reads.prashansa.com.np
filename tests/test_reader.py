@@ -8,8 +8,9 @@ import pytest
 from pustak import paths, reader
 from pustak.export import entries, export_site, write_lock
 
-PAGE = "https://en.wikipedia.org/wiki/The_River"
-ROW = {"repo": "mira-rai_the-river", "commit": "a" * 40, "work": "OL0W"}
+PAGE = "https://en.wikipedia.org/wiki/Pride_and_Prejudice"
+SOURCE = "https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice"
+ROW = {"repo": "jane-austen_pride-and-prejudice", "commit": "a" * 40, "work": "OL0W"}
 
 
 def xhtml(body: str) -> bytes:
@@ -30,14 +31,23 @@ def edition():
     spine = "".join(f'<itemref idref="{k}"/>' for k in order)
     package = f"""<package xmlns="http://www.idpf.org/2007/opf"
         xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata>
-        <dc:title>The River</dc:title><dc:language>en-US</dc:language>
-        <dc:creator id="a">Mira Rai</dc:creator><meta refines="#a" property="role">aut</meta>
-        <dc:creator id="t">Another Person</dc:creator><meta refines="#t" property="role">trl</meta>
-        <dc:identifier>url:https://standardebooks.org/ebooks/mira-rai/the-river</dc:identifier>
-        <meta property="se:url.encyclopedia.wikipedia">{PAGE}</meta>
-        <meta refines="#a" property="se:url.encyclopedia.wikipedia">https://en.wikipedia.org/wiki/Rai</meta>
+        <dc:title>Pride and Prejudice</dc:title><dc:language>en-US</dc:language>
+        <dc:creator id="author">Jane Austen</dc:creator>
+        <meta refines="#author" property="role">aut</meta>
+        <dc:creator id="editor">Another Person</dc:creator>
+        <meta refines="#editor" property="role">edt</meta>
+        <dc:identifier id="uid">{SOURCE}</dc:identifier>
+        <link href="{PAGE}" rel="schema:sameAs"/>
+        <link href="https://en.wikipedia.org/wiki/Jane_Austen" rel="schema:sameAs"
+              refines="#author"/>
+        <link href="https://en.wikipedia.org/wiki/Editor" rel="schema:sameAs" refines="#editor"/>
+        <link href="https://en.wikipedia.org/wiki/Artist" rel="schema:sameAs" refines="#artist"/>
+        <link href="https://en.wikipedia.org/wiki/Unrelated" rel="alternate"/>
+        <link href="https://fr.wikipedia.org/wiki/Autre" rel="schema:sameAs"/>
         <meta property="se:url.vocabulary.test">https://example.org/work/1</meta>
-        <dc:source>https://www.gutenberg.org/ebooks/123</dc:source>
+        <dc:source>https://www.gutenberg.org/ebooks/42671</dc:source>
+        <dc:source>https://www.gutenberg.org/ebooks/1342</dc:source>
+        <dc:source>https://example.org/ebooks/100</dc:source>
         <meta property="se:word-count">20</meta></metadata><manifest>{items}</manifest>
         <spine>{spine}</spine></package>"""
     return {
@@ -54,32 +64,111 @@ def edition():
     }
 
 
-def catalogue(*works: str) -> pl.DataFrame:
+@pytest.fixture
+def book(edition):
+    return ROW | reader.metadata(reader.xml(edition[reader.PACKAGE]))
+
+
+def catalogue(*works: str, **fields) -> pl.DataFrame:
     return pl.DataFrame([{
-        "work": work, "wikipedia_en": "http://en.wikipedia.org/wiki/The%20River",
-        "title": "The River (novel)", "authors": ["Rai, Mira"], "pop_readlog": 9,
+        "work": work, "wikipedia_en": "pride and Prejudice", "title": "Pride and Prejudice (novel)",
+        "authors": ["Austen, Jane"], "pop_readlog": 9, **fields,
     } for work in works])
 
 
-def test_match(edition):
-    details = reader.metadata(reader.xml(edition[reader.PACKAGE]))
-    assert details["pages"] == [PAGE]
-    assert details["authors"] == ["Mira Rai"]
-    assert details["gutenberg"] == [123]
-    assert "https://example.org/work/1" in details["links"]
-    book = ROW | details
-    cat = catalogue("OL0W")
-    row = reader.match_editions([book], cat).row(0, named=True)
+def test_metadata(edition, book):
+    assert book["pages"] == [PAGE]
+    assert book["authors"] == ["Jane Austen"]
+    assert book["gutenberg"] == [42671, 1342]
+    assert book["url"] == SOURCE
+    assert "https://example.org/work/1" in book["links"]
+    legacy = edition[reader.PACKAGE].replace(
+        f'<link href="{PAGE}" rel="schema:sameAs"/>'.encode(),
+        f'<meta property="se:url.encyclopedia.wikipedia">{PAGE}</meta>'.encode(),
+    )
+    assert reader.metadata(reader.xml(legacy))["pages"] == [PAGE]
+
+
+def test_wikipedia_match(book, tmp_path):
+    encoded = "https://en.wikipedia.org/wiki/pride%20and_Prejudice"
+    table = reader.match_editions([book | {"pages": [encoded]}], catalogue("OL0W"))
+    pins = tmp_path / "reader-editions.parquet"
+    table.write_parquet(pins)
+    stored = pl.read_parquet(pins)
+    assert stored.schema["gutenberg_ids"] == pl.List(pl.Int64)
+    row = stored.row(0, named=True)
     assert (row["decision"], row["work"], row["words"]) == ("admitted", "OL0W", 20)
-    for change in [
-        {"languages": ["fr"]}, {"authors": ["Mira West"]}, {"title": "Elsewhere"},
-        {"pages": [PAGE.lower()]}, {"pages": []},
-    ]:
-        assert reader.match_editions([book | change], cat)["decision"].to_list() == ["rejected"]
-    ambiguous = reader.match_editions([book], catalogue("OL0W", "OL1W"))
-    assert ambiguous["reason"].to_list() == ["several catalogue works"]
-    ambiguous = reader.match_editions([book, book | {"repo": "second"}], cat)
-    assert ambiguous["reason"].to_list() == ["several repositories"] * 2
+    assert (row["match_method"], row["wikipedia"]) == ("wikipedia", PAGE)
+    assert row["gutenberg_ids"] == [42671, 1342]
+
+
+@pytest.mark.parametrize("change", [
+    {"authors": ["Jane West"]}, {"title": "Elsewhere"},
+    {"pages": [PAGE.lower()]}, {"pages": []},
+])
+def test_wikipedia_requires_article_title_and_surname(book, change):
+    row = reader.match_editions([book | change], catalogue("OL0W")).row(0, named=True)
+    assert row["decision"] == "rejected"
+    assert row["match_method"] is None
+    assert row["gutenberg_ids"] == [42671, 1342]
+
+
+@pytest.mark.parametrize("article", ["The", "A", "An"])
+def test_exact_fallback(book, article):
+    cat = catalogue(
+        "OL0W", wikipedia_en=None, title=f"{article} ＰＲＩＤＥ  and Prejudice!",
+        authors=["Another Author", "JANE   Austen."],
+    )
+    row = reader.match_editions([book], cat).row(0, named=True)
+    assert (row["work"], row["decision"], row["match_method"]) == (
+        "OL0W", "admitted", "title-author",
+    )
+    assert row["wikipedia"] == PAGE
+    assert row["gutenberg_ids"] == [42671, 1342]
+
+
+@pytest.mark.parametrize(("title", "authors"), [
+    ("Pride and Prejudice", ["James Austen"]),
+    ("Pride and Prejudice", ["J. Austen"]),
+    ("Pride and Prejudice (novel)", ["Jane Austen"]),
+    ("Pride and Prejudice", []),
+])
+def test_fallback_requires_exact_title_and_full_author(book, title, authors):
+    cat = catalogue("OL0W", wikipedia_en=None, title=title, authors=authors)
+    assert reader.match_editions([book], cat)["decision"].to_list() == ["rejected"]
+
+
+@pytest.mark.parametrize("page", [None, "Pride and Prejudice"])
+def test_both_tiers_require_english(book, page):
+    cat = catalogue("OL0W", title=book["title"], authors=book["authors"], wikipedia_en=page)
+    row = reader.match_editions([book | {"languages": ["fr"]}], cat).row(0, named=True)
+    assert row["reason"] == "non-English or missing language"
+    assert row["match_method"] is None
+
+
+def test_wikipedia_precedes_fallback(book):
+    cat = catalogue("OL0W", title=book["title"], authors=book["authors"])
+    cat = pl.concat([cat, cat.with_columns(
+        pl.lit("OL1W").alias("work"), pl.lit("Different article").alias("wikipedia_en"),
+    )])
+    row = reader.match_editions([book], cat).row(0, named=True)
+    assert (row["work"], row["match_method"], row["decision"]) == ("OL0W", "wikipedia", "admitted")
+
+
+@pytest.mark.parametrize("page", [None, "Pride and Prejudice"])
+def test_ambiguous_works(book, page):
+    cat = catalogue("OL0W", "OL1W", title=book["title"], authors=book["authors"], wikipedia_en=page)
+    row = reader.match_editions([book], cat).row(0, named=True)
+    assert (row["decision"], row["reason"]) == ("rejected", "several catalogue works")
+
+
+@pytest.mark.parametrize("second_page", [[], [PAGE]])
+def test_competing_repositories(book, second_page):
+    cat = catalogue("OL0W", title=book["title"], authors=book["authors"])
+    second = book | {"repo": "second", "pages": second_page}
+    table = reader.match_editions([book, second], cat)
+    assert table["decision"].to_list() == ["rejected"] * 2
+    assert table["reason"].to_list() == ["several repositories"] * 2
 
 
 def test_convert(edition):
@@ -88,7 +177,7 @@ def test_convert(edition):
     book = json.loads(data)
     assert reader.compact(book) == data
     assert book["source"]["commit"] == ROW["commit"]
-    assert book["source"]["url"].endswith("/ebooks/mira-rai/the-river")
+    assert book["source"]["url"] == SOURCE
     assert [ch["id"] for ch in book["chapters"]] == ["two", "one"]
     blocks = book["chapters"][0]["blocks"]
     assert [b["t"] for b in blocks] == ["h2", "h3", "p", "quote", "verse", "hr"]
@@ -139,7 +228,7 @@ def test_export_reader(edition, inputs, tmp_path):
     )
     pins = paths.PROC / "reader-editions.parquet"
     table.write_parquet(pins)
-    index = {"books": {"OL0W": {"sha256": sha, "title": "The River", "words": 20}},
+    index = {"books": {"OL0W": {"sha256": sha, "title": "Pride and Prejudice", "words": 20}},
              "runs": ["fixture"], "pins": reader.digest(pins.read_bytes())}
     (directory / "index.json").write_bytes(reader.compact(index))
     out = tmp_path / "models"
@@ -148,7 +237,7 @@ def test_export_reader(edition, inputs, tmp_path):
     ref = {"path": path, "bytes": len(data), "sha256": sha}
     assert manifest["reader"] == {
         "schema": 1, "runs": ["fixture"],
-        "books": {"OL0W": ref | {"title": "The River", "words": 20}},
+        "books": {"OL0W": ref | {"title": "Pride and Prejudice", "words": 20}},
     }
     assert (out / path).read_bytes() == data
     assert ref in entries(manifest)

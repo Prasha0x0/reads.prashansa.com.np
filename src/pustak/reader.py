@@ -41,6 +41,7 @@ SKIP = {"cover", "titlepage", "imprint", "loi", "toc"}
 SCHEMA = {
     "repo": pl.String, "commit": pl.String, "work": pl.String, "title": pl.String,
     "authors": pl.List(pl.String), "wikipedia": pl.String, "words": pl.Int64,
+    "match_method": pl.String, "gutenberg_ids": pl.List(pl.Int64),
     "decision": pl.String, "reason": pl.String,
 }
 
@@ -81,18 +82,23 @@ def clean(text: str) -> str:
     return " ".join(text.split())
 
 
-def wikipedia(value: str, *, catalogue: bool = False) -> str:
+def wikipedia(value: str | None, *, catalogue: bool = False) -> str:
+    """Return a canonical English article URL, preserving case after the first letter."""
     value = (value or "").strip()
-    if catalogue and value and "://" not in value and not value.startswith(("/", "//")):
-        # The catalogue also stores English sitelink titles as plain text.
-        value = "https://en.wikipedia.org/wiki/" + quote(value, safe="/")
-    url = urlsplit(value)
-    if url.scheme.lower() not in {"http", "https"} or url.netloc.lower() not in {
-        "en.wikipedia.org", "en.m.wikipedia.org",
-    } or not url.path.startswith("/wiki/") or url.query:
+    if catalogue and "://" not in value:
+        title = value
+    else:
+        url = urlsplit(value)
+        if url.scheme not in {"http", "https"} or url.netloc.lower() not in {
+            "en.wikipedia.org", "en.m.wikipedia.org",
+        } or not url.path.startswith("/wiki/") or url.query:
+            return ""
+        title = unquote(url.path[6:])
+    title = clean(unicodedata.normalize("NFC", title).replace("_", " "))
+    if not title:
         return ""
-    title = clean(unicodedata.normalize("NFC", unquote(url.path[6:])).replace("_", " "))
-    return "https://en.wikipedia.org/wiki/" + quote(title.replace(" ", "_"), safe="/") if title else ""
+    title = title[0].upper() + title[1:]
+    return "https://en.wikipedia.org/wiki/" + quote(title.replace(" ", "_"), safe="/")
 
 
 def metadata(package: etree._Element) -> dict:
@@ -123,6 +129,10 @@ def metadata(package: etree._Element) -> dict:
         and (prop == "se:url.encyclopedia.wikipedia" or prop.startswith("se:url.vocabulary."))
         for link in links
     ]
+    links.extend(
+        node.get("href", "") for node in meta.findall(OPF + "link")
+        if node.get("refines") is None and "schema:sameAs" in node.get("rel", "").split()
+    )
     pages = sorted({url for link in links if (url := wikipedia(link))})
     ids = []
     for link in values("source"):
@@ -140,12 +150,20 @@ def metadata(package: etree._Element) -> dict:
     )), "")
     return {
         "title": title, "authors": authors, "languages": values("language"), "pages": pages,
-        "links": links, "gutenberg": ids, "words": int(words), "url": url,
+        "links": links, "gutenberg": list(dict.fromkeys(ids)), "words": int(words), "url": url,
     }
 
 
 def normalized(value: str) -> str:
     return " ".join(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", value).casefold()))
+
+
+def exact_key(value: str | None) -> str:
+    text = unicodedata.normalize("NFKC", value or "").casefold()
+    words = "".join(c for c in text if not unicodedata.category(c).startswith("P")).split()
+    if words and words[0] in {"the", "a", "an"}:
+        words = words[1:]
+    return " ".join(words)
 
 
 def surnames(names: Iterable[str]) -> set[str]:
@@ -161,23 +179,34 @@ def surnames(names: Iterable[str]) -> set[str]:
 
 def match_editions(editions: Iterable[dict], catalogue: pl.DataFrame) -> pl.DataFrame:
     by_page = defaultdict(list)
+    by_title_author = defaultdict(set)
     popularity = {}
     for row in catalogue.iter_rows(named=True):
+        work = row["work"]
+        title = row["title"] or ""
+        authors = row["authors"] or []
         page = wikipedia(row["wikipedia_en"], catalogue=True)
         if page:
-            by_page[page].append(row)
-        popularity[row["work"]] = sum(
+            by_page[page].append((work, normalized(title), surnames(authors)))
+        title_key = exact_key(title)
+        if title_key:
+            for author in authors:
+                if name := exact_key(author):
+                    by_title_author[title_key, name].add(work)
+        popularity[work] = sum(
             row.get(key) or 0 for key in ("pop_ratings", "pop_readlog", "pop_lists")
         )
+
     rows = []
     claims = Counter()
     edges = []
     for edition in editions:
-        pages = edition.get("pages", [])
+        pages = sorted({url for p in edition.get("pages", []) if (url := wikipedia(p))})
         row = {
             "repo": edition["repo"], "commit": edition["commit"], "work": None,
             "title": edition.get("title", ""), "authors": edition.get("authors", []),
             "wikipedia": next(iter(pages), ""), "words": edition.get("words", 0),
+            "gutenberg_ids": edition.get("gutenberg", []), "match_method": None,
             "decision": "rejected", "reason": edition.get("error", ""),
         }
         matches = set()
@@ -189,18 +218,29 @@ def match_editions(editions: Iterable[dict], catalogue: pl.DataFrame) -> pl.Data
         else:
             title = normalized(row["title"])
             names = surnames(row["authors"])
-            candidates = [r for p in pages for r in by_page[p]]
-            for candidate in candidates:
-                other = normalized(candidate["title"] or "")
-                if title and other and (
-                    f" {title} " in f" {other} " or f" {other} " in f" {title} "
-                ) and names & surnames(candidate["authors"] or []):
-                    matches.add(candidate["work"])
-                    row["wikipedia"] = wikipedia(candidate["wikipedia_en"], catalogue=True)
-            row["reason"] = "title or author mismatch" if candidates else "no Wikipedia match"
+            for page in pages:
+                for work, other, candidate_names in by_page.get(page, ()):
+                    if title and other and (
+                        f" {title} " in f" {other} " or f" {other} " in f" {title} "
+                    ) and names & candidate_names:
+                        matches.add(work)
+                        row["wikipedia"] = page
+            if matches:
+                row["match_method"] = "wikipedia"
+            else:
+                title_key = exact_key(row["title"])
+                for author in row["authors"]:
+                    matches.update(by_title_author.get((title_key, exact_key(author)), ()))
+                if matches:
+                    row["match_method"] = "title-author"
+                elif any(page in by_page for page in pages):
+                    row["reason"] = "Wikipedia title or author mismatch; no exact title-author match"
+                else:
+                    row["reason"] = "no Wikipedia or exact title-author match"
         claims.update(matches)
         rows.append(row)
         edges.append(matches)
+
     for row, works in zip(rows, edges, strict=True):
         if len(works) > 1:
             row["reason"] = "several catalogue works"
@@ -209,7 +249,11 @@ def match_editions(editions: Iterable[dict], catalogue: pl.DataFrame) -> pl.Data
             if claims[row["work"]] > 1:
                 row["reason"] = "several repositories"
             else:
-                row.update(decision="admitted", reason="Wikipedia, title and author")
+                reason = (
+                    "Wikipedia, title and author" if row["match_method"] == "wikipedia"
+                    else "exact title and full author name"
+                )
+                row.update(decision="admitted", reason=reason)
     rows.sort(key=lambda r: (
         r["decision"] != "admitted", -popularity.get(r["work"], 0), r["work"] or "", r["repo"]
     ))

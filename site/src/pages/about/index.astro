@@ -12,14 +12,37 @@ const repo = 'https://github.com/Prasha0x0/reads.prashansa.com.np';
       so you can find your next read.</p>
     <section>
       <h2>Your library stays on this device</h2>
-      <p>Your browser reads your import and makes your picks. It sends no library file, profile,
-        rating, vote or search text to any server. Pustak has no account, analytics or cookies.</p>
+      <p>Your browser reads your import and makes your picks. Your library file, shelf edits,
+        ratings, votes, filters and search words stay on this device. Pustak has no accounts,
+        analytics or cookies.</p>
+      <p>A shared list link contains only the public work keys you choose after <code>#</code>.
+        Anyone with the link can see those books. A pick link keeps its reason after <code>#</code>.
+        The browser leaves this part out of requests. If a link puts a reason in the query string,
+        the host receives it when you open the link. The book page moves it after <code>#</code>.</p>
+      <details>
+        <summary>What your browser requests from Pustak</summary>
+        <ul>
+          <li>When you open a page, the site serves the page and its assets, including styles,
+            fonts, scripts and the service worker. The host can see the path and query string.</li>
+          <li>For starting shelves, imports, searches, picks and the map, your browser loads the
+            manifest and the catalogue, lookup or model files it needs. Mood search loads its
+            encoder and book vectors. Adjust picks loads catalogue fields for the filters.</li>
+          <li>A book page loads its description and related books. My shelves looks up missing
+            titles. A shared list loads catalogue records for the works in the link.</li>
+          <li>When you open a reader link with a valid work key, the reader requests the manifest.
+            If it lists the edition, the reader uses its cached file or requests the edition from
+            Pustak. The host can see which edition file it serves. Turning a page uses that file.</li>
+        </ul>
+      </details>
       <div class="privacy-setting">
         <h3>External covers and summaries</h3>
         <div id="request-explanation">
-          <p>Open Library can see which cover images your browser requests from covers.openlibrary.org
-            and can redirect those requests to the Internet Archive.</p>
-          <p>For summaries, book pages send the article title to Wikipedia.</p>
+          <p>When external requests are on, loading a cover can send its cover id to
+            covers.openlibrary.org. Open Library can redirect the request to the Internet Archive.</p>
+          <p>When you open a book page with a Wikipedia summary, the page can send the article
+            title to Wikipedia. Turn off the setting below to stop cover and summary requests.</p>
+          <p>If you follow an external link, your browser opens that site. For example, the
+            reader links to the Standard Ebooks edition page and its source commit on GitHub.</p>
         </div>
         <label class="request-control">
           <input id="about-external-requests" type="checkbox" disabled aria-describedby="request-explanation" />
@@ -30,6 +53,8 @@ const repo = 'https://github.com/Prasha0x0/reads.prashansa.com.np';
       </div>
       <div class="privacy-setting">
         <h3>Keep a copy of your library</h3>
+        <p>For a Goodreads CSV, open <a href="/shelves/">My shelves</a>. Your browser creates
+          the file on this device.</p>
         <a class="button" href="/#export">Download library</a>
       </div>
       <div class="privacy-setting">
@@ -42,10 +67,12 @@ const repo = 'https://github.com/Prasha0x0/reads.prashansa.com.np';
       <details>
         <summary>How Pustak stores your data</summary>
         <p>IndexedDB holds your settings and your profile of matched books, shelves and ratings.
-          The importer drops review text and private notes. Local storage keeps a copy of your
-          theme choice.</p>
-        <p>A service worker caches pages, site assets and downloaded model files. Saved pages
-          work offline. Features that need another file require a connection to download it.</p>
+          The importer drops review text and private notes. Your browser keeps unmatched entries
+          for review if storage is available. Local storage keeps your theme choice and each
+          edition's chapter, scroll position and text size.</p>
+        <p>A service worker caches pages, site assets and downloaded model files. The reader
+          checks the edition's SHA-256 digest and caches the file for offline rereading.
+          Offline access needs the page and its files in browser storage.</p>
       </details>
     </section>
     <section>
@@ -59,6 +86,11 @@ const repo = 'https://github.com/Prasha0x0/reads.prashansa.com.np';
         <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
         Cover images belong to their publishers and artists. Wikipedia summaries use CC BY-SA 4.0.
         Each summary links to its article.</p>
+      <p>The reader includes selected Standard Ebooks editions of works in the US public domain.
+        Pustak takes each edition from a specific commit in its public source repository and serves
+        the text from this site. The last chapter shows the edition credits, licence, colophon
+        and uncopyright text. It links to the edition and its source commit. Outside the US,
+        check your local copyright law.</p>
       <p>The site code uses the <a href={`${repo}/blob/main/LICENSE`}>MIT licence</a>.
         Manrope and Noto Sans Devanagari use the SIL Open Font License.
         Read the <a href={fontLicence}>Manrope licence</a>.</p>

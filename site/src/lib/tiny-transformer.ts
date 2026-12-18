@@ -4,6 +4,7 @@ import { readQueryTable } from './artifacts.ts';
 export interface TransformerMeta {
   encoder_kind: 't1';
   vocab: number;
+  emb_shard_rows?: number;
   dim: number;
   heads: number;
   layers: number;
@@ -41,8 +42,10 @@ function check(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
 }
 
-function expand(q: Int8Array, offset: number, scales: Floats, first: number, rows: number, cols: number) {
-  const values = new Float32Array(rows * cols);
+function expand(
+  q: Int8Array, offset: number, scales: Floats, first: number, rows: number, cols: number,
+  values: Floats = new Float32Array(rows * cols),
+) {
   let pos = 0;
   for (let r = 0; r < rows; r++) {
     const scale = scales[first + r];
@@ -167,14 +170,23 @@ async function readWeights(meta: TransformerMeta, read: (name: string) => Promis
     check(data.rows === rows && data.cols === cols, `Invalid T1 ${role} shape`);
     return data.values;
   }
+  const partRows = meta.emb_shard_rows ?? vocab;
+  check(Number.isSafeInteger(partRows) && partRows >= 1 && partRows <= vocab,
+    'Invalid T1 embedding shard size');
+  const parts: ReturnType<typeof table>[] = [];
+  for (let start = 0; start < vocab; start += partRows) {
+    const key: string = start === 0 ? 'emb' : `emb-${parts.length}`;
+    check(typeof meta.files[key] === 'string', 'Missing T1 embedding table');
+    parts.push(table(key, 'emb', Math.min(partRows, vocab - start), d));
+  }
   const [emb, scale, dense, scales, gains] = await Promise.all([
-    table('emb', 'emb', vocab, d),
+    Promise.all(parts),
     table('scale', 'scale', vocab, 1),
     table('dense', 'emb', meta.layers * (4 * d + 3 * h), d),
     table('dense-scale', 'scale', meta.layers * (5 * d + 2 * h), 1),
     table('norm', 'weights', (2 * meta.layers + 1 + Number(meta.first_attn_norm)) * d, 1),
   ]);
-  check(emb instanceof Int8Array && dense instanceof Int8Array && scale instanceof Float32Array &&
+  check(dense instanceof Int8Array && scale instanceof Float32Array &&
     scales instanceof Float32Array && gains instanceof Float32Array, 'Invalid T1 table types');
   let valueOffset = 0, scaleOffset = 0, gainOffset = 0;
   function gain() {
@@ -188,7 +200,13 @@ async function readWeights(meta: TransformerMeta, read: (name: string) => Promis
     scaleOffset += rows;
     return result;
   }
-  const embedding = expand(emb, 0, scale, 0, vocab, d);
+  const embedding = new Float32Array(vocab * d);
+  for (const [index, part] of emb.entries()) {
+    check(part instanceof Int8Array, 'Invalid T1 embedding table type');
+    const start = index * partRows;
+    const rows = Math.min(partRows, vocab - start);
+    expand(part, 0, scale, start, rows, d, embedding.subarray(start * d, (start + rows) * d));
+  }
   const embeddingGain = gain();
   const layers = Array.from({ length: meta.layers }, (_, i) => ({
     attnNorm: i || meta.first_attn_norm ? gain() : undefined,
@@ -290,7 +308,7 @@ export async function loadTransformer(
   check(meta.encoder_kind === 't1' && meta.pooling === 'mean' && meta.normalize === true &&
     meta.max_length === 64 && typeof meta.first_attn_norm === 'boolean' &&
     [d, h, heads, meta.layers, vocab].every(x => Number.isSafeInteger(x) && x > 0) &&
-    d % (2 * heads) === 0 && vocab <= 40000 && Number.isFinite(eps) && eps > 0 &&
+    d % (2 * heads) === 0 && Number.isFinite(eps) && eps > 0 &&
     Number.isFinite(meta.rope_theta) && meta.rope_theta > 0, 'Invalid T1 architecture');
   const validId = (id: number) => Number.isInteger(id) && id >= 0 && id < vocab;
   check([meta.cls_id, meta.sep_id, meta.pad_id].every(validId) &&

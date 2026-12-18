@@ -25,15 +25,19 @@ Button deployment verification is pending. If the copy lacks `package.json` or t
 
 Pustak means “book” in Nepali. It uses your shelf to find books you might like. Move the controls to find hidden gems or to get a wider mix of books. Give a pick a thumbs up or down to change the order during your visit.
 
-- **Private.** Your browser reads your library and processes your feedback. A pick link carries its reason after `#`. The browser omits that fragment from requests to the server.
-- **Explained.** For picks based on your shelf, Pustak shows the books that helped each pick rank highly.
+- **Private.** Your library, ratings, votes, searches and filters stay in your browser. Pustak serves the pages, catalogue, models and reader files. You can turn off external cover and summary requests. See [Privacy](docs/ARCHITECTURE.md#privacy) for the request details.
+- **My shelves.** Move books between Want to read, Currently reading and Read. Set or clear a rating, remove a book, or undo your last edit. Download your shelves as a Goodreads CSV.
+- **Adjust picks.** Filter by available edition language, year or genre. Switch between Covers and List.
+- **Share a list.** Choose up to 10 picks and copy the link. Only their public work keys appear after `#`. Anyone with the link can see your selection. The browser omits the fragment from server requests.
+- **Explained.** Shelf picks name books that helped them rank highly. A mood result shows a catalogue subject when it closely matches your words.
+- **Read offline.** Open an available public-domain Standard Ebooks edition from its book page. Pustak serves the text from its own release. Your browser checks its SHA-256 digest and caches it for rereading if storage is available.
 - **Measured.** The [scoreboard](SCOREBOARD.md) compares models on the same test readers within each track.
 
 ## Try it
 
 Open [Pustak](https://reads.prashansa.com.np) and select **Import your library**. Choose an export from Goodreads, StoryGraph, LibraryThing or Open Library. You can review unmatched entries after a reload if browser storage is available. You can also select **Pick a few books** to start without a file.
 
-Describe a mood to see matching books as cover cards. Open a book to read about it. If Wikipedia repeats the catalogue description, the page shows the Wikipedia summary once. Each related shelf shows at most one entry per work.
+Describe a mood to see matching books. Open a book to read about it. If Wikipedia repeats the catalogue description, the page shows the Wikipedia summary once. Each related shelf shows at most one entry per work.
 
 The site starts with `goodreads`. Its entry in the [deployed manifest](https://reads.prashansa.com.np/models/manifest.json) has `default` set to `true`. Both versions share the starting shelves. Each book shows why it qualifies. For the South Asian shelf, the home page checks the title and first author's name for Devanagari. It also accepts books with specified regional subjects. The [catalogue selection rule](docs/DATA.md#select-the-catalogue) uses different evidence. On the taste map, short labels describe each cluster of books. The map leaves out terms that appear in a majority of clusters.
 
@@ -147,6 +151,8 @@ Both versions use the same catalogue. The `open` version uses goodbooks-10k rati
 The `goodreads` version learns from the UCSD Goodreads Book Graph. UCSD limits its source data to academic use and asks readers to keep the data private. Pustak distributes the model files for research and personal, non-commercial use. Whether UCSD's terms also apply to those files remains unsettled. See the [UCSD source policy](https://mengtingwan.github.io/data/goodreads.html). Choose `open` for use without the UCSD restriction.
 
 Open Library and Wikidata supply book data. The Internet Archive asserts no new rights over Open Library data and asks contributors to use CC0. Wikidata uses CC0. Some descriptions come from publishers. Open Library supplies covers, which belong to their publishers and artists. The goodbooks-10k ratings sample by Zygmunt Zajac and the Wikipedia summaries use the [Creative Commons Attribution-ShareAlike licence](https://creativecommons.org/licenses/by-sa/4.0/). Each summary links to its article.
+
+The reader includes selected Standard Ebooks editions of works in the US public domain. The last chapter shows the edition credits, source links, licence, colophon and uncopyright text. Outside the US, check your local copyright law.
 
 To request removal of a record or description, identify the work and the material in the [removal form](https://github.com/Prasha0x0/reads.prashansa.com.np/issues/new?template=removal.yml).
 

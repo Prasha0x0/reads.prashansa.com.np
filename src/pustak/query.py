@@ -508,7 +508,7 @@ def _training_checkpoint(directory: Path) -> Iterator[Path]:
         _, table, weights, _ = _model_files(directory)
         tensors = {"embeddings": table}
         if weights is not None:
-            tensors["weights"] = weights
+            tensors["weights"] = weights.astype(np.float32, copy=False)
         save_file(tensors, str(checkpoint / "model.safetensors"), metadata={"format": "np"})
         for name in ("tokenizer.json", "config.json"):
             (checkpoint / name).write_bytes((directory / name).read_bytes())
@@ -743,11 +743,17 @@ def cli_query(argv: list[str]) -> int:
     parser.add_argument("--eval", action="store_true")
     parser.add_argument("--labels", type=Path)
     parser.add_argument(
+        "--t1-vocab", type=int, default=40_000, metavar="N",
+        help="Maximum vocabulary size for a T1 build (default 40000)",
+    )
+    parser.add_argument(
         "--pca-dims", type=int,
         help=f"PCA width of the mood space (default {PCA_DIMS} for mood; 0 means no PCA)",
     )
     args = parser.parse_args(argv)
     variant = args.variant
+    if args.t1_vocab < 1:
+        parser.error("--t1-vocab must be positive")
     mood_student = variant in ("q3", "q4")
     mood_only = mood_student or variant == "t1"
     if args.track is None and not mood_only:
@@ -784,7 +790,9 @@ def cli_query(argv: list[str]) -> int:
 
         teacher = t1.load_teacher(Path(encoder))
         if args.build:
-            _, build_stats = t1.build(teacher, cat, out / "site", vecs.shape[1])
+            _, build_stats = t1.build(
+                teacher, cat, out / "site", vecs.shape[1], vocab_budget=args.t1_vocab,
+            )
             _write_json(out / "teacher.json", source)
         elif not _same_teacher(out, source):
             raise ValueError("Rebuild T1 for the current teacher before evaluation")
@@ -873,8 +881,10 @@ def cli_query(argv: list[str]) -> int:
                  vector_sha256=run_source["vector_sha256"])
     site = out / "site"
     meta = export_query_files(out, site)
-    if variant == "t1" and meta.get("encoder_kind") != "t1":
-        raise ValueError("Rebuild T1 before evaluation")
+    if variant == "t1":
+        if meta.get("encoder_kind") != "t1":
+            raise ValueError("Rebuild T1 before evaluation")
+        run_source["t1_vocab"] = meta.get("vocab_budget", 40_000)
     sizes = {key: (site / name).stat().st_size for key, name in meta["files"].items()}
     sizes["metadata"] = (site / "query.json").stat().st_size
     size_metrics = {"size_bytes": sum(sizes.values()), "file_bytes": sizes, "vocab": meta["vocab"]}

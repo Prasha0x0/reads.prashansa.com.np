@@ -117,6 +117,6 @@ test('about_lists_credits_and_caveat', async ({ page }) => {
   await page.goto('/about/#goodreads');
   await expect(page.locator('#goodreads')).toContainText('academic use only');
   await expect(page.locator('article')).toContainText('goodbooks-10k');
-  await expect(page.locator('article')).toContainText('Open Library can see which cover images your browser requests');
+  await expect(page.locator('article')).toContainText('loading a cover can send its cover id to');
   await expect(page.getByRole('link', { name: 'Request a removal' })).toHaveAttribute('href', /template=removal\.yml/);
 });
