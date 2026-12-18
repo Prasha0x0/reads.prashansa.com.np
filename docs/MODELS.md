@@ -49,11 +49,15 @@ On each turn, the bandit draws a feature weight vector `theta` from its current 
 
 ## Mood search
 
-Mood search uses a static token table distilled from the sentence encoder that supplies the book vectors. To align the table, the build encodes the same title fragments, titles, subjects, genres and catalogue texts with both encoders. It fits a linear map by ridge regression from the pooled static vectors to the sentence encoder's directions. It applies the map to the token rows before export.
+Pustak uses two text spaces. Recommendations use the book vectors of each version. Mood search uses one shared mood space for both versions. A separate `bekko` sentence encoder, fine-tuned for short topic phrases, supplies the mood book vectors. Short queries match topics better in this space than in the recommendation space. The [scoreboard](../SCOREBOARD.md) gives the teacher recall in each space.
+
+Mood search uses a static token table distilled from the mood sentence encoder. To align the table, the build encodes the same title fragments, titles, subjects, genres and catalogue texts with both encoders. It fits a linear map by ridge regression from the pooled static vectors to the sentence encoder's directions. It applies the map to the token rows before export.
+
+The build then fits a principal component analysis (PCA) on the mood book vectors. It uses a fixed random sample of at most 50,000 books and a fixed seed. The default keeps 128 components. The site stores the projected book rows, so they need less space and less time to score. The evaluation projects the books, the static encoder's queries and the teacher's queries in the same way. Thus the student and the teacher compete in the same space.
 
 The build prunes the vocabulary by token frequency in catalogue text. It gives preference to eligible Latin and Devanagari tokens and keeps required tokenizer entries. For byte pair encoding (BPE), it keeps character and byte tokens. It admits a merged token only when its required parent tokens also fit. It preserves the order of the surviving merge rules so the tokenizer can still form each retained merge.
 
-The exported table stores `int8` rows with a separate scale for each row. For a mood phrase, the browser splits the text into tokens and skips unknown tokens. It restores the matching rows, applies any token weights, averages the rows and normalizes the result. The dot product with each unit book vector gives the mood search score.
+The exported table stores `int8` rows with a separate scale for each row. For a mood phrase, the browser splits the text into tokens and skips unknown tokens. It restores the matching rows, applies any token weights, averages the rows and normalizes the result. It subtracts the PCA mean, multiplies by the components and normalizes again. The dot product with each projected book row gives the mood search score. The search removes the books in the reader's profile. An older release without the mood space scores the query against the selected version's book vectors.
 
 ## Taste map
 

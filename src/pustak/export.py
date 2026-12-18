@@ -22,10 +22,10 @@ from pustak import paths
 from pustak.cf import latest_tune_run, load_S
 from pustak.encoder import quantize_int8
 from pustak.fusion import log_popularity
-from pustak.query import export_query_files
+from pustak.query import SHIPPED_VARIANT, export_query_files, load_pca, project, query_dir
 from pustak.runs import iter_runs, start_run
 from pustak.text import norm_author, norm_title
-from pustak.vectors import vector_path
+from pustak.vectors import MOOD, vector_path
 
 type Manifest = dict
 TRACKS = ("open", "goodreads")
@@ -305,17 +305,26 @@ def _query(
         raise ValueError(f"Select a shipped query variant for {track}")
     else:
         raise FileNotFoundError(f"No query encoder for {track}")
-    site = model / "site"
-    if (site / "query.json").is_file():
-        meta = json.loads((site / "query.json").read_bytes())
-    else:
-        if not (model / "model.safetensors").is_file():
-            raise FileNotFoundError(model / "model.safetensors")
-        site = scratch / f"query-{track}"
-        meta = export_query_files(model, site)
+    site, meta = _query_site(model, scratch / f"query-{track}")
     q = Writer(writer.root, f"{track}/query")
     if "vectors" in meta and meta["vectors"] != vectors:
         raise ValueError(f"Rebuild the {track} query encoder with --vectors {vectors}")
+    _query_files(q, site, meta)
+    return [entry for entries in q.groups.values() for entry in entries]
+
+
+def _query_site(model: Path, scratch: Path) -> tuple[Path, dict]:
+    """Find the exported query files of an encoder, or export them to scratch."""
+    site = model / "site"
+    if (site / "query.json").is_file():
+        return site, json.loads((site / "query.json").read_bytes())
+    if not (model / "model.safetensors").is_file():
+        raise FileNotFoundError(model / "model.safetensors")
+    return scratch, export_query_files(model, scratch)
+
+
+def _query_files(q: Writer, site: Path, meta: dict) -> None:
+    """Write the tokenizer, the tables and the metadata that names them."""
     vocab, dim = meta["vocab"], meta["dim"]
     names = {}
     for key in ("tokenizer", "emb", "scale", "weights"):
@@ -334,11 +343,78 @@ def _query(
             ref = q.put(key, wire.pack(key, vocab, cols, data), "bin")
         names[key] = Path(ref["path"]).name
     q.table("query", meta | {"files": names})
-    return [entry for entries in q.groups.values() for entry in entries]
+
+
+def _mood_variant(records: list[dict], options: dict) -> tuple[str, dict | None]:
+    shipped = [
+        r for r in records if r["kind"] == "query" and r["model"] != "teacher"
+        and r["config"].get("vectors") == MOOD and r["config"].get("shipped") is True
+    ]
+    variant = options.get("variant")
+    if variant:
+        shipped = [r for r in shipped if r["model"] == variant]
+    run = max(shipped, key=lambda r: (r["finished"], r["id"]), default=None)
+    return variant or (run["model"] if run else SHIPPED_VARIANT), run
+
+
+def _mood(root: Path, n: int, options: dict, scratch: Path, records: list[dict]) -> dict | None:
+    """Write the shared mood search files once for all versions.
+
+    Returns the manifest entry, or None when the mood space was not built. Then each
+    version keeps its own query files.
+    """
+    variant, run = _mood_variant(records, options)
+    if variant not in ("q1-40k", "q1-50k", "q2"):
+        raise ValueError(f"Unknown query variant {variant}")
+    model = query_dir("", MOOD, variant)
+    source = vector_path("", MOOD)
+    if not source.is_file() and not model.is_dir():
+        print("No mood space. Each version keeps its own query files.")
+        return None
+    if not source.is_file():
+        raise FileNotFoundError(source)
+    site, meta = _query_site(model, scratch / "query-mood")
+    if meta.get("vectors", MOOD) != MOOD:
+        raise ValueError(f"Rebuild the mood query encoder with --vectors {MOOD}")
+    v = np.load(source, mmap_mode="r")
+    if v.ndim != 2 or len(v) != n or v.shape[1] != meta["dim"]:
+        raise ValueError("Mood vectors, catalogue rows and query encoder width disagree")
+    projection = load_pca(model)
+    dims = 0 if projection is None else len(projection[1])
+    if run is not None and run["config"].get("pca_dims", 0) != dims:
+        raise ValueError(
+            f"The stored mood projection has {dims} dimensions, but run {run['id']} used "
+            f"{run['config'].get('pca_dims')}. Run pustak query --vectors mood --variant "
+            f"{variant} --eval again."
+        )
+    if projection is not None and projection[0].shape != (v.shape[1],):
+        raise ValueError("Mood projection and mood vector widths differ")
+    q = Writer(root, "shared/query")
+    _query_files(q, site, meta)
+    width = dims or v.shape[1]
+    if projection is not None:
+        mean, components = projection
+        data = np.vstack((components, mean[None, :])).astype("<f4").tobytes()
+        q.put("moodpca", wire.pack("pca", dims, v.shape[1], data), "bin")
+    scales = np.empty(n, dtype="<f2")
+    for j, (a, b) in enumerate(wire.ranges(n, width)):
+        rows = np.asarray(v[a:b], dtype=np.float32)
+        rows = project(project(rows, None), projection)
+        quantized, scales[a:b] = quantize_int8(rows)
+        q.put("moodvec", wire.vector_bytes(quantized), "bin", f".{j}", start=a, rows=b - a)
+    q.put("moodscale", wire.pack("vecscale", n, 1, scales.tobytes()), "bin")
+    groups = dict(q.groups)
+    encoder = ("tokenizer", "emb", "scale", "weights", "query")
+    files = {"query": [entry for key in encoder for entry in groups.pop(key, [])], **groups}
+    return {
+        "dim": width, "pca_dims": dims, "variant": variant,
+        "runs": [run["id"]] if run else [], "files": files,
+    }
 
 
 def _version(
-    root: Path, track: str, cat: pl.DataFrame, options: dict, scratch: Path, records: list[dict]
+    root: Path, track: str, cat: pl.DataFrame, options: dict, scratch: Path, records: list[dict],
+    *, query: bool = True,
 ) -> dict:
     from pustak.layout import render_png
 
@@ -434,17 +510,19 @@ def _version(
     if track not in labels:
         raise FileNotFoundError(f"Missing cluster labels for {track}")
     writer.table("clusters", labels[track])
-    shipped = [
-        r for r in records if r["kind"] == "query" and r["track"] == track
-        and r["config"].get("shipped") and r["model"] != "teacher"
-        and r["config"].get("vectors", "finetuned") == vectors
-    ]
-    variant = options.get("variant")
-    if shipped and not variant:
-        choice = max(shipped, key=lambda r: r["finished"])
-        variant = choice["model"]
-        ids.append(choice["id"])
-    writer.groups["query"] = _query(writer, track, variant, scratch, vectors)
+    if query:
+        # Fallback for exports without the shared mood space.
+        shipped = [
+            r for r in records if r["kind"] == "query" and r["track"] == track
+            and r["config"].get("shipped") and r["model"] != "teacher"
+            and r["config"].get("vectors", "finetuned") == vectors
+        ]
+        variant = options.get("variant")
+        if shipped and not variant:
+            choice = max(shipped, key=lambda r: r["finished"])
+            variant = choice["model"]
+            ids.append(choice["id"])
+        writer.groups["query"] = _query(writer, track, variant, scratch, vectors)
     return {
         "default": False, "dim": v.shape[1], "params": hp, "pop_max": maximum,
         "runs": list(dict.fromkeys(ids)), "files": dict(writer.groups),
@@ -455,7 +533,7 @@ def _version(
 
 def entries(manifest: Manifest, *, retained: bool = True) -> list[dict]:
     refs = list(manifest["catalogue"]["files"])
-    for version in manifest["versions"].values():
+    for version in [*manifest["versions"].values(), manifest.get("mood", {"files": {}})]:
         for group in version["files"].values():
             refs.extend(group)
     if retained:
@@ -528,13 +606,16 @@ def export_site(
         stage = Path(tmp) / "stage"
         shared = Writer(stage, "shared")
         _shared(shared, cat)
+        mood = _mood(stage, cat.height, options.get("mood", {}), Path(tmp), records)
         built = {}
         for track in versions:
             opt = options.get(track, {})
             if isinstance(opt, list):
                 opt = {"runs": opt}
             try:
-                built[track] = _version(stage, track, cat, opt, Path(tmp), records)
+                built[track] = _version(
+                    stage, track, cat, opt, Path(tmp), records, query=mood is None
+                )
             except FileNotFoundError as exc:
                 warnings.warn(f"Skipping {track}. Missing input: {exc}", stacklevel=2)
         if not built:
@@ -548,6 +629,8 @@ def export_site(
             "schema": 1, "built": datetime.now(UTC).isoformat(),
             "catalogue": {"n": cat.height, "files": catalogue_files}, "versions": built,
         }
+        if mood is not None:
+            manifest["mood"] = mood
         old = out / "manifest.json"
         if keep_previous and old.exists():
             active = {e["path"] for e in entries(manifest)}
@@ -564,6 +647,9 @@ def export_site(
     config = {
         "versions": list(built),
         "vectors": {track: version["params"]["vectors"] for track, version in built.items()},
+        "mood": None if mood is None else {
+            key: mood[key] for key in ("dim", "pca_dims", "variant", "runs")
+        },
     }
     with start_run("export", "all", "export-site", "measure", config) as run:
         run.log(file_group_bytes=dict(sizes), bytes=sum(e["bytes"] for e in entries(manifest)))

@@ -37,7 +37,7 @@ Run the commands from the project root. Use `uv run` before `pustak` to use the 
 | `pustak tune` | Trial records, validation scores and the best settings for each model. Tune models that need vectors after `embed`. |
 | `pustak evaluate` | Evaluation runs with per-reader scores. For each baseline test, record the tuning run id and the split digest. |
 | `pustak hybrid` | Hybrid run records and cached neighbour rows in `artifacts/cf/`. With `--sliders`, it records accuracy, long-tail share and diversity at each control setting. |
-| `pustak query` | A small query encoder in `artifacts/query/` and runs that measure query quality. |
+| `pustak query` | A small query encoder in `artifacts/query/` and runs that measure query quality. With `--vectors mood`, it uses the shared mood space and stores its PCA projection next to the encoder. |
 | `pustak bandit-sim` | The item projection in `artifacts/bandit/` and runs that compare ways to update picks after feedback. |
 | `pustak layout` | Map coordinates, cluster ids and labels in `artifacts/map/`. |
 | `pustak export-site` | A manifest and hashed file parts in `artifacts/site-models/`. With `--lock-only`, it writes the release lock for the site build. |
@@ -51,7 +51,7 @@ Each data build or measurement has a directory at `measurements/runs/<id>/`. Its
 
 `open` learns from goodbooks-10k and Open Library lists. `goodreads` learns from the UCSD Goodreads Book Graph under its use terms. Both models use the same work ids. An imported book keeps its identity when the reader changes models. The browser reuses the profile, lookup tables and search index. It discards the old model buffers and scores. The manifest gives the default version and a model card for each version. See [Data](DATA.md) for the release terms.
 
-Each track ships a text encoder fine-tuned on a small training budget. The training recipe supports the full budget. The hybrid uses the fine-tuned book vectors for text similarity. These vectors also supply the map layout, the session bandit's book features and the vector space for the query encoder.
+Each track ships a text encoder fine-tuned on a small training budget. The training recipe supports the full budget. The hybrid uses the fine-tuned book vectors for text similarity. These vectors also supply the map layout and the session bandit's book features. Mood search uses a separate shared mood space for both versions. See [Mood search](MODELS.md#mood-search).
 
 The hybrid combines neighbour scores, text similarity and popularity. Validation selects the profile weight mode for each track. In `rating` mode, the rating affects how much a shelf book contributes. In `binary` mode, books that meet the collaborative filter's threshold have equal weight.
 
@@ -61,7 +61,7 @@ The hybrid combines neighbour scores, text similarity and popularity. Validation
 - The import Worker reads the library file. It fetches only the ISBN and Goodreads id buckets and key ranges it needs. It tries the title and author map for rows that still lack a match. It returns matched books and rows for the reader to review. The browser loads the first catalogue part and further parts as needed.
 - The scorer Worker starts on demand. It sends the first complete list using the short `vec64` vectors and the selected version's `pop` prior. It then requests full vectors, scales and the neighbour rows for the reader's books.
 - The scorer applies the tuned weights and removes books in the profile. The gems control changes the popularity weight. The variety control spreads picks across less similar books. Each shelf-based reason names a book that contributed to the score. The scorer replaces the whole first list at once.
-- The search Worker indexes popular titles first and adds the remaining titles in the background. The query Worker loads its encoder on the first free-text mood search and sends a vector to the scorer. A book page loads its description on demand.
+- The search Worker indexes popular titles first and adds the remaining titles in the background. The query Worker loads the shared mood files on the first free-text mood search. It encodes and projects the query, ranks the mood book rows and returns the top books. Without a mood space in the manifest, it loads the version's encoder and sends a vector to the scorer. A book page loads its description on demand.
 
 The home page uses the same starting shelves for both tracks. Each shelf names its selection rule. Each book shows the catalogue fact that qualifies it. The South Asian shelf checks the title and first author's name for Devanagari. A specified regional subject also qualifies a book. The opening places show distinct authors when enough authors qualify. Read the exported `ids` array for the books and order on a particular shelf. See the [shelf file format](ARTIFACTS.md#shared-catalogue-and-lookup-files).
 

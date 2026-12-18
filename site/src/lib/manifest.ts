@@ -24,6 +24,24 @@ export function fileRecord(m: Manifest, group: string, version?: Version | null,
   return record;
 }
 
+/** Every file record in the manifest, except the files kept for the previous release. */
+export function manifestRecords(m: Manifest): FileRecord[] {
+  return [
+    ...m.catalogue.files,
+    ...Object.values(m.versions).flatMap(v => Object.values(v.files).flat()),
+    ...Object.values(m.mood?.files ?? {}).flat(),
+  ];
+}
+
+const modelPath = /^(?:shared|open|goodreads)\/(?:query\/)?[\w-]+\.[a-f0-9]{10}(?:\.\d+)*\.(?:bin|json)$|^(?:open|goodreads)\/map\.[a-f0-9]{10}\.png$/;
+/** The shared mood space keeps all of its files in shared/query/. */
+const moodPath = /^shared\/query\/[\w-]+\.[a-f0-9]{10}(?:\.\d+)*\.(?:bin|json)$/;
+
+function validRecord(record: FileRecord, path: RegExp) {
+  return path.test(record.path) && /^[0-9a-f]{64}$/.test(record.sha256) &&
+    Number.isSafeInteger(record.bytes) && record.bytes >= 0;
+}
+
 function validate(m: Manifest) {
   if (m.schema !== 1 || typeof m.built !== "string" || !m.built ||
       !Number.isSafeInteger(m.catalogue?.n) || m.catalogue.n < 0 ||
@@ -31,12 +49,20 @@ function validate(m: Manifest) {
       Object.values(m.versions).filter(v => v.default).length !== 1) {
     throw new Error("Invalid model manifest");
   }
-  for (const record of [...m.catalogue.files, ...Object.values(m.versions).flatMap(
+  const mood = m.mood;
+  if (mood !== undefined && (
+    !mood || typeof mood !== "object" || !Number.isSafeInteger(mood.dim) || mood.dim <= 0 ||
+    !Number.isSafeInteger(mood.pca_dims) || mood.pca_dims < 0 ||
+    !mood.files || typeof mood.files !== "object" ||
+    Object.values(mood.files).some(group => !Array.isArray(group)))) {
+    throw new Error("Invalid model manifest");
+  }
+  const records = [...m.catalogue.files, ...Object.values(m.versions).flatMap(
     v => Object.values(v.files).flat(),
-  )]) {
-    if (!/^(?:shared|open|goodreads)\/(?:query\/)?[\w-]+\.[a-f0-9]{10}(?:\.\d+)*\.(?:bin|json)$|^(?:open|goodreads)\/map\.[a-f0-9]{10}\.png$/.test(record.path) ||
-        !/^[0-9a-f]{64}$/.test(record.sha256) || !Number.isSafeInteger(record.bytes) ||
-        record.bytes < 0) throw new Error("Invalid model file record");
+  )];
+  if (records.some(record => !validRecord(record, modelPath)) ||
+      Object.values(mood?.files ?? {}).flat().some(record => !validRecord(record, moodPath))) {
+    throw new Error("Invalid model file record");
   }
   return m;
 }
@@ -55,12 +81,7 @@ export function createManifestClient(request: typeof fetch = (...args) => fetch(
           const response = await request("/models/manifest.json", { cache: "no-store" });
           if (!response.ok) throw new Error(`Manifest HTTP ${response.status}`);
           const m = validate(await response.json() as Manifest);
-          for (const r of m.catalogue.files) owners.set(r, m);
-          for (const version of Object.values(m.versions)) {
-            for (const records of Object.values(version.files)) {
-              for (const r of records) owners.set(r, m);
-            }
-          }
+          for (const r of manifestRecords(m)) owners.set(r, m);
           current = m;
           return m;
         } catch (error) {

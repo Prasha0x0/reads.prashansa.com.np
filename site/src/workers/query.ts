@@ -1,6 +1,10 @@
+import { readPca, readVec, readVecScale } from '../lib/artifacts.ts';
 import { fetchVerified, loadManifest } from '../lib/manifest.ts';
-import { encodeStatic, type StaticEncoder } from '../lib/static-encoder.ts';
-import type { Version } from '../lib/types.ts';
+import {
+  encodeStatic, projectQuery, rankRows,
+  type Projection, type RowPart, type StaticEncoder,
+} from '../lib/static-encoder.ts';
+import type { FileRecord, Manifest, Version } from '../lib/types.ts';
 
 interface Metadata {
   vocab: number;
@@ -8,6 +12,19 @@ interface Metadata {
   normalize: boolean;
   files: { tokenizer: string; emb: string; scale: string; weights?: string };
 }
+
+/** The shared mood space: its encoder, its projection and its item rows. */
+interface MoodSearch {
+  built: string;
+  encoder: StaticEncoder;
+  projection?: Projection;
+  parts: RowPart[];
+  scales: Float32Array;
+}
+
+type Loaded =
+  | { kind: 'mood'; search: MoodSearch }
+  | { kind: 'version'; encoder: StaticEncoder };
 
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
@@ -43,10 +60,8 @@ function floatColumn(buffer: ArrayBuffer, kind: number, rows: number): Float32Ar
   return values;
 }
 
-async function loadEncoder(version: Version): Promise<StaticEncoder> {
-  const manifest = await loadManifest();
-  const group = manifest.versions[version]?.files.query;
-  const prefix = `${version}/query/`;
+/** Load a static encoder from a `query` group whose files are all under `prefix`. */
+async function loadEncoder(group: FileRecord[] | undefined, prefix: string): Promise<StaticEncoder> {
   const record = group?.find(file =>
     file.path.startsWith(prefix) && /^query\.[a-f0-9]{10}\.json$/.test(file.path.slice(prefix.length))
   );
@@ -80,24 +95,89 @@ async function loadEncoder(version: Version): Promise<StaticEncoder> {
   };
 }
 
-let current: { version: Version; model: Promise<StaticEncoder> } | undefined;
+/** Load the shared mood group: encoder, optional PCA, item rows and their scales. */
+async function loadMood(manifest: Manifest): Promise<MoodSearch> {
+  const mood = manifest.mood!;
+  const n = manifest.catalogue.n;
+  const one = (group: string) => {
+    const records = mood.files[group];
+    if (!records || records.length !== 1) throw new Error('Missing mood search files.');
+    return records[0];
+  };
+  const records = [...(mood.files.moodvec ?? [])].sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
+  if (!records.length) throw new Error('Missing mood search files.');
+  const [encoder, pca, scaleBuffer, rowBuffers] = await Promise.all([
+    loadEncoder(mood.files.query, 'shared/query/'),
+    mood.pca_dims > 0 ? fetchVerified(one('moodpca')) : undefined,
+    fetchVerified(one('moodscale')),
+    Promise.all(records.map(record => fetchVerified(record))),
+  ]);
+  let projection: Projection | undefined;
+  if (pca) {
+    const { rows, cols, components, mean } = readPca(pca);
+    if (rows !== mood.pca_dims || rows !== mood.dim || cols !== encoder.dim) {
+      throw new Error('The mood projection does not match its encoder.');
+    }
+    projection = { dims: rows, mean, components };
+  } else if (mood.dim !== encoder.dim) {
+    throw new Error('The mood rows do not match their encoder.');
+  }
+  const scales = readVecScale(scaleBuffer);
+  if (scales.length !== n) throw new Error('Wrong number of mood row scales.');
+  let next = 0;
+  const parts = rowBuffers.map((buffer, i) => {
+    const { rows, cols, values } = readVec(buffer);
+    if (cols !== mood.dim || records[i].start !== next || records[i].rows !== rows) {
+      throw new Error('Wrong mood row table.');
+    }
+    next += rows;
+    return { start: records[i].start!, rows, values };
+  });
+  if (next !== n) throw new Error('The mood rows do not cover the catalogue.');
+  return { built: manifest.built, encoder, projection, parts, scales };
+}
+
+let current: { key: string; model: Promise<Loaded> } | undefined;
+
+function load(manifest: Manifest, version: Version) {
+  // The mood space is the same for both versions. Older releases have one encoder per version.
+  const key = `${manifest.mood ? 'mood' : version}@${manifest.built}`;
+  if (current?.key !== key) {
+    const model: Promise<Loaded> = manifest.mood
+      ? loadMood(manifest).then(search => ({ kind: 'mood' as const, search }))
+      : loadEncoder(manifest.versions[version]?.files.query, `${version}/query/`)
+        .then(encoder => ({ kind: 'version' as const, encoder }));
+    current = { key, model };
+    void model.catch(() => {
+      if (current?.model === model) current = undefined;
+    });
+  }
+  return current!.model;
+}
 
 self.addEventListener('message', async ({ data }: MessageEvent) => {
   if (data?.type !== 'encode') return;
   try {
     const { version, text } = data;
-    if ((version !== 'open' && version !== 'goodreads') || typeof text !== 'string') {
+    const k = data.k ?? 20;
+    const exclude: unknown = data.exclude ?? [];
+    if ((version !== 'open' && version !== 'goodreads') || typeof text !== 'string' ||
+        !Number.isSafeInteger(k) || k < 1 || k > 1000 || !Array.isArray(exclude) ||
+        !exclude.every(id => Number.isSafeInteger(id))) {
       throw new Error('Invalid mood search request.');
     }
-    if (current?.version !== version) {
-      const model = loadEncoder(version);
-      current = { version, model };
-      void model.catch(() => {
-        if (current?.model === model) current = undefined;
-      });
+    const loaded = await load(await loadManifest(), version);
+    if (loaded.kind === 'version') {
+      const vector = encodeStatic(loaded.encoder, text);
+      self.postMessage({ type: 'vector', vector }, { transfer: [vector.buffer] });
+      return;
     }
-    const vector = encodeStatic(await current!.model, text);
-    self.postMessage({ type: 'vector', vector }, { transfer: [vector.buffer] });
+    const { search } = loaded;
+    const vector = projectQuery(encodeStatic(search.encoder, text), search.projection);
+    const empty = !vector.some(value => value !== 0);
+    const picks = empty ? [] : rankRows(vector, search.parts, search.scales, k, new Set(exclude))
+      .map(({ id, score }) => ({ id, score, reasons: [] }));
+    self.postMessage({ type: 'picks', picks, empty, built: search.built });
   } catch (error) {
     self.postMessage({ type: 'error', what: error instanceof Error ? error.message : 'Mood search failed.' });
   }

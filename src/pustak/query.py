@@ -24,7 +24,7 @@ from pustak.queryset import make_subject_queries, resolve_rules
 from pustak.runs import iter_runs, start_run
 from pustak.splits import load_split, split_sha256
 from pustak.text import work_text
-from pustak.vectors import SOURCES, hybrid_vectors, vector_path
+from pustak.vectors import MOOD, QUERY_SOURCES, hybrid_vectors, mood_encoder, vector_path
 
 _LATIN = (
     r"\x21-\x7e\u00aa\u00ba\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f"
@@ -33,14 +33,28 @@ _LATIN = (
 )
 LATIN_DEVANAGARI = rf"^(?:##|▁)?[{_LATIN}\u0900-\u097f]+$"
 SHIPPED_VARIANT = "q1-40k"
+# The site searches moods in the shared mood space, whichever version recommends.
+SHIPPED_VECTORS = MOOD
+PCA_DIMS = 128
+PCA_SEED = 0
+PCA_SAMPLE = 50_000
+PCA_FILE = "pca.npz"
 Encoder = Callable[[list[str]], np.ndarray]
+Projection = tuple[np.ndarray, np.ndarray]
 
 
 def _write_json(path: Path, data: dict) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def query_dir(track: str, vectors: str, variant: str) -> Path:
+    """The mood encoder is one directory for both tracks. Other sources have one per track."""
+    return paths.ART / "query" / f"{MOOD if vectors == MOOD else track}-{variant}"
+
+
 def _teacher_source(track: str, vectors: str) -> Path | str:
+    if vectors == MOOD:
+        return mood_encoder()
     if vectors == "finetuned":
         return paths.ART / f"encoder-{track}"
 
@@ -112,6 +126,85 @@ def _model_files(directory: Path):
 def _normalize(vectors: np.ndarray) -> np.ndarray:
     lengths = np.linalg.norm(vectors, axis=1, keepdims=True)
     return np.divide(vectors, lengths, out=np.zeros_like(vectors), where=lengths > 0)
+
+
+def fit_pca(
+    vectors: np.ndarray, dims: int, *, seed: int = PCA_SEED, sample: int = PCA_SAMPLE
+) -> tuple[np.ndarray, np.ndarray, float]:
+    """Fit the mean and the first principal directions of the unit item rows.
+
+    The fit reads at most `sample` rows, drawn with a fixed seed. Each direction has a
+    positive largest coordinate, so the same input always gives the same projection.
+    Returns the float32 mean, the float32 components (one row each) and the share of
+    the sample variance that the components keep.
+    """
+    vectors = np.asanyarray(vectors)
+    if vectors.ndim != 2 or sample < 1:
+        raise ValueError("Expected a matrix of item vectors and a positive sample size")
+    n, width = vectors.shape
+    rows = np.arange(n)
+    if n > sample:
+        rows = np.sort(np.random.default_rng(seed).choice(n, size=sample, replace=False))
+    if not 1 <= dims <= min(width, len(rows)):
+        raise ValueError(f"PCA needs 1 to {min(width, len(rows))} dimensions, not {dims}")
+    x = _normalize(np.asarray(vectors[rows], dtype=np.float32)).astype(np.float64)
+    if not np.isfinite(x).all():
+        raise ValueError("Nonfinite item vectors")
+    mean = x.mean(axis=0)
+    _, values, directions = np.linalg.svd(x - mean, full_matrices=False)
+    components = directions[:dims]
+    signs = np.sign(components[np.arange(dims), np.abs(components).argmax(axis=1)])
+    components *= np.where(signs == 0, 1.0, signs)[:, None]
+    energy = float(np.sum(values**2))
+    kept = float(np.sum(values[:dims] ** 2) / energy) if energy > 0 else 0.0
+    return mean.astype(np.float32), components.astype(np.float32), kept
+
+
+def project(vectors: np.ndarray, projection: Projection | None) -> np.ndarray:
+    """Subtract the mean, multiply by the components and L2-normalise each row.
+
+    A zero row stays zero: an empty query matches nothing. Without a projection, the
+    rows are only normalised.
+    """
+    x = np.asarray(vectors, dtype=np.float32)
+    if projection is None:
+        return _normalize(x)
+    mean, components = projection
+    if x.ndim != 2 or x.shape[1] != mean.shape[0] or components.shape[1] != mean.shape[0]:
+        raise ValueError("Projection and vector widths differ")
+    out = (x - mean) @ components.T
+    out[~np.any(x != 0, axis=1)] = 0
+    return _normalize(out.astype(np.float32, copy=False))
+
+
+def save_pca(directory: Path, projection: Projection | None, **meta: object) -> None:
+    """Store the projection next to the query encoder files, or remove an old one."""
+    path = Path(directory) / PCA_FILE
+    if projection is None:
+        path.unlink(missing_ok=True)
+        return
+    mean, components = projection
+    pending = path.with_name("pca.pending.npz")
+    np.savez(
+        pending, mean=np.asarray(mean, dtype="<f4"),
+        components=np.asarray(components, dtype="<f4"),
+        meta=np.frombuffer(json.dumps(meta, sort_keys=True).encode("utf-8"), dtype=np.uint8),
+    )
+    pending.replace(path)
+
+
+def load_pca(directory: Path) -> Projection | None:
+    path = Path(directory) / PCA_FILE
+    if not path.is_file():
+        return None
+    with np.load(path, allow_pickle=False) as stored:
+        mean = stored["mean"].astype(np.float32)
+        components = stored["components"].astype(np.float32)
+    if mean.ndim != 1 or components.ndim != 2 or components.shape[1] != mean.shape[0]:
+        raise ValueError(f"Invalid projection in {path}")
+    if not (np.isfinite(mean).all() and np.isfinite(components).all()):
+        raise ValueError(f"Nonfinite projection in {path}")
+    return mean, components
 
 
 def _forward(tokenizer, table, weights, normalize: bool, texts: Sequence[str]) -> np.ndarray:
@@ -590,16 +683,24 @@ def evaluate_queries(
     *,
     teacher_fn: Encoder | None = None,
     candidates: np.ndarray | None = None,
+    projection: Projection | None = None,
 ) -> dict:
-    """Rank the same item vectors for both encoders. Lower ids win score ties."""
+    """Rank the same item vectors for both encoders. Lower ids win score ties.
+
+    With a projection, the items and both encoders' query vectors go through the same
+    projection, so the student and the teacher compete in the same space.
+    """
     if not k or min(k) < 1:
         raise ValueError("Cutoffs must be positive")
     ids = np.arange(len(vecs)) if candidates is None else np.unique(candidates)
     if np.any(ids < 0) or np.any(ids >= len(vecs)):
         raise ValueError("Candidate id outside the vector table")
+    width = vecs.shape[1]
     matrix = np.asarray(vecs[ids], dtype=np.float32)
     lengths = np.linalg.norm(matrix, axis=1, keepdims=True)
     np.divide(matrix, lengths, out=matrix, where=lengths > 0)
+    if projection is not None:
+        matrix = project(matrix, projection)
     cutoff = max(*k, 50)
     keys = [f"{metric}@{limit}" for limit in k for metric in ("recall", "ndcg")]
     if teacher_fn is not None:
@@ -609,8 +710,10 @@ def evaluate_queries(
 
     def rankings(encode: Encoder, texts: list[str]) -> np.ndarray:
         vectors = np.asarray(encode(texts), dtype=np.float32)
-        if vectors.shape != (len(texts), matrix.shape[1]) or not np.isfinite(vectors).all():
+        if vectors.shape != (len(texts), width) or not np.isfinite(vectors).all():
             raise ValueError("Query vectors must be finite and in the catalogue vector space")
+        if projection is not None:
+            vectors = project(vectors, projection)
         return ids[np.argsort(-(vectors @ matrix.T), axis=1, kind="stable")[:, :cutoff]]
 
     for batch in queries.iter_slices(64):
@@ -655,18 +758,43 @@ def _run_config(source: dict, track: str, model: str, selected_vectors: str, **d
     }
 
 
+def _memo(encode: Encoder) -> Encoder:
+    """Encode each distinct text once, so a second ranking pass reuses the vectors."""
+    cache: dict[str, np.ndarray] = {}
+
+    def encoded(texts: list[str]) -> np.ndarray:
+        missing = [text for text in dict.fromkeys(texts) if text not in cache]
+        if missing:
+            cache.update(zip(missing, np.asarray(encode(missing), dtype=np.float32), strict=True))
+        if not texts:
+            return np.asarray(encode([]), dtype=np.float32)
+        return np.stack([cache[text] for text in texts])
+
+    return encoded
+
+
 def cli_query(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="pustak query")
     parser.add_argument("--track", choices=("open", "goodreads"), required=True)
     parser.add_argument("--variant", choices=("q1-40k", "q1-50k", "q2"), required=True)
-    parser.add_argument("--vectors", choices=SOURCES)
+    parser.add_argument("--vectors", choices=QUERY_SOURCES)
     parser.add_argument("--build", action="store_true")
     parser.add_argument("--eval", action="store_true")
     parser.add_argument("--labels", type=Path)
+    parser.add_argument(
+        "--pca-dims", type=int,
+        help=f"PCA width of the mood space (default {PCA_DIMS} for mood; 0 means no PCA)",
+    )
     args = parser.parse_args(argv)
     track, variant = args.track, args.variant
-    selected_vectors = hybrid_vectors(track)
-    vectors = args.vectors or selected_vectors
+    vectors = args.vectors or hybrid_vectors(track)
+    pca_dims = args.pca_dims if args.pca_dims is not None else (
+        PCA_DIMS if vectors == MOOD else 0
+    )
+    if pca_dims < 0:
+        parser.error("--pca-dims must be zero or positive")
+    if pca_dims and vectors != MOOD:
+        parser.error("--pca-dims applies to --vectors mood")
     directory = paths.PROC / f"split-{track}"
     split = load_split(directory)
     sha = getattr(split, "sha256", None) or split_sha256(directory)
@@ -674,16 +802,19 @@ def cli_query(argv: list[str]) -> int:
     encoder = _teacher_source(track, vectors)
     source = {
         "vectors": vectors,
-        "source": str(encoder) if vectors == "base" else f"encoder-{track}",
+        "source": (
+            str(encoder) if vectors == "base"
+            else Path(encoder).name if vectors == MOOD else f"encoder-{track}"
+        ),
     }
-    out = paths.ART / "query" / f"{track}-{variant}"
+    out = query_dir(track, vectors, variant)
     cat = pl.read_parquet(paths.PROC / "catalogue.parquet")
     build_stats = {}
     if args.build:
         if variant == "q2":
             from pustak.encoder import make_pairs
 
-            initial = out.with_name(f"{track}-q1-40k")
+            initial = query_dir(track, vectors, "q1-40k")
             if (
                 not (initial / "model.safetensors").is_file()
                 or not (initial / "tokenizer-unpruned.json").is_file()
@@ -704,17 +835,28 @@ def cli_query(argv: list[str]) -> int:
     elif not _same_teacher(out, source):
         raise ValueError(f"Rebuild {variant} with --build --vectors {vectors} before evaluation")
 
+    projection = None
+    pca_metrics = {}
+    if pca_dims:
+        mean, components, kept = fit_pca(vecs, pca_dims)
+        projection = (mean, components)
+        pca_metrics = {"pca_variance_kept": kept}
+    if vectors == MOOD:
+        save_pca(out, projection, dims=pca_dims, seed=PCA_SEED, sample=PCA_SAMPLE,
+                 rows=int(vecs.shape[0]), width=int(vecs.shape[1]))
     site = out / "site"
     meta = export_query_files(out, site)
     sizes = {key: (site / name).stat().st_size for key, name in meta["files"].items()}
     sizes["metadata"] = (site / "query.json").stat().st_size
     size_metrics = {"size_bytes": sum(sizes.values()), "file_bytes": sizes, "vocab": meta["vocab"]}
     if args.build:
-        config = _run_config(source, track, variant, selected_vectors, stage="build")
+        config = _run_config(
+            source, track, variant, SHIPPED_VECTORS, stage="build", pca_dims=pca_dims
+        )
         with start_run("query", track, variant, "candidate", config,
                        split_sha256=sha, seeds=[0]) as run:
             stats = build_stats or {}
-            run.log(**(size_metrics | stats), counts=stats)
+            run.log(**(size_metrics | pca_metrics | stats), counts=stats)
         if not args.eval:
             return 0
 
@@ -726,9 +868,11 @@ def cli_query(argv: list[str]) -> int:
         if local.is_dir() else None
     packed = _site_model(site)
 
+    @_memo
     def student(texts: list[str]) -> np.ndarray:
         return _forward(*packed, texts)
 
+    @_memo
     def reference(texts: list[str]) -> np.ndarray:
         return _teacher_encode(teacher, texts, vecs.shape[1])
 
@@ -744,12 +888,22 @@ def cli_query(argv: list[str]) -> int:
         for lang in ("en", "ne", "hi"):
             selected = frame.filter(pl.col("lang") == lang)
             scores = evaluate_queries(
-                student, vecs, selected, teacher_fn=reference, candidates=split.candidates
+                student, vecs, selected, teacher_fn=reference, candidates=split.candidates,
+                projection=projection,
             )
+            if projection is not None:
+                # The same encoders without the projection, for comparison only.
+                full = evaluate_queries(
+                    student, vecs, selected, teacher_fn=reference, candidates=split.candidates
+                )
+                scores |= {
+                    f"{key}_full": value for key, value in full.items()
+                    if key not in ("n_queries", "n_unjudged")
+                }
             for model, role in ((variant, "candidate"), ("teacher", "baseline")):
                 config = _run_config(
-                    source, track, model, selected_vectors, queries=f"{name}-{lang}",
-                    candidate_count=len(split.candidates),
+                    source, track, model, SHIPPED_VECTORS, queries=f"{name}-{lang}",
+                    candidate_count=len(split.candidates), pca_dims=pca_dims,
                 )
                 with start_run("query", track, model, role, config,
                                split_sha256=sha, seeds=[0]) as run:
@@ -757,12 +911,17 @@ def cli_query(argv: list[str]) -> int:
                     if name == "handwritten":
                         run.save_table("resolved", resolved.filter(pl.col("lang") == lang))
                     if model == variant:
-                        run.log(**scores, **size_metrics)
+                        run.log(**scores, **size_metrics, **pca_metrics)
                     else:
                         run.log(**{
                             "recall@50": scores["teacher_recall@50"],
                             "ndcg@20": scores["teacher_ndcg@20"],
                             "teacher_recall@50": scores["teacher_recall@50"],
+                            **{
+                                key: scores[key] for key in (
+                                    "teacher_recall@50_full", "teacher_ndcg@20_full"
+                                ) if key in scores
+                            },
                             "n_queries": scores["n_queries"],
                             "n_unjudged": scores["n_unjudged"],
                             "size_bytes": teacher_size,

@@ -40,9 +40,15 @@ which retains its source bytes.
 | `versions[t].params.prior_prec` | Optional positive precision of the zero-mean session prior. Defaults to 1. |
 | `versions[t].params.noise` | Optional positive observation standard deviation for session feedback. Defaults to 1. |
 | `versions[t].pop_max` | Maximum unscaled log popularity for this version |
-| `versions[t].files` | Object mapping group names to arrays of file records. Groups are `vec64`, `vec`, `vecscale`, `cf`, `pop`, `pca64`, `map`, `map_png`, `clusters` and `query`. Older exports may omit `map_png`. |
+| `versions[t].files` | Object mapping group names to arrays of file records. Groups are `vec64`, `vec`, `vecscale`, `cf`, `pop`, `pca64`, `map`, `map_png`, `clusters` and `query`. Older exports may omit `map_png`. A version has `query` only when the manifest has no `mood`. |
 | `versions[t].runs` | Array of source run id strings |
 | `versions[t].card` | Model card URL string |
+| `mood` | Optional object for the shared mood search space. Both versions use it. Older exports omit it. |
+| `mood.dim` | Integer width of the stored mood rows. It equals `mood.pca_dims`, or the query encoder width when `pca_dims` is zero. |
+| `mood.pca_dims` | Integer number of PCA components. Zero means that the rows are not projected. |
+| `mood.variant` | Query encoder variant string, for example `q1-40k` |
+| `mood.runs` | Array of source run id strings |
+| `mood.files` | Object mapping group names to arrays of file records. Groups are `query`, `moodpca` (only when `pca_dims` is not zero), `moodvec` and `moodscale`. All paths start with `shared/query/`. |
 | `previous` | Optional array of file records kept for readers of the previous release |
 
 Use a positive rating as the split weight. For unrated books, use 4 for `read`,
@@ -53,7 +59,7 @@ exclude every profile book from the recommendations.
 
 Each file record has `path` (relative path string with `/` separators), `bytes`
 (integer) and `sha256` (lowercase hex string). Catalogue, description, full search,
-full vector and CF parts also have integer `start` and `rows`. They cover ids
+full vector, mood row and CF parts also have integer `start` and `rows`. They cover ids
 from `start` through `start + rows - 1`. Id maps have integer `bucket` and
 decimal strings `first` and `last` for their inclusive key range.
 
@@ -112,6 +118,9 @@ header and payload use little-endian order. Floating point numbers use IEEE
 | `emb` | 10 | 1 | Query dimension | `R*C` int8 coordinates by tokenizer id |
 | `scale` | 11 | 2 | 1 | `R` float16 token scales |
 | `weights` | 12 | 2 | 1 | `R` float16 token weights, when present |
+| `moodpca` | 13 | 4 | Query encoder width | `R*C` float32 components by row, then `C` float32 means. `R` is `mood.pca_dims`. |
+| `moodvec` | 1 | 1 | `mood.dim` | Same layout as `vec` |
+| `moodscale` | 2 | 2 | 1 | Same layout as `vecscale` |
 
 Reject an unknown schema, a wrong magic value, a wrong kind or dtype, a nonzero
 reserved byte or a length inconsistent with the declared layout. For fixed
@@ -257,9 +266,11 @@ the books and order on a particular shelf.
 
 ## Static query encoder
 
-All query paths are under `<version>/query/`. The `query` group contains the
-metadata and each file that it names. Locate `query.<hash>.json` by its base
-name. Its integer fields `vocab` and `dim` give the table shape. `normalize`
+A manifest with `mood` keeps one query encoder for both versions under
+`shared/query/`. An older manifest keeps one encoder for each version under
+`<version>/query/`. The `query` group contains the metadata and each file that
+it names. All of these files are in the same folder. Locate
+`query.<hash>.json` by its base name. Its integer fields `vocab` and `dim` give the table shape. `normalize`
 is a boolean. `files` maps a role to a hashed sibling file name.
 
 ```json
@@ -276,7 +287,29 @@ its `model` field. The binary payloads retain the bytes from
 special tokens. Drop the unknown token id. For each remaining token, multiply
 its signed row by its scale and by its optional weight. Take the arithmetic
 mean over tokens. An empty token sequence gives a zero vector. Apply L2
-normalisation to a nonzero vector when `normalize` is true.
+normalisation to a nonzero vector when `normalize` is true. The mood
+`query.<hash>.json` also has `"vectors":"mood"`.
+
+## Mood search space
+
+The `mood` group holds book rows in a separate text space for free-text mood
+search. Both versions use the same files. The rows follow catalogue id order.
+
+`moodpca.<hash>.bin` has `R` components of width `C`, the query encoder
+width. The exporter fits them on the mood book vectors with a fixed seed. To
+project a vector, subtract the mean, take the dot product with each component
+row and apply L2 normalisation. A zero vector stays zero. Without `moodpca`,
+only apply L2 normalisation.
+
+`moodvec.<hash>.<k>.bin` holds consecutive projected book rows. Each row is
+`mood.dim` wide. Use `start` and `rows` from the file record, as for `vec`.
+`moodscale.<hash>.bin` has one float16 scale for each catalogue id. The
+writer projects each unit book vector, then quantises it as for `vec`.
+
+To search, encode the query with the mood `query` group. Project the vector.
+If the result is zero, there is no match. Otherwise multiply each stored row
+by its scale and take the dot product with the projected query. Rank by
+descending score. Lower ids win ties. Remove the books in the reader's profile.
 
 ## Browser loading order
 
@@ -291,8 +324,9 @@ normalisation to a nonzero vector when `normalize` is true.
    whole list after refinement. Keep a single version throughout each pass.
 4. Build popular search first. Add the full search documents in the background.
    Fetch a description when its book opens. Read shelves for the home page,
-   map and clusters for the map, and PCA for session feedback. Fetch the query
-   files on first use of vibe search.
+   map and clusters for the map, and PCA for session feedback. Fetch the mood
+   group on first use of vibe search. Without `mood`, fetch the selected
+   version's query files.
 5. Cache immutable files by path. On a digest mismatch, reload the manifest
    once and retry with its file records. On a further failure, show the error
    and retain the last complete list. On version change, keep the shared ids
@@ -303,7 +337,13 @@ normalisation to a nonzero vector when `normalize` is true.
 `export_site` takes an optional `runs` object. A track can map to a list of
 source run ids, or to an object with `runs`, `params`, `variant` and `card`.
 All four fields are optional. With no `params`, the exporter reads the latest
-completed hybrid tune. It uses a marked shipped query run, or the only query
+completed hybrid tune. The top-level `mood` object can set `variant`.
+
+The exporter writes the `mood` group once when `artifacts/vectors/mood.npy`
+and `artifacts/query/mood-<variant>/` exist. It uses the latest shipped mood
+query run, else `q1-40k`. The PCA file next to that encoder must have the
+`pca_dims` of the run. Then the versions get no `query` group. Without the
+mood space, each version uses a marked shipped query run, or the only query
 directory when there is one. Set `variant` to select among several candidates.
 Set the top-level `default` to the version the site should open. The fallback
 is `open` when available. In the deployed `/models/manifest.json`, the

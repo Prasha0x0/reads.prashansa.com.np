@@ -286,6 +286,31 @@ def test_d7_queries_require_shipped_default_encoder_and_all_sets(tmp_path: Path)
     assert build(tmp_path, cfg)[0] == 1
 
 
+def test_queries_judge_the_space_of_the_newest_shipped_encoder(tmp_path: Path) -> None:
+    cfg = config(tmp_path, ["M4"])
+    target = json.loads(cfg.read_bytes())["targets"][0]
+
+    def query(name: str, vectors: str, recall: float, *, shipped: bool = True) -> None:
+        settings = {"queries": name, "shipped": shipped, "track": "open", "vectors": vectors}
+        r = start_run("query", "open", "q1-40k", "candidate", settings,
+                      runs_dir=tmp_path / "runs")
+        r.log(**{"recall@50": recall, "teacher_recall@50": 1.0})
+        r.finish()
+
+    for name in [target["queries"], *target["report_only"]]:
+        query(name, "finetuned", 0.95)
+    assert build(tmp_path, cfg)[0] == 0
+    for name in [target["queries"], *target["report_only"]]:
+        query(name, "mood", 0.5)
+    code, report = build(tmp_path, cfg)
+    assert code == 1
+    assert "open q1-40k 0.5 / 1 = 0.5" in report
+    # A later evaluation in another space is not shipped, so it does not replace the mood runs.
+    query(target["queries"], "finetuned", 1.0, shipped=False)
+    assert "open q1-40k 0.5 / 1 = 0.5" in build(tmp_path, cfg)[1]
+    assert "| open | q1-40k | subject-en | true | 0.5 | missing | 1 | missing | mood |" in report
+
+
 def test_incomplete_query_runs_keep_their_ids(tmp_path: Path) -> None:
     cfg = config(tmp_path, ["M4"])
     target = json.loads(cfg.read_bytes())["targets"][0]

@@ -48,7 +48,7 @@ For each track and test subset, select the eligible tuned baseline with the high
 
 For each comparison, calculate a two-sided probability from the shares of bootstrap means on either side of zero, including ties on each side. Apply the Holm correction across comparisons on each track. The reference row compares the baseline with itself. The hybrid and cold-item acceptance rules use the lower limit of the paired interval.
 
-Publish the gems and variety curves with accuracy, long-tail share and diversity. For queries, publish recall and NDCG on subject queries and judged handwritten queries in English, Nepali and Hindi. Rank the same book vectors with the shipped query encoder and its teacher.
+Publish the gems and variety curves with accuracy, long-tail share and diversity. For queries, publish recall and NDCG on subject queries and judged handwritten queries in English, Nepali and Hindi. Rank the same book vectors with the shipped query encoder and its teacher. In the mood space, project the books and both encoders' queries with the same PCA. The runs also record the teacher recall without the projection (`teacher_recall@50_full`).
 
 For session feedback, give each policy the same readers, candidate lists and fixed offsets. Each offset is the book's fused score standardized across the reader's shortlist. The no-update policy uses the offset alone. The greedy policy adds the estimated mean correction. Thompson sampling adds a sampled correction. Both update policies start with a zero-mean prior and learn from the full feedback reward. A pick in the reader's holdout earns positive feedback. Other picks earn negative feedback. Hide each pick after showing it. Report the share of readers with a hit by each measured step.
 
@@ -91,7 +91,7 @@ uv run pustak scoreboard --check --report SCOREBOARD.md
 
 Use `--runs DIR` to read another run directory. Use `--acceptance FILE` to read rules from another acceptance file. The repository rules are in [`config/acceptance.json`](../config/acceptance.json). Use `--report FILE` to choose where to write the scoreboard. Omit `--report` to print it.
 
-For each model, track, part, subset and seed, the tables use the latest finished evaluation. Each model row gives the seed count and run ids. The query table keeps the latest run for each identified track, model and query set. The report lists incomplete query records separately with their run ids and missing fields.
+For each model, track, part, subset and seed, the tables use the latest finished evaluation. Each model row gives the seed count and run ids. The query table keeps the latest run for each identified track, model, query set and vector space. Only the mood space marks a run as shipped. M4 reads the shipped runs in the space of the newest shipped run, so older runs in other spaces do not count. The report lists incomplete query records separately with their run ids and missing fields.
 
 M4 uses `default_track` from the acceptance file if present. Otherwise it uses the first track in `tracks`. The 18 December 2026 evaluation uses `open`. The shipped encoder fell below the required share of teacher recall on English subject queries. The [M4 decision](../SCOREBOARD.md#targets) gives the scores, ratio and threshold. To find the website default, open the site's `/models/manifest.json` and find the version whose `default` field is `true`. The deployed default is `goodreads`.
 

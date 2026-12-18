@@ -19,6 +19,7 @@ TYPES = {
     "vec": (1, 1), "vecscale": (2, 2), "vec64": (3, 1), "cf": (4, 6),
     "isbn": (5, 7), "gr": (6, 7), "pop": (7, 3), "map": (8, 3),
     "pca64": (9, 4), "emb": (10, 1), "scale": (11, 2), "weights": (12, 2),
+    "pca": (13, 4),
 }
 
 
@@ -70,6 +71,15 @@ def read_vec(path: Path, *, prefix: bool = False) -> np.ndarray | tuple[np.ndarr
     if prefix:
         return matrix, np.frombuffer(payload, "<f2", rows, rows * cols)
     return matrix
+
+
+def read_pca(data: bytes) -> tuple[np.ndarray, np.ndarray]:
+    """Return the components (one row each) and the mean of a `pca` table."""
+    rows, cols, payload = unpack(data, "pca")
+    if not 0 < rows <= cols or len(payload) != 4 * (rows + 1) * cols:
+        raise ValueError("Invalid PCA payload")
+    values = np.frombuffer(payload, "<f4").reshape(rows + 1, cols)
+    return values[:rows], values[rows]
 
 
 def idmap_bytes(keys: np.ndarray, ids: np.ndarray, kind: str = "isbn") -> bytes:

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { encodeStatic, type StaticEncoder } from '../../src/lib/static-encoder.ts';
+import {
+  encodeStatic, projectQuery, rankRows, type StaticEncoder,
+} from '../../src/lib/static-encoder.ts';
 
 const tokenizer = {
   version: '1.0',
@@ -55,4 +57,25 @@ test('keeps repeated tokens and accepts a table without weights', () => {
 test('an empty or all-unknown query gives a zero vector', () => {
   close(encodeStatic(model, ''), [0, 0]);
   close(encodeStatic(model, 'unknown words'), [0, 0]);
+});
+
+test('mood projection centres, projects and normalises, and keeps zero at zero', () => {
+  const projection = {
+    dims: 2, mean: Float32Array.from([0.1, 0.2]), components: Float32Array.from([0, 1, 1, 0]),
+  };
+  const length = Math.hypot(0.6, 0.5);
+  close(projectQuery(Float32Array.from([0.6, 0.8]), projection), [0.6 / length, 0.5 / length]);
+  close(projectQuery(Float32Array.from([0, 0]), projection), [0, 0]);
+  close(projectQuery(Float32Array.from([3, 4])), [0.6, 0.8]);
+});
+
+test('mood rows rank by scaled dot product, lower ids first on ties', () => {
+  const parts = [
+    { start: 0, rows: 2, values: Int8Array.from([1, 0, 0, 1]) },
+    { start: 2, rows: 2, values: Int8Array.from([2, 0, -1, 0]) },
+  ];
+  const scales = Float32Array.from([1, 1, 0.5, 1]);
+  const query = Float32Array.from([1, 0]);
+  assert.deepEqual(rankRows(query, parts, scales, 3).map(pick => pick.id), [0, 2, 1]);
+  assert.deepEqual(rankRows(query, parts, scales, 3, new Set([0])).map(pick => pick.id), [2, 1, 3]);
 });

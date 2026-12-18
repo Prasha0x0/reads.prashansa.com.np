@@ -81,11 +81,25 @@ export interface ModelVersion {
   card: string;
 }
 
+/** The shared mood search space. Both versions use it. */
+export interface MoodSpace {
+  /** Width of the stored rows: the PCA width, or the encoder width without PCA. */
+  dim: number;
+  /** Number of PCA components. Zero means no projection. */
+  pca_dims: number;
+  variant: string;
+  runs: string[];
+  /** Groups `query` (encoder files), `moodpca` (optional), `moodvec` and `moodscale`. */
+  files: Record<string, FileRecord[]>;
+}
+
 export interface Manifest {
   schema: 1;
   built: string;
   catalogue: { n: number; files: FileRecord[] };
   versions: Partial<Record<Version, ModelVersion>>;
+  /** Absent in older releases. Then each version has its own `query` group. */
+  mood?: MoodSpace;
   previous?: FileRecord[];
 }
 

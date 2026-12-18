@@ -1,10 +1,10 @@
 const kinds = [
   "", "vec", "vecscale", "vec64", "cf", "isbn", "gr", "pop", "map", "pca64",
-  "emb", "scale", "weights",
+  "emb", "scale", "weights", "pca",
 ] as const;
 
 type Kind = Exclude<typeof kinds[number], "">;
-const dtypes = [0, 1, 2, 1, 6, 7, 7, 3, 3, 4, 1, 2, 2];
+const dtypes = [0, 1, 2, 1, 6, 7, 7, 3, 3, 4, 1, 2, 2, 4];
 const magic = new TextEncoder().encode("PUSTAK01");
 
 function check(ok: unknown, message: string): asserts ok {
@@ -45,6 +45,10 @@ export function readHeader(buf: ArrayBuffer, expected?: Kind) {
     case "pca64":
       check(rows === 64 && cols > 0, "Bad PCA shape");
       bytes = 65 * cols * 4;
+      break;
+    case "pca":
+      check(rows > 0 && cols > 0 && rows <= cols, "Bad PCA shape");
+      bytes = (rows + 1) * cols * 4;
       break;
     case "map":
       check(cols === 3, "Bad map width");
@@ -170,6 +174,18 @@ export function readPca64(buf: ArrayBuffer) {
   const values = new Float32Array(65 * cols);
   for (let i = 0; i < values.length; i++) values[i] = view.getFloat32(32 + 4 * i, true);
   return { cols, components: values.subarray(0, 64 * cols), mean: values.subarray(64 * cols) };
+}
+
+/** A `pca` table: `rows` components of width `cols`, then the mean. */
+export function readPca(buf: ArrayBuffer) {
+  const { rows, cols } = readHeader(buf, "pca");
+  const view = new DataView(buf);
+  const values = new Float32Array((rows + 1) * cols);
+  for (let i = 0; i < values.length; i++) {
+    values[i] = view.getFloat32(32 + 4 * i, true);
+    check(Number.isFinite(values[i]), "Nonfinite PCA value");
+  }
+  return { rows, cols, components: values.subarray(0, rows * cols), mean: values.subarray(rows * cols) };
 }
 
 export function readQueryTable(buf: ArrayBuffer, expected?: "emb" | "scale" | "weights") {

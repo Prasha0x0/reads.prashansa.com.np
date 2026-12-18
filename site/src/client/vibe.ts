@@ -1,8 +1,13 @@
 import '../styles/vibe.css';
 import { lookup } from './catalogue.ts';
-import { ready, settings, score as requestScore } from './store.ts';
+import { profile, ready, settings, score as requestScore } from './store.ts';
 import { loadManifest } from '../lib/manifest.ts';
 import type { Pick, Version } from '../lib/types.ts';
+
+/** The query Worker ranks the shared mood space itself. Older releases return a vector. */
+type Encoded =
+  | { type: 'vector'; vector: Float32Array }
+  | { type: 'picks'; picks: Pick[]; empty: boolean; built: string };
 
 export class PustakVibe extends HTMLElement {
   private run?: AbortController;
@@ -40,7 +45,9 @@ export class PustakVibe extends HTMLElement {
     this.encoder = undefined;
   }
 
-  private encode(text: string, version: Version, signal: AbortSignal): Promise<Float32Array> {
+  private encode(
+    text: string, version: Version, exclude: number[], signal: AbortSignal,
+  ): Promise<Encoded> {
     signal.throwIfAborted();
     const worker = this.encoder ??= new Worker(new URL('../workers/query.ts', import.meta.url), { type: 'module' });
     return new Promise((resolve, reject) => {
@@ -55,15 +62,15 @@ export class PustakVibe extends HTMLElement {
       signal.addEventListener('abort', () => fail(signal.reason), options);
       worker.addEventListener('message', ({ data }) => {
         if (data?.type === 'error') fail(new Error(String(data.what)));
-        if (data?.type === 'vector') {
+        if (data?.type === 'vector' || data?.type === 'picks') {
           listeners.abort();
-          resolve(data.vector);
+          resolve(data);
         }
       }, options);
       const failed = () => fail(new Error('Mood search could not load. Try again.'));
       worker.addEventListener('error', failed, options);
       worker.addEventListener('messageerror', failed, options);
-      try { worker.postMessage({ type: 'encode', text, version }); }
+      try { worker.postMessage({ type: 'encode', text, version, exclude, k: 20 }); }
       catch (error) { fail(error); }
     });
   }
@@ -84,18 +91,25 @@ export class PustakVibe extends HTMLElement {
       const version = settings.version ?? Object.entries((await loadManifest()).versions)
         .find(([, entry]) => entry?.default)?.[0];
       if (version !== 'open' && version !== 'goodreads') throw new Error('Choose an available version.');
-      const vector = await this.encode(text, version, signal);
+      const exclude = profile.books.map(book => book.id);
+      const encoded = await this.encode(text, version, exclude, signal);
       signal.throwIfAborted();
-      if (!vector.some(value => value !== 0)) {
+      if (encoded.type === 'picks' ? encoded.empty : !encoded.vector.some(value => value !== 0)) {
         status.textContent = 'Try other words for this mood.';
         return;
       }
-      const reply = await requestScore({ type: 'vibe', vector, k: 20 });
-      signal.throwIfAborted();
-      if (reply.type !== 'picks') throw new Error('Mood search returned no picks.');
-      const picks: Pick[] = reply.picks;
+      let picks: Pick[];
+      let built: string | null;
+      if (encoded.type === 'picks') {
+        ({ picks, built } = encoded);
+      } else {
+        const reply = await requestScore({ type: 'vibe', vector: encoded.vector, k: 20 });
+        signal.throwIfAborted();
+        if (reply.type !== 'picks') throw new Error('Mood search returned no picks.');
+        ({ picks, built } = reply);
+      }
       const request = { kind: 'rows' as const, ids: picks.map(pick => pick.id) };
-      const rows = reply.built ? await lookup(request, reply.built) : await lookup(request);
+      const rows = built ? await lookup(request, built) : await lookup(request);
       signal.throwIfAborted();
       const items = document.createDocumentFragment();
       for (const { id } of picks) {

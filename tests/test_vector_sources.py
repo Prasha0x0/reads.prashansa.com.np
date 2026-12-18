@@ -164,6 +164,44 @@ def test_query_cli_vector_source(tuned_catalogue, monkeypatch, override):
     assert start.call_args.args[4]["vectors"] == expected
 
 
+def test_query_cli_mood_source(tuned_catalogue, monkeypatch):
+    folder = tuned_catalogue
+    np.save(folder / "vectors" / "mood.npy", np.eye(3, 4, dtype=np.float32))
+    monkeypatch.setattr(query, "load_split", lambda path: SimpleNamespace(sha256="test"))
+    original_load = np.load
+    loaded = []
+
+    def load(path, **kwargs):
+        loaded.append(path)
+        return original_load(path, **kwargs)
+
+    def distil(source, size, dim, out):
+        assert source == folder / "encoder-mood" and size == 40000 and dim == 4
+        out.mkdir(parents=True)
+
+    def export(model, site):
+        site.mkdir()
+        (site / "query.json").write_bytes(b"{}")
+        return {"files": {}, "vocab": 10}
+
+    start = Mock(return_value=nullcontext(Mock()))
+    monkeypatch.setattr(query.np, "load", load)
+    monkeypatch.setattr(query, "distil_static", distil)
+    monkeypatch.setattr(query, "export_query_files", export)
+    monkeypatch.setattr(query, "start_run", start)
+    args = ["--track", "open", "--variant", "q1-40k", "--vectors", "mood", "--build"]
+    assert query.cli_query([*args, "--pca-dims", "2"]) == 0
+    assert loaded == [folder / "vectors" / "mood.npy"]
+    config = start.call_args.args[4]
+    assert (config["vectors"], config["source"], config["pca_dims"]) == ("mood", "encoder-mood", 2)
+    model = folder / "query" / "mood-q1-40k"
+    assert json.loads((model / "teacher.json").read_bytes())["vectors"] == "mood"
+    stored = query.load_pca(model)
+    assert stored is not None and stored[1].shape == (2, 4)
+    with pytest.raises(SystemExit):
+        query.cli_query(["--track", "open", "--variant", "q1-40k", "--pca-dims", "2"])
+
+
 def test_base_teacher_without_embed_history(monkeypatch):
     monkeypatch.setattr(query, "iter_runs", lambda: [])
     assert query._teacher_source("open", "base") == BASES["bekko"]

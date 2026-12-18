@@ -70,7 +70,7 @@ def _table(title: str, columns: Iterable[str], rows: Iterable[Iterable]) -> list
 def _key(r: Record) -> tuple:
     kind, track, model, cfg = r["kind"], r["track"], r["model"], r["config"]
     if kind == "query":
-        return kind, cfg.get("track"), model, cfg.get("queries")
+        return kind, cfg.get("track"), model, cfg.get("queries"), cfg.get("vectors")
     key = (kind, track, model)
     if kind == "eval":
         return *key, cfg.get("part"), cfg.get("subset", "all"), cfg.get("seed")
@@ -274,6 +274,11 @@ def _query(e: Evidence, t: dict, track: str) -> Decision:
         and r["config"]["track"] == track and r["config"].get("shipped") is True
         and ("model" not in t or r["model"] == t["model"])
     ]
+    if runs:
+        # Older releases marked encoders in other vector spaces as shipped. The site
+        # searches in the space of the newest shipped run, so judge that space only.
+        newest = max(runs, key=lambda r: (r["finished"], r["id"]))
+        runs = [r for r in runs if r["config"].get("vectors") == newest["config"].get("vectors")]
     english = [r for r in runs if r["config"]["queries"] == t["queries"]]
     if len(english) != 1:
         return False, f"missing unique shipped encoder for {t['queries']} on {track}"
@@ -643,10 +648,11 @@ def _report_tables(e: Evidence, tracks: list[str], targets: list[dict]) -> list[
         ]
         lines.extend(_table(f"Slider ({name})", ("Track", "Value", "NDCG@20", "Long-tail@50",
                                                 "ILD@50"), rows))
-    keys = ("recall@50", "ndcg@20", "teacher_recall@50")
-    lines.extend(_table("Queries", ("Track", "Model", "Queries", "Shipped", *keys), (
+    keys = ("recall@50", "ndcg@20", "teacher_recall@50", "teacher_recall@50_full")
+    lines.extend(_table("Queries", ("Track", "Model", "Queries", "Shipped", *keys, "Vectors"), (
         (r["config"]["track"], r["model"], r["config"]["queries"],
-         r["config"].get("shipped"), *(_metrics(r).get(k) for k in keys))
+         r["config"].get("shipped"), *(_metrics(r).get(k) for k in keys),
+         r["config"].get("vectors"))
         for r in e.of_kind("query") if not _missing_query_fields(r)
     )))
     incomplete = [
