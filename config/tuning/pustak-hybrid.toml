@@ -32,3 +32,7 @@ choices = ["rating", "binary"]
 [params.min_weight]
 type = "categorical"
 choices = [2, 3, 4]
+
+[params.min_support]
+type = "categorical"
+choices = [1, 2, 3, 5]

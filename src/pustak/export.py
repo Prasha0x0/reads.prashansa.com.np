@@ -89,12 +89,18 @@ def _finished(cat: pl.DataFrame) -> list[int]:
 
 type ShelfItem = tuple[float, int, frozenset[str], str]
 DEVANAGARI = re.compile(r"[\u0900-\u097f]")
-REGIONAL_SUBJECTS = ("nepal", "nepali literature", "hindi literature", "indic literature", "kathmandu")
+# Whole words only: "India" must not match "Indians" or "Indiana", and "Indian literature" must
+# not match "American Indian literature".
+REGIONAL_SUBJECTS = re.compile(
+    r"\b(?:nepal\w*|kathmandu|(?:hindi|indic|nepali) literature)\b"
+    r"|(?<!american )\bindian (?:literature|fiction)\b"
+)
+INDIA = re.compile(r"\bindia\b")
 SHELF_RULES = (
     ("Popular books published before 1950",
      "Books that Open Library readers most often marked as read come first."),
     ("Nepali and South Asian books",
-     "Books with a Devanagari title or author, or with Nepal, Kathmandu, Nepali, Hindi "
+     "Books with a Devanagari title or author, or with Nepal, Kathmandu, Nepali, Hindi, Indian "
      "or Indic literature, or India together with fiction, among their subjects."),
     ("Popular books published since 2016",
      "Books with the most entries in Open Library reading logs come first."),
@@ -111,9 +117,9 @@ def _regional_fact(title: str, first_author: str, subjects: list[str]) -> str | 
         if not subject:
             continue
         folded = subject.casefold()
-        if any(term in folded for term in REGIONAL_SUBJECTS):
+        if REGIONAL_SUBJECTS.search(folded):
             return f"Subject: {subject}"
-        if not india and "india" in folded:
+        if not india and INDIA.search(folded):
             india = subject
         if not fiction and "fiction" in folded:
             fiction = subject
@@ -324,6 +330,14 @@ def _version(
     matrix = load_S(paths.ART / "cf" / f"{track}-{cf}-k{k}.npz")
     if matrix.shape != (len(v), len(v)) or np.diff(matrix.indptr).max(initial=0) > k:
         raise ValueError("CF shape or neighbour count disagrees with the tuned configuration")
+    if int(hp.get("min_support", 1)) > 1:
+        from pustak.cf import with_min_support
+        from pustak.splits import load_split
+
+        # Ship only the links the tuned model used: drop links with too few shared readers.
+        split = load_split(paths.PROC / f"split-{track}")
+        matrix = with_min_support(matrix, split.train, int(hp["min_support"]))
+        del split
     writer = Writer(root, track)
     scales = np.empty(len(v), dtype="<f2")
     # The bandit projection uses the full encoder width. Fusion selects hp["dim"].

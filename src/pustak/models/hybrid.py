@@ -45,6 +45,7 @@ class Hybrid(BaseRecommender):
         w_gems: float = 0.0,
         weights: Literal["rating", "binary"] = "rating",
         min_weight: int = 2,
+        min_support: int = 1,
         logpop: np.ndarray | None = None,
         candidates: np.ndarray | None = None,
         train_user_rows: int | None = None,
@@ -84,7 +85,10 @@ class Hybrid(BaseRecommender):
             "n_items": train.shape[1],
             "train_user_rows": train.shape[0] if train_user_rows is None else train_user_rows,
         }
-        self.S = collaborative.load_or_build_S(track, cf, k_neigh, train, fit_context=context)
+        self.S = collaborative.with_min_support(
+            collaborative.load_or_build_S(track, cf, k_neigh, train, fit_context=context),
+            train, min_support,
+        )
         self.logpop = np.asarray(logpop, dtype=np.float32)
         self.w = FusionWeights(w_cf, w_txt, w_pop, k_neigh, dim, w_gems, weights, min_weight)
         self.gems = self.varied = 0.0

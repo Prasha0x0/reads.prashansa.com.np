@@ -158,6 +158,46 @@ def load_S(path: Path) -> sparse.csr_matrix:
     return sparse.csr_matrix(sparse.load_npz(path), dtype=np.float32)
 
 
+_SUPPORT_CACHE: dict[tuple, np.ndarray] = {}
+
+
+def co_readers(S: sparse.csr_matrix, train: sparse.csr_matrix) -> np.ndarray:
+    """Count the training readers that read both books of every stored link of S (aligned with S.data)."""
+    S = sparse.csr_matrix(S)
+    key = (S.shape, S.nnz, hashlib.sha256(np.ascontiguousarray(S.indices)).hexdigest(),
+           train.shape, train.nnz, hashlib.sha256(np.ascontiguousarray(train.indptr)).hexdigest())
+    if key in _SUPPORT_CACHE:
+        return _SUPPORT_CACHE[key]
+    by_item = sparse.csc_matrix(train)
+    by_item.sort_indices()
+    pointers, readers = by_item.indptr, by_item.indices
+    rows = np.repeat(np.arange(S.shape[0]), np.diff(S.indptr))
+    counts = np.zeros(S.nnz, dtype=np.int32)
+    for n, (i, j) in enumerate(zip(rows, S.indices, strict=True)):
+        a = readers[pointers[i]:pointers[i + 1]]
+        b = readers[pointers[j]:pointers[j + 1]]
+        if a.size > b.size:
+            a, b = b, a
+        if a.size:
+            found = np.searchsorted(b, a)
+            counts[n] = np.count_nonzero(b[np.minimum(found, b.size - 1)] == a)
+    _SUPPORT_CACHE.clear()
+    _SUPPORT_CACHE[key] = counts
+    return counts
+
+
+def with_min_support(
+    S: sparse.csr_matrix, train: sparse.csr_matrix, min_support: int
+) -> sparse.csr_matrix:
+    """Drop links that fewer than min_support training readers share; 1 keeps every link."""
+    if min_support <= 1:
+        return S
+    S = sparse.csr_matrix(S, copy=True)
+    S.data[co_readers(S, train) < min_support] = 0
+    S.eliminate_zeros()
+    return S
+
+
 def load_or_build_S(
     track: str,
     cf: str,

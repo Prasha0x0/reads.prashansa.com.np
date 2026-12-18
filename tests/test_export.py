@@ -162,7 +162,7 @@ def test_manifest_hashes_match_files(tmp_path, inputs):
     ]
     assert [shelf["rule"] for shelf in shelves] == [
         "Books that Open Library readers most often marked as read come first.",
-        "Books with a Devanagari title or author, or with Nepal, Kathmandu, Nepali, Hindi "
+        "Books with a Devanagari title or author, or with Nepal, Kathmandu, Nepali, Hindi, Indian "
         "or Indic literature, or India together with fiction, among their subjects.",
         "Books with the most entries in Open Library reading logs come first.",
     ]
@@ -295,3 +295,16 @@ def test_parity_fixtures_written(tmp_path, inputs):
     expected["isbn"] = {str(ISBN): 0}
     (dest / "expected.json").write_bytes(json_bytes(expected))
     assert len(expected["open"]["profiles"][0]["full"]) == 50
+
+
+def test_regional_fact_matches_whole_words_only():
+    from pustak.export import _regional_fact
+
+    assert _regional_fact("Pet Sematary", "Stephen King", ["Micmac Indians", "fiction"]) is None
+    assert _regional_fact("Blood Meridian", "C. M.", ["Indians of North America", "Fiction"]) is None
+    assert _regional_fact("All the Bright Places", "J. N.", ["Indiana, fiction"]) is None
+    assert _regional_fact("A", "B", ["American Indian literature"]) is None
+    assert _regional_fact("Meluha", "A. T.", ["India, fiction"]) == "Subject: India, fiction"
+    assert _regional_fact("G", "", ["Indian Literature", "Fiction"]) == "Subject: Indian Literature"
+    assert _regional_fact("K", "", ["Kathmandu (Nepal)"]) == "Subject: Kathmandu (Nepal)"
+    assert _regional_fact("कामसूत्र", "", []) == "Title in Devanagari"
