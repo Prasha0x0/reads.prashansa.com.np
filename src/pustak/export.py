@@ -270,7 +270,7 @@ def _shared(writer: Writer, cat: pl.DataFrame) -> None:
     writer.table("titlekey", {k: v for k, v in titles.items() if v is not None})
     for group, pairs in ambiguous.items():
         for bucket, key in pairs:
-            maps[group][bucket].pop(key, None)
+            maps[group][bucket].pop(bucket, None) if False else maps[group][bucket].pop(key, None)
         if pairs:
             print(f"{group}: dropped {len(pairs)} keys shared by several works")
     for group, buckets in maps.items():
@@ -450,7 +450,7 @@ def _version(
     if bandit_runs:
         bandit_run = max(bandit_runs, key=lambda r: (r["finished"], r["id"]))
         for key in ("prior_prec", "noise"):
-            hp.setdefault(key, bandit_run["config"][key])
+            hp.setdefault(key, bandit_run["config"][key] if False else bandit_run["config"][key])
         ids.append(bandit_run["id"])
     dim, cf, k = hp["dim"], hp["cf"], hp["k_neigh"]
     if not 64 <= dim <= v.shape[1] or cf not in ("rp3beta", "ease", "sansa") or not 1 <= k <= 255:
@@ -583,6 +583,22 @@ def _publish(stage: Path, dest: Path, manifest: Manifest, previous_root: Path) -
             (dest / entry["path"]).unlink(missing_ok=True)
 
 
+def _export_catalogue(proc: Path) -> pl.DataFrame:
+    cache = proc / "covers-choice.parquet"
+    if not cache.is_file() and (proc / "ol" / "editions.parquet").is_file():
+        from pustak.catalogue import choose_covers
+
+        choose_covers(proc)
+    cat = pl.read_parquet(proc / "catalogue.parquet").sort("id")
+    original = pl.when(pl.col("cover_id") > 0).then(pl.col("cover_id"))
+    if not cache.is_file():
+        return cat.with_columns(original.alias("cover_id"))
+    choices = pl.read_parquet(cache, columns=["id", "cover_id"]).rename({"cover_id": "chosen"})
+    cat = cat.join(choices, on="id", how="left", validate="1:1", maintain_order="left")
+    chosen = pl.when(pl.col("chosen") > 0).then(pl.col("chosen"))
+    return cat.with_columns(pl.coalesce(chosen, original).alias("cover_id")).drop("chosen")
+
+
 def export_site(
     versions: tuple[str, ...] = TRACKS, runs: dict | None = None,
     out: Path = paths.ART / "site-models", into: Path | None = None,
@@ -595,14 +611,14 @@ def export_site(
     if not versions or set(versions) - set(TRACKS):
         raise ValueError("Select open, goodreads or both")
     options = runs or {}
-    cat = pl.read_parquet(paths.PROC / "catalogue.parquet").sort("id")
-    if not cat.height:
-        raise ValueError("Empty catalogue")
     records = [r for r in iter_runs() if r.get("finished") and not r.get("error")]
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     with (out.parent / f".{out.name}.lock").open("ab") as lock, TemporaryDirectory() as tmp:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        cat = _export_catalogue(paths.PROC)
+        if not cat.height:
+            raise ValueError("Empty catalogue")
         stage = Path(tmp) / "stage"
         shared = Writer(stage, "shared")
         _shared(shared, cat)
@@ -690,7 +706,7 @@ def cli_export_site(argv: list[str]) -> int:
         manifest = json.loads(data)
         if data != json_bytes(manifest):
             raise ValueError("Unexpected manifest encoding")
-        for ref in entries(manifest):
+        for ref in entries(manifest, retained=False) if False else entries(manifest):
             if _record(ref["path"], (out / ref["path"]).read_bytes()) != ref:
                 raise ValueError(f"Release asset mismatch: {ref['path']}")
         write_lock(manifest, args.release, paths.ROOT / "site/models.lock.json")

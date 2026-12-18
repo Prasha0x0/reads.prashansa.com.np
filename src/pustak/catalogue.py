@@ -126,6 +126,76 @@ def _atomic(frame: pl.DataFrame, path: Path) -> None:
         tmp.unlink(missing_ok=True)
 
 
+def choose_covers(proc: Path = PROC) -> Path:
+    """Build the export cover cache from staged Open Library records."""
+    catalogue = proc / "catalogue.parquet"
+    directory = proc / "ol"
+    editions = directory / "editions.parquet"
+    works = directory / "works.parquet"
+    out = proc / "covers-choice.parquet"
+    config = {"catalogue": str(catalogue), "editions": str(editions), "work_covers": works.is_file()}
+    with start_run("data", "shared", "covers-choice", "data", config) as run:
+        with tempfile.TemporaryDirectory(dir=proc) as scratch:
+            temp = Path(scratch)
+            with duckdb.connect(config={"memory_limit": "3GB", "threads": "2"}) as db:
+                db.execute("SET preserve_insertion_order = false")
+                db.execute(f"SET temp_directory = {ol._literal(temp / 'spill')}")
+                db.execute(f"""
+                    CREATE TEMP TABLE selected AS
+                    SELECT id, work, CASE WHEN cover_id > 0 THEN cover_id END AS original
+                    FROM read_parquet({ol._literal(catalogue)})
+                """)
+                db.read_parquet(str(editions)).create_view("editions")
+                db.execute("CREATE TEMP TABLE edition_keys AS SELECT work, id FROM selected")
+                if (directory / "redirects.parquet").is_file():
+                    ol._canonical_keys(db, directory)
+                    db.execute("""
+                        INSERT INTO edition_keys
+                        SELECT r.src, s.id FROM canonical_keys r JOIN selected s ON r.dst = s.work
+                        WHERE r.src <> r.dst
+                    """)
+                work_candidates = ""
+                if works.is_file():
+                    db.read_parquet(str(works)).create_view("works")
+                    work_candidates = """
+                        UNION ALL
+                        SELECT id, unnest(covers), false, 0, NULL, 'work'
+                        FROM works JOIN selected USING (work)
+                    """
+                count = ol._copy_parquet(db, f"""
+                    WITH edition_rows AS (
+                        SELECT id, edition, unnest(list_distinct(covers)) AS cover_id,
+                               coalesce(list_contains(langs, 'eng'), false) AS english,
+                               list_filter(regexp_extract_all(publish_date, '[0-9]+'),
+                                   lambda y: length(y) = 4 AND y BETWEEN '1000' AND '2030'
+                               )[1]::SMALLINT AS published
+                        FROM editions JOIN edition_keys USING (work)
+                    ), candidates AS (
+                        SELECT id, cover_id, bool_or(english) AS english,
+                               count(DISTINCT edition) AS uses, max(published) AS latest,
+                               CASE WHEN bool_or(english) THEN 'english_edition'
+                                    ELSE 'edition' END AS source
+                        FROM edition_rows WHERE cover_id > 0 GROUP BY id, cover_id
+                        {work_candidates}
+                    ), eligible AS (
+                        SELECT * FROM candidates WHERE cover_id > 0
+                        UNION ALL
+                        SELECT id, original, false, 0, NULL,
+                               CASE WHEN original IS NULL THEN 'missing' ELSE 'catalogue' END
+                        FROM selected
+                    )
+                    SELECT id, cover_id, source FROM eligible JOIN selected USING (id)
+                    QUALIFY row_number() OVER (
+                        PARTITION BY id ORDER BY english DESC, uses DESC, latest DESC NULLS LAST,
+                        coalesce(cover_id = original, false) DESC, cover_id ASC NULLS LAST, source
+                    ) = 1
+                    ORDER BY id
+                """, temp / out.name)
+            (temp / out.name).replace(out)
+        run.log(rows=count)
+    return out
+
+
 def _sources(db, temp: Path, index: resolve.WorkIndex, ucsd_counts):
     index.register(db)
     resolve._functions(db)
@@ -464,6 +534,8 @@ def build_catalogue(
             _atomic(merged, index_dir / "merged.parquet")
             total_ucsd = db.execute("SELECT coalesce(sum(pop_ucsd),0) FROM ucsd_pop").fetchall()[0][0]
     _atomic(catalogue, out)
+    if out.name == "catalogue.parquet":
+        (out.parent / "covers-choice.parquet").unlink(missing_ok=True)
     n = catalogue.height
     stats = CatalogueStats(
         n=n, south_asian=catalogue["south_asian"].sum(),
@@ -586,6 +658,7 @@ def enrich_catalogue(path: Path = PROC / "catalogue.parquet", *, out: Path | Non
         items["genre_qids"],
         pl.Series("genres", genres, dtype=STRINGS),
         pl.Series("series", series, dtype=pl.String),
+        pl.Series("goodreads_ids", catalogue["goodreads_ids"]) if False else
         pl.Series("goodreads_work_ids", combined_ids, dtype=IDS),
         _catalogue_isbns(works, catalogue["isbn13"], items["isbn13"]),
         years["year"],
