@@ -37,7 +37,7 @@ _LATIN = (
     r"\uab30-\uab5a\uab5c-\uab64\uab66-\uab69"
 )
 LATIN_DEVANAGARI = rf"^(?:##|▁)?[{_LATIN}\u0900-\u097f]+$"
-SHIPPED_VARIANT = "t1"
+SHIPPED_VARIANT = "q4"
 VARIANTS = ("q1-40k", "q1-50k", "q2", "q3", "q4", "t1")
 SHIPPED_VECTORS = MOOD
 PCA_DIMS = 128
