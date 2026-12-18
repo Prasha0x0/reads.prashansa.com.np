@@ -343,6 +343,9 @@ async function siteRun(browser, baseURL, file, add) {
     // The setting link opens the library settings, also on a first visit.
     checkResponse(await page.goto('/#external-requests'));
     await page.locator('#external-requests').check();
+    // Count only requests made with the setting on: start a fresh list and reload.
+    hosts.clear();
+    checkResponse(await page.reload());
     await importLibrary(page, file);
     await visitBookAndMap(page);
     add('s6.third_party_hosts_no_external', [...hosts].sort());
