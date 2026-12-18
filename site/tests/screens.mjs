@@ -86,7 +86,9 @@ function homePair(flow, description) {
 
 async function moveSlider(page) {
   const before = await page.locator(cards).evaluateAll(nodes => nodes.map(node => node.dataset.id));
-  await page.getByRole('slider', { name: 'Familiar ... Hidden gems', exact: true }).press('End');
+  const gems = page.locator('#gems');
+  if (!(await gems.isVisible())) await page.getByRole('button', { name: 'Adjust picks' }).click();
+  await gems.press('End');
   await page.waitForFunction(({ cards, before }) => {
     const output = document.querySelector('output[for="gems"]');
     const picks = document.querySelector('pustak-picks[data-pass="2"]');
@@ -238,7 +240,11 @@ async function review(page, baseURL, flows, out, metadata, shots) {
   });
   await record([{ flow: 'map', description: 'Taste map of catalogue books.' }], {
     url: '/map/',
-    prepare: () => page.waitForFunction(() => window.__pustakMap?.count > 0, null, { timeout: 20_000 }),
+    prepare: async () => {
+      const explore = page.getByRole('button', { name: 'Explore the map' });
+      if (await explore.isVisible()) await explore.click();
+      await page.waitForFunction(() => window.__pustakMap?.count > 0, null, { timeout: 30_000 });
+    },
   });
   for (const [flow, url, status, description] of [
     ['how', '/how/', 200, 'How Pustak recommends books.'],
