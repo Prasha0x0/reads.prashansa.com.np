@@ -113,17 +113,24 @@ pustak-import .hint { margin-top: .4rem; max-width: 58ch; }
 .shelf small { font-size: var(--note); }
 .picks-grid { --columns: 2; display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: .35rem var(--gap); }
 .picks-grid article {
-  min-width: 0; display: grid; grid-row: span 5; grid-template-rows: subgrid;
+  min-width: 0; display: grid; grid-row: span 3; grid-template-rows: subgrid;
   align-content: start; margin-bottom: 1.25rem;
 }
-.picks-grid h3 { margin: 0; align-self: start; }
+.pick-head { align-self: start; min-width: 0; }
+.picks-grid h3 { margin: 0; }
+.pick-head .pick-meta { margin-top: .2rem; }
 .pick-meta { font-size: .925rem; line-height: 1.35; }
 .pick-reason { font-size: var(--small); line-height: 1.4; align-self: start; }
-.picks-grid [data-action='why'] {
-  border: 0; border-top: 1px solid var(--line); border-radius: 0;
-  justify-content: flex-start; padding-inline: .25rem; font-size: var(--small); background: transparent;
+.pick-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: .25rem;
+  min-height: 44px; align-self: end; container-type: inline-size;
 }
-.picks-grid [data-action='why']:hover { color: var(--accent); }
+.picks-grid [data-action='why'] {
+  flex: 0 1 auto; min-width: 0; padding: 0 .25rem 0 0; border: 0; border-radius: 0;
+  justify-content: flex-start; text-align: start; font-size: var(--small); line-height: 1.2;
+  color: var(--accent); background: transparent;
+}
+.picks-grid [data-action='why']:hover { text-decoration: underline; text-underline-offset: .18em; }
 .pick-explanation {
   position: fixed; inset: auto; margin: 0; width: min(20rem, calc(100% - 1rem));
   max-height: min(32rem, 80dvh); overflow: auto; padding: 1rem;
@@ -135,9 +142,14 @@ pustak-import .hint { margin-top: .4rem; max-width: 58ch; }
 .pick-explanation li + li { margin-top: .45rem; }
 .pick-explanation p { margin-block: .75rem; }
 .pick-explanation button { margin-top: .5rem; }
-.votes { gap: .2rem; align-self: start; }
-.votes button { min-width: 44px; border: 0; background: transparent; color: var(--muted); padding: .5rem; }
+.votes { flex: none; flex-wrap: nowrap; gap: 0; }
+.votes button { width: 44px; padding: 0; border: 0; background: transparent; color: var(--muted); }
 .votes button:hover, .votes button[aria-pressed='true'] { background: var(--selection); color: var(--accent); }
+/* Narrow cards keep the label and both votes on one 44 px row. */
+@container (max-width: 12rem) {
+  .picks-grid [data-action='why'] { font-size: var(--note); }
+  .votes button { width: 36px; min-width: 36px; }
+}
 .vote-receipt {
   position: fixed; z-index: 2; inset: auto var(--gutter) 1rem auto;
   display: flex; align-items: center; gap: .75rem; max-width: min(27rem, calc(100% - 2 * var(--gutter)));
@@ -236,7 +248,6 @@ footer { border-top: 1px solid var(--line); padding-block: 1.5rem; color: var(--
   .home:not([data-adjusting]) pustak-sliders { display: none; }
   pustak-sliders { grid-template-columns: 1fr; gap: .4rem; }
   .library-line { gap: 0 .6rem; }
-  .library-line [data-manage] { border: 0; padding-inline: 0; color: var(--accent); background: transparent; }
   .picks-grid article { margin-bottom: .75rem; }
   .pick-explanation {
     inset: auto 0 0; width: 100%; max-width: none; border-radius: 1rem 1rem 0 0;

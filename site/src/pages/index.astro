@@ -36,12 +36,13 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
         <h1 id="home-title" tabindex="-1">Pick a book you liked</h1>
         <button class="adjust" type="button" aria-controls="pick-adjustments" aria-expanded="false">Adjust picks</button>
       </div>
+      <p class="home-lede">Free book picks from your Goodreads or StoryGraph export, made in your browser.</p>
       <pustak-search data-available={String(available)} data-mood>
         <form role="search">
           <label for="book-search">Search by book or mood</label>
           <div class="find-row">
             <input id="book-search" type="search" placeholder="Search by book or mood" autocomplete="off" required />
-            <button class="primary" type="submit"><svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg>Search</button>
+            <button class="outline" type="submit"><svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg>Search</button>
           </div>
         </form>
         <p role="status"></p><ul hidden></ul>
@@ -146,6 +147,16 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
   .home:not([data-personal]) { gap: 1rem; }
   .home-head { border-bottom: 0; padding-bottom: 0; }
   .home-head .library-tools, .home-head .library-line { min-block-size: 44px; }
+  .home-lede { margin-top: -.3rem; color: var(--muted); font-size: 1.075rem; }
+  .home[data-personal] .home-lede { display: none; }
+  .home .find-row .outline { border-color: var(--accent); color: var(--accent); background: var(--card); }
+  .home .find-row .outline:hover { background: var(--selection); }
+  .library-line [data-manage] {
+    flex-wrap: wrap; justify-content: flex-start; gap: 0 .3rem; padding-inline: 0; border: 0;
+    text-align: start; color: var(--accent); background: transparent;
+  }
+  .library-line [data-manage]:hover { text-decoration: underline; text-underline-offset: .18em; }
+  .library-line [data-manage] .found { color: var(--muted); font-weight: 400; }
   .home pustak-search > [role=status], .home pustak-shelves > [role=status] {
     display: block; min-block-size: 1lh; margin-block: .4rem 0;
   }
@@ -161,13 +172,17 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
     .home pustak-shelves .cover-grid[data-shelf-expanded] > li { display: block; }
     .home pustak-shelves .shelf-toggle { display: none; }
   }
+  @media (max-width: 41.99rem) {
+    /* On a first visit, Import comes straight after the line that explains it. */
+    .home:not([data-personal]) .home-head > pustak-search { order: 1; }
+  }
   @media (min-width: 42rem) {
     .home:not([data-personal]) .home-head {
       grid-template-columns: minmax(0, 1fr) auto;
       column-gap: var(--gap);
     }
     .home-head > pustak-search { width: 100%; }
-    .home:not([data-personal]) .reader-line, .home-head noscript,
+    .home:not([data-personal]) .reader-line, .home-lede, .home-head noscript,
     .home[data-managing] .library-tools { grid-column: 1 / -1; }
     pustak-shelves .shelf {
       display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline;
@@ -222,6 +237,23 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
   document.querySelector('a[href="/#settings"]')?.addEventListener('click', () => {
     if (location.hash === '#settings') followLibraryLink();
   });
+  const bookCount = (count: number) => `${count} ${count === 1 ? 'book' : 'books'}`;
+  // After an import: "28 of 40 books found · See the 12 not found". The button opens the
+  // library with the list of books not found (#unmatched) already open.
+  function libraryLabel(): (string | Node)[] {
+    if (!summary) return [`Library · ${bookCount(profile.books.length)}`];
+    const missing = summary.unmatched.length;
+    const found = document.createElement('span');
+    found.className = 'found';
+    if (!missing) {
+      found.textContent = `${bookCount(summary.matched)} found · `;
+      return [found, 'Library'];
+    }
+    const total = summary.matched + missing;
+    found.textContent = `${summary.matched} of ${bookCount(total)} found · `;
+    return [found, `See the ${missing} not found`];
+  }
+
   function sync() {
     const personal = Boolean(profile.books.length || summary);
     const entering = personal && !home.hasAttribute('data-personal');
@@ -230,10 +262,7 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
     manage.hidden = !personal;
     heading.textContent = personal ? 'Your picks' : 'Pick a book you liked';
     shelvesHeading.classList.toggle('sr-only', !personal);
-    const count = profile.books.length;
-    manage.textContent = summary
-      ? `Library · ${summary.matched} of ${summary.matched + summary.unmatched.length} matched`
-      : `Library · ${count} ${count === 1 ? 'book' : 'books'}`;
+    manage.replaceChildren(...libraryLabel());
     if (entering) openLibrary(false);
     if (!personal) {
       home.removeAttribute('data-adjusting');

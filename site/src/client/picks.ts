@@ -10,8 +10,17 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) {
   return node;
 }
 
-function reasonLine(reason: Reason, rows: Map<number, CatalogueRow>) {
+// One shelf book explains at most this many of the first picks.
+const SEED_LIMIT = 2;
+const FIRST_PICKS = 6;
+
+function reasonLine(reason: Reason, rows: Map<number, CatalogueRow>, own: Map<number, ProfileBook>) {
   const title = rows.get(reason.book)?.title?.trim() || 'Untitled book';
+  const source = own.get(reason.book);
+  // A thumb vote stores 5 or 1 as a rating; only a real star rating gets the rated wording.
+  if (source && source.source !== 'thumb' && source.rating >= 4) {
+    return `Because you rated ${title} ${source.rating} stars`;
+  }
   return reason.kind === 'cf' ? `Often read with ${title}` : `Similar to ${title}`;
 }
 
@@ -212,7 +221,8 @@ class Picks extends HTMLElement {
     this.dialog.style.top = `${Math.max(8, Math.min(top, innerHeight - height - 8))}px`;
   }
 
-  private explanation(title: string, line: string, reasons: Reason[], rows: Map<number, CatalogueRow>) {
+  private explanation(title: string, line: string, reasons: Reason[], rows: Map<number, CatalogueRow>,
+    own: Map<number, ProfileBook>) {
     const button = element('button', 'Why this pick');
     button.dataset.action = 'why';
     button.setAttribute('aria-haspopup', 'dialog');
@@ -221,7 +231,7 @@ class Picks extends HTMLElement {
       const name = element('h3', title);
       name.id = 'explanation-title';
       const list = element('ul');
-      for (const reason of reasons.slice(0, 3)) list.append(element('li', reasonLine(reason, rows)));
+      for (const reason of reasons.slice(0, 3)) list.append(element('li', reasonLine(reason, rows, own)));
       const close = element('button', 'Close');
       close.onclick = () => this.dialog.close();
       this.dialog.replaceChildren(name, list.childElementCount ? list : element('p', line), close);
@@ -250,6 +260,7 @@ class Picks extends HTMLElement {
       const active = this.trigger ?? document.activeElement?.closest<HTMLElement>('[data-action]');
       const activeId = active?.closest<HTMLElement>('article')?.dataset.id;
       const cards: HTMLElement[] = [];
+      const explained = new Map<number, number>();
       for (const pick of result.picks) {
         const row = rows.get(pick.id);
         if (!row || own.has(row.id)) continue;
@@ -284,19 +295,31 @@ class Picks extends HTMLElement {
         const byline = element('p', row.year == null ? author : `${author} · ${row.year}`);
         byline.className = 'pick-meta';
         byline.dir = 'auto';
+        // Title and author share one subgrid row, so the author follows the title directly.
+        const head = element('div');
+        head.className = 'pick-head';
+        head.append(heading, byline);
         const reasons = pick.reasons.filter(reason => {
           const source = own.get(reason.book);
           return reason.amount > 0 && rows.has(reason.book) && source && source.shelf !== 'dnf'
             && (source.rating === 0 || source.rating >= 3);
         }).sort((a, b) => b.amount - a.amount);
-        const explanation = reasons.length ? reasonLine(reasons[0], rows) : pick.reasons.length
+        // Among the first picks, move to the next strongest reason when its shelf book
+        // already explains SEED_LIMIT earlier picks. The chosen reason leads the list.
+        if (cards.length < FIRST_PICKS && reasons.length) {
+          const fresh = (explained.get(reasons[0].book) ?? 0) < SEED_LIMIT ? 0
+            : reasons.findIndex(reason => (explained.get(reason.book) ?? 0) < SEED_LIMIT);
+          if (fresh > 0) reasons.unshift(...reasons.splice(fresh, 1));
+          explained.set(reasons[0].book, (explained.get(reasons[0].book) ?? 0) + 1);
+        }
+        const explanation = reasons.length ? reasonLine(reasons[0], rows, own) : pick.reasons.length
           ? 'Selected from your reading profile' : 'Popular with readers';
         // The book page repeats why this pick appeared (text only, shown with textContent).
         link.href += `&why=${encodeURIComponent(explanation.slice(0, 80))}`;
         const line = element('p', explanation);
         line.className = 'pick-reason';
         line.dir = 'auto';
-        const why = this.explanation(title, explanation, reasons, rows);
+        const why = this.explanation(title, explanation, reasons, rows, own);
         const actions = element('div');
         actions.className = 'votes';
         actions.setAttribute('role', 'group');
@@ -339,7 +362,10 @@ class Picks extends HTMLElement {
           };
           actions.append(button);
         }
-        card.append(heading, byline, line, why, actions);
+        const foot = element('div');
+        foot.className = 'pick-foot';
+        foot.append(why, actions);
+        card.append(head, line, foot);
         cards.push(card);
       }
       this.columns = this.readColumns();

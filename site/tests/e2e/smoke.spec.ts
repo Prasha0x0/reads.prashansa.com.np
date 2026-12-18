@@ -42,6 +42,39 @@ test('home stays idle until a reader interacts', async ({ page, context }) => {
   expect(models).toEqual([]);
 });
 
+const lede = 'Free book picks from your Goodreads or StoryGraph export, made in your browser.';
+
+test('first visit explains the page and offers one primary action', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  await expect(page.getByText(lede, { exact: true })).toBeVisible();
+  const filled = page.locator('main .primary, main button[aria-pressed="true"]').locator('visible=true');
+  await expect(filled).toHaveCount(1);
+  await expect(filled).toHaveAccessibleName('Import library');
+  await expect(page.getByRole('button', { name: 'Search', exact: true })).not.toHaveClass(/\bprimary\b/);
+});
+
+test('first visit on a phone puts Import under the intro line, above the search', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const intro = (await page.getByText(lede, { exact: true }).boundingBox())!;
+  const upload = (await page.getByRole('button', { name: 'Import library' }).boundingBox())!;
+  const search = (await page.locator('.find-row').boundingBox())!;
+  expect(upload.y).toBeGreaterThanOrEqual(intro.y + intro.height);
+  expect(upload.y + upload.height).toBeLessThanOrEqual(search.y);
+});
+
+test('header menus use a down chevron', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  for (const name of ['Menu', 'Settings']) {
+    const glyph = await page.locator('.site-head summary', { hasText: name }).evaluate(node => ({
+      before: getComputedStyle(node, '::before').content, after: getComputedStyle(node, '::after').content,
+    }));
+    expect(glyph).toEqual({ before: 'none', after: '""' });
+  }
+});
+
 test('header settings groups model, terms and theme', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');

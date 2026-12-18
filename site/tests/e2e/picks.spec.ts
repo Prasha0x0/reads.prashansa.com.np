@@ -52,11 +52,32 @@ for (const width of [390, 1280]) {
     const summary = await page.locator('[data-summary]').textContent();
     const counts = /^matched (\d+) of (\d+) books$/.exec(summary ?? '');
     expect(counts).toBeTruthy();
-    await expect(page.locator('[data-manage]')).toHaveAccessibleName(`Library · ${counts![1]} of ${counts![2]} matched`);
-    const card = cards(page).filter({ has: page.locator('.pick-reason', { hasText: /^(Often read with|Similar to) / }) }).first();
+    const [found, total] = [Number(counts![1]), Number(counts![2])];
+    await expect(page.locator('[data-manage]')).toHaveAccessibleName(found < total
+      ? `${found} of ${total} books found · See the ${total - found} not found`
+      : `${found} books found · Library`);
+    const card = cards(page).filter({
+      has: page.locator('.pick-reason', { hasText: /^(Often read with|Similar to|Because you rated) / }),
+    }).first();
     const why = card.getByRole('button', { name: 'Why this pick' });
     await why.scrollIntoViewIfNeeded();
     const before = await why.boundingBox();
+    // "Why this pick" on the left and both votes on the right share one 44 px row.
+    const votes = [card.getByRole('button', { name: 'More like this' }), card.getByRole('button', { name: 'Less like this' })];
+    await expect(votes[0]).toHaveAttribute('title', 'More like this');
+    await expect(votes[1]).toHaveAttribute('title', 'Less like this');
+    const [up, down] = await Promise.all(votes.map(vote => vote.boundingBox()));
+    const right = await card.evaluate(node => node.getBoundingClientRect().right);
+    for (const box of [before!, up!, down!]) {
+      expect(box.height).toBeCloseTo(44, 0);
+      expect(box.y).toBeCloseTo(before!.y, 0);
+    }
+    expect(up!.x).toBeGreaterThanOrEqual(before!.x + before!.width);
+    expect(down!.x + down!.width).toBeLessThanOrEqual(right + 0.5);
+    // The author follows the title directly, also when a neighbouring title is longer.
+    const gaps = await cards(page).evaluateAll(nodes => nodes.map(node =>
+      node.querySelector('.pick-meta')!.getBoundingClientRect().top - node.querySelector('h3')!.getBoundingClientRect().bottom));
+    for (const gap of gaps) expect(gap).toBeLessThan(6);
     await why.click();
     const panel = page.getByRole('dialog', { name: await card.getByRole('link').innerText() });
     await expect(panel).toBeVisible();
@@ -74,6 +95,34 @@ for (const width of [390, 1280]) {
     await expect(why).toHaveAttribute('aria-expanded', 'false');
   });
 }
+
+test('one shelf book explains at most two of the first six picks', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.addInitScript(() => document.addEventListener('pustak:picks', event => {
+    (window as unknown as { lastPicks: unknown }).lastPicks = (event as CustomEvent).detail;
+  }));
+  await importExample(page);
+  type Book = { id: number; rating: number; shelf: string; source: string };
+  const books: Book[] = JSON.parse(await backup(page)).profile.books;
+  const loved = books.find(book => book.source === 'import' && book.rating === 5 && book.shelf !== 'dnf');
+  const other = books.find(book => book !== loved && book.shelf !== 'dnf' && (book.rating === 0 || book.rating === 3));
+  expect(loved && other, 'The example needs a 5 star book and an unrated or 3 star book').toBeTruthy();
+  // Every pick names the 5 star book first and the other book second.
+  await page.evaluate(([strong, weak]) => {
+    const last = (window as unknown as { lastPicks: { picks: { id: number }[] } }).lastPicks;
+    const picks = last.picks.slice(0, 10).map(pick => ({ id: pick.id, score: 1, reasons: [
+      { book: strong, kind: 'text', amount: .9 }, { book: weak, kind: 'cf', amount: .5 }] }));
+    document.dispatchEvent(new CustomEvent('pustak:picks', { detail: { ...last, picks } }));
+  }, [loved!.id, other!.id]);
+  const kinds = async () => (await cards(page).locator('.pick-reason').allInnerTexts()).slice(0, 6)
+    .map(text => /^Because you rated .+ 5 stars$/.test(text) ? 'rated' : /^Often read with /.test(text) ? 'with' : text);
+  // Two picks each, then the strongest reason again when no other book is left.
+  await expect.poll(kinds).toEqual(['rated', 'rated', 'with', 'with', 'rated', 'rated']);
+  const third = cards(page).nth(2);
+  await third.getByRole('button', { name: 'Why this pick' }).click();
+  const panel = page.getByRole('dialog');
+  await expect(panel.getByRole('listitem').first()).toHaveText(await third.locator('.pick-reason').innerText());
+});
 
 test('show_more_preserves_order_and_focus', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -225,7 +274,7 @@ test('thin_profile_notice_shown', async ({ page }) => {
     name: 'thin.csv', mimeType: 'text/csv', buffer: Buffer.from(text),
   });
   await expect(page.getByText('A few books to go on.', { exact: false })).toBeVisible({ timeout: 90_000 });
-  const library = page.getByRole('button', { name: 'Library · 0 of 1 matched' });
+  const library = page.getByRole('button', { name: '0 of 1 book found · See the 1 not found' });
   await library.press('Enter');
   await expect(page.locator('#unmatched li')).toContainText('Unknown sample book');
   await page.keyboard.press('Tab');

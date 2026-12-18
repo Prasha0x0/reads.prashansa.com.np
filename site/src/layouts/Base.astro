@@ -148,15 +148,21 @@ const current = (href: string) => Astro.url.pathname === href ? 'page' : undefin
   .shelf-toggle { display: none; }
   summary { list-style: none; }
   summary::-webkit-details-marker { display: none; }
-  summary::before, .picks-grid [data-action='why']::before {
+  summary::before {
     content: ''; display: inline-block; width: .48em; height: .48em;
     border-block-start: 2px solid; border-inline-end: 2px solid;
     color: var(--accent); transform: rotate(45deg);
+    margin-inline: .12em .65em; vertical-align: .12em;
   }
-  summary::before { margin-inline: .12em .65em; vertical-align: .12em; }
-  details[open] > summary::before, .picks-grid [data-action='why'][aria-expanded='true']::before {
-    transform: rotate(135deg);
+  details[open] > summary::before { transform: rotate(135deg); }
+  /* Header menus open a panel in place: a down chevron after the label, not a "go to" arrow. */
+  .site-head summary::before { content: none; }
+  .site-head summary::after {
+    content: ''; display: inline-block; width: .42em; height: .42em; margin-inline-start: .55em;
+    border-bottom: 2px solid; border-right: 2px solid;
+    color: var(--accent); transform: translateY(-.2em) rotate(45deg);
   }
+  .site-head details[open] > summary::after { transform: translateY(.1em) rotate(225deg); }
   @media (max-width: 41.99rem) {
     main .cover-grid {
       grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr));
