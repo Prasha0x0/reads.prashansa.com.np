@@ -2,6 +2,7 @@ import type { CatalogueRow, ProfileBook, Reason } from '../lib/types.ts';
 import { ManifestChanged } from '../lib/manifest.ts';
 import { bookCard } from './book-card.ts';
 import { lookup } from './catalogue.ts';
+import type { ShareBook } from './share-picks.ts';
 import { activate, exportJSON, latest, profile, ready, refreshPicks, restore, summary, vote, type Result } from './store.ts';
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) {
@@ -52,6 +53,8 @@ class Picks extends HTMLElement {
   private undoing = false;
   private batches = 1;
   private builtCards: HTMLElement[] = [];
+  private shareBooks = new WeakMap<HTMLElement, ShareBook>();
+  private tools?: Promise<(() => Promise<void>) | undefined>;
   private updateReason = new WeakMap<HTMLElement, (counts?: Map<number, number>) => void>();
   private columns = 2;
   private observer?: ResizeObserver;
@@ -151,8 +154,28 @@ class Picks extends HTMLElement {
 
   disconnectedCallback() {
     this.listeners.abort();
+    this.tools = undefined;
     this.observer?.disconnect();
     this.revision++;
+  }
+
+  private async syncTools() {
+    const sliders = this.parentElement?.querySelector<HTMLElement>('#pick-adjustments');
+    if (!sliders) return;
+    const { signal } = this.listeners;
+    try {
+      this.tools ??= import('./pick-tools.ts').then(({ mountPickTools }) => {
+        if (signal.aborted) return;
+        return mountPickTools(sliders, signal, () => this.builtCards.map(card => this.shareBooks.get(card)!));
+      });
+      const refresh = await this.tools;
+      if (!signal.aborted) await refresh?.();
+    } catch {
+      if (!signal.aborted) {
+        this.tools = undefined;
+        this.error('Pick controls could not load.');
+      }
+    }
   }
 
   private readColumns() {
@@ -293,6 +316,7 @@ class Picks extends HTMLElement {
         const row = rows.get(pick.id);
         if (!row || own.has(row.id)) continue;
         const { card, link, title } = bookCard(row);
+        this.shareBooks.set(card, { work: row.work, title, author: row.authors?.trim() || 'Author unknown' });
         const reasons = pick.reasons.filter(reason => {
           const source = own.get(reason.book);
           return reason.amount > 0 && rows.has(reason.book) && source && source.shelf !== 'dnf'
@@ -383,6 +407,7 @@ class Picks extends HTMLElement {
       this.dataset.pass = String(result.pass);
       this.retry.hidden = true;
       if (result.pass === 2) this.retried = false;
+      void this.syncTools();
     } catch (error) {
       if (!current()) return;
       if (error instanceof ManifestChanged && !this.retried) {

@@ -19,7 +19,8 @@ type Context = {
 };
 
 /** Dispatch serially. Each command owns all progress, errors and passes bearing its req. */
-export function createScorer(send: (msg: ScoreReply) => void, request?: typeof fetch) {
+export function createScorer(send: (msg: ScoreReply) => void, request?: typeof fetch,
+                             pickMask?: (manifest: Manifest) => Promise<Uint8Array | undefined>) {
   const client = createManifestClient(request);
   let context: Context | undefined;
   let selected: Version | null = null;
@@ -117,12 +118,13 @@ export function createScorer(send: (msg: ScoreReply) => void, request?: typeof f
   }
 
   async function learned(c: Context, scores: Float32Array) {
+    const ids = topK(scores, 2000);
+    if (!ids.length) return;
     if (!c.pca) {
       const pca = readPca64(await bytes(c, fileRecord(c.manifest, "pca64", c.version)));
       if (pca.cols !== c.model.dim) throw new Error("PCA width mismatch");
       c.pca = pca;
     }
-    const ids = topK(scores, 2000);
     const features = new Float32Array(ids.length * 64);
     ids.forEach((id, i) => features.set(feature(c, id), i * 64));
     const offset = fusedOffset(ids.map(id => scores[id]));
@@ -135,6 +137,7 @@ export function createScorer(send: (msg: ScoreReply) => void, request?: typeof f
 
   async function recommend(c: Context, p: WeightedBook[], msg: Extract<ScoreRequest, {type: "recommend"}>) {
     const { settings } = msg;
+    const mask = await pickMask?.(c.manifest);
     for (const pass of [1, 2] as const) {
       const d = await vectors(c, pass === 1);
       if (pass === 2) {
@@ -144,7 +147,7 @@ export function createScorer(send: (msg: ScoreReply) => void, request?: typeof f
       }
       const params = pass === 1 ? { ...c.model.params, dim: 64, w_cf: 0 } : c.model.params;
       const weights = { cf: 0, text: 0 };
-      const scores = fusedScores(p, d, params, settings.gems, undefined, weights);
+      const scores = fusedScores(p, d, params, settings.gems, mask, weights);
       if (pass === 2 && feedback.size) await learned(c, scores);
       const ids = mmr(undefined, scores, d, 1 - 0.7 * settings.varied, settings.k);
       const picks = ids.map(id => ({ id, score: scores[id], reasons: explain(id, p, d, weights) }));

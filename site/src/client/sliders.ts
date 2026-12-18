@@ -42,6 +42,7 @@ class Sliders extends HTMLElement {
     document.addEventListener('pustak:clearing', () => {
       clearTimeout(this.timer);
       pending = {};
+      void import('../lib/pick-preferences.ts').then(module => module.saveFilters(null)).catch(() => {});
     }, { signal });
     document.addEventListener('pustak:settings-changed', sync, { signal });
     void ready.then(sync);
