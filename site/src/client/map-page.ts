@@ -1,11 +1,12 @@
 import type { Profile, Settings, Version } from '../lib/types.ts';
 import type { MapReply } from '../workers/map-data.ts';
 import { loadProfile, loadSettings } from '../lib/profile.ts';
-import { loadManifest } from '../lib/manifest.ts';
+import { fetchVerified, loadManifest } from '../lib/manifest.ts';
 import { lookup } from './catalogue.ts';
-import { inkColors, paperColors, renderMap } from '../components/map/renderer.ts';
 import { placeLabels, type Cluster } from '../components/map/labels.ts';
-import { toScreen, type View } from '../components/map/picking.ts';
+import { extent, toScreen, type View } from '../components/map/picking.ts';
+
+type RendererModule = typeof import('../components/map/renderer.ts');
 
 declare global {
   interface Window {
@@ -36,9 +37,13 @@ function representatives(points: Uint16Array, clusters: Map<number, Cluster>) {
 class PustakMap extends HTMLElement {
   private lifetime?: AbortController;
   private session?: AbortController;
-  private renderer?: ReturnType<typeof renderMap>;
+  private renderer?: ReturnType<RendererModule['renderMap']>;
   private profile?: Profile;
   private version?: Version | null;
+
+  private find<T extends HTMLElement = HTMLElement>(selector: string) {
+    return this.querySelector<T>(selector)!;
+  }
 
   connectedCallback() {
     if (this.lifetime) return;
@@ -79,51 +84,160 @@ class PustakMap extends HTMLElement {
     this.session?.abort();
     const session = this.session = new AbortController();
     const options = { signal: session.signal };
-    const find = <T extends HTMLElement>(selector: string) => this.querySelector<T>(selector)!;
-    const canvas = find<HTMLCanvasElement>('canvas');
-    const stage = find('[data-stage]');
-    const layer = find('[data-labels]');
-    const status = find('[data-status]');
-    const detail = find('[data-book]');
-    const marker = find('[data-selected]');
-    const image = find<HTMLImageElement>('#map-fallback');
-    const tools = find('[data-controls]');
-    const input = find<HTMLInputElement>('input');
-    const results = find('[data-results]');
-    const list = find('[data-clusters]');
-    const summary = find<HTMLDetailsElement>('[data-cluster-list]');
-    stage.hidden = image.hidden = tools.hidden = summary.hidden = marker.hidden = true;
+    const canvas = this.find<HTMLCanvasElement>('canvas');
+    const stage = this.find('[data-stage]');
+    const layer = this.find('[data-labels]');
+    const status = this.find('[data-status]');
+    const detail = this.find('[data-book]');
+    const image = this.find<HTMLImageElement>('#map-fallback');
+    const explore = this.find<HTMLButtonElement>('[data-explore]');
+    const tools = this.find('[data-controls]');
+    const input = this.find<HTMLInputElement>('input');
+    const params = new URLSearchParams(location.search);
+    let requested = ['book', 'id', 'search', 'q'].some(key => params.has(key));
+    let staticOnly = typeof WebGL2RenderingContext === 'undefined';
+    let previewReady = false;
+    let started = false;
+    let interactive = false;
+    let pendingCluster: number | undefined;
+    let resize: ResizeObserver | undefined;
+    session.signal.addEventListener('abort', () => resize?.disconnect(), { once: true });
+
+    canvas.hidden = image.hidden = true;
+    explore.hidden = tools.hidden = staticOnly;
+    stage.toggleAttribute('data-static-only', staticOnly);
+    this.find('[data-cluster-list]').hidden = this.find('[data-selected]').hidden = true;
     image.removeAttribute('src');
     layer.replaceChildren();
-    results.replaceChildren();
-    list.replaceChildren();
+    this.find('[data-results]').replaceChildren();
+    this.find('[data-clusters]').replaceChildren();
     detail.removeAttribute('data-cluster-detail');
     input.value = detail.textContent = '';
+    for (const button of this.querySelectorAll<HTMLButtonElement>('[data-zoom], [data-reset]')) {
+      button.disabled = true;
+    }
     status.textContent = 'Loading the taste map.';
-    const gl = canvas.getContext('webgl2', { depth: true, alpha: true });
-    if (!gl) {
-      void loadManifest().then(manifest => {
+
+    const keepStatic = (message: string) => {
+      staticOnly = true;
+      resize?.disconnect();
+      layer.replaceChildren();
+      canvas.hidden = explore.hidden = tools.hidden = true;
+      this.find('[data-cluster-list]').hidden = true;
+      stage.setAttribute('data-static-only', '');
+      status.textContent = message;
+    };
+
+    const activate = () => {
+      requested = true;
+      if (!previewReady || started || staticOnly || session.signal.aborted) return;
+      started = true;
+      const gl = canvas.getContext('webgl2', { depth: true, alpha: true });
+      if (!gl) {
+        keepStatic(image.hidden
+          ? 'This browser cannot draw the interactive map. This version has no static image.'
+          : 'Static view of the taste map.');
+        return;
+      }
+      status.textContent = 'Loading the interactive map.';
+      void import('../components/map/renderer.ts').then(module => {
         if (session.signal.aborted) return;
-        const model = version ? manifest.versions[version] :
-          Object.values(manifest.versions).find(entry => entry?.default);
-        const png = model?.files.map_png?.[0] ?? model?.files.map?.find(file => file.path.endsWith('.png'));
-        if (!png) {
-          status.textContent = 'This browser cannot draw the interactive map. This version has no static image.';
-          return;
-        }
+        this.startRenderer(version, session, gl, module, () => {
+          // Stop positioning the preview labels before the renderer takes over the layer.
+          interactive = true;
+          resize?.disconnect();
+        }, zoomTo => {
+          if (document.activeElement === explore) canvas.focus({ preventScroll: true });
+          image.hidden = explore.hidden = true;
+          status.textContent = '';
+          if (pendingCluster !== undefined) zoomTo(pendingCluster);
+        }, keepStatic);
+      }).catch(() => {
+        if (!session.signal.aborted) keepStatic('The interactive map could not be drawn.');
+      });
+    };
+    stage.addEventListener('pointerdown', activate, options);
+    stage.addEventListener('wheel', activate, { ...options, passive: true });
+    stage.addEventListener('focusin', activate, options);
+    explore.addEventListener('click', activate, options);
+    input.addEventListener('focus', activate, options);
+    input.addEventListener('pointerdown', activate, options);
+    input.addEventListener('input', activate, options);
+
+    const finishPreview = () => {
+      // Give the image a paint opportunity even on an automatically activated deep link.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (session.signal.aborted) return;
+        previewReady = true;
+        if (requested) activate();
+      }));
+    };
+
+    void loadManifest().then(manifest => {
+      if (session.signal.aborted) return;
+      const model = (version && manifest.versions[version]) ||
+        Object.values(manifest.versions).find(entry => entry?.default);
+      const png = model?.files.map_png?.[0] ?? model?.files.map?.find(file => file.path.endsWith('.png'));
+      if (png) {
         image.addEventListener('load', () => {
           image.hidden = false;
           status.textContent = 'Static view of the taste map.';
+          finishPreview();
         }, { once: true, ...options });
         image.addEventListener('error', () => {
           status.textContent = 'The static map could not be loaded.';
+          finishPreview();
         }, { once: true, ...options });
         image.src = `/models/${png.path}`;
+      } else {
+        status.textContent = staticOnly
+          ? 'This browser cannot draw the interactive map. This version has no static image.'
+          : 'This version has no static image.';
+        finishPreview();
+      }
+
+      const labels = model?.files.clusters?.[0];
+      if (staticOnly || !labels) return;
+      void fetchVerified(labels).then(bytes => {
+        if (session.signal.aborted || staticOnly || interactive) return;
+        const clusters: Cluster[] = JSON.parse(new TextDecoder().decode(bytes));
+        const position = placeLabels(layer, clusters, id => {
+          pendingCluster = id;
+          activate();
+        });
+        const layout = () => position({
+          width: stage.clientWidth, height: stage.clientHeight,
+          x: extent / 2, y: extent / 2, zoom: 1,
+        });
+        layout();
+        resize = new ResizeObserver(layout);
+        resize.observe(stage);
       }).catch(() => {
-        if (!session.signal.aborted) status.textContent = 'The map files could not be loaded.';
+        // The image and its Explore control also work without preview labels.
       });
-      return;
-    }
+    }).catch(() => {
+      if (!session.signal.aborted) keepStatic('The map files could not be loaded.');
+    });
+  }
+
+  private startRenderer(
+    version: Version | null,
+    session: AbortController,
+    gl: WebGL2RenderingContext,
+    { inkColors, paperColors, renderMap }: RendererModule,
+    replacePreviewLabels: () => void,
+    firstDraw: (zoomTo: (id: number) => void) => void,
+    fail: (message: string) => void,
+  ) {
+    const options = { signal: session.signal };
+    const canvas = this.find<HTMLCanvasElement>('canvas');
+    const layer = this.find('[data-labels]');
+    const status = this.find('[data-status]');
+    const detail = this.find('[data-book]');
+    const marker = this.find('[data-selected]');
+    const input = this.find<HTMLInputElement>('input');
+    const results = this.find('[data-results]');
+    const list = this.find('[data-clusters]');
     const data = new Worker(new URL('../workers/map-data.ts', import.meta.url), { type: 'module' });
     let search: Worker | undefined;
     let token = 0;
@@ -243,7 +357,7 @@ class PustakMap extends HTMLElement {
       }, 85);
     };
 
-    input.addEventListener('input', () => {
+    const query = () => {
       ++searchToken;
       results.replaceChildren();
       const q = input.value.trim();
@@ -263,12 +377,17 @@ class PustakMap extends HTMLElement {
         search.onerror = () => { status.textContent = 'Book search is unavailable.'; };
         search.postMessage({ type: 'init' });
       } else search.postMessage({ type: 'query', q, limit: 6 });
-    }, options);
-    data.onerror = () => { status.textContent = 'The map files could not be loaded.'; };
+    };
+    const failed = (message: string) => {
+      if (session.signal.aborted) return;
+      session.abort();
+      fail(message);
+    };
+    data.onerror = () => failed('The map files could not be loaded.');
     data.onmessage = ({ data: message }: MessageEvent<MapReply>) => {
       if (session.signal.aborted) return;
       if (message.type === 'error') {
-        status.textContent = message.message;
+        failed(message.message);
       } else if (message.type === 'rows') {
         if (message.purpose === 'hover') {
           if (message.token === token && selected < 0) detail.textContent = message.titles[0]?.[1] ?? '';
@@ -290,7 +409,7 @@ class PustakMap extends HTMLElement {
           });
           results.append(button);
         }
-      } else if (message.type !== 'fallback') {
+      } else if (message.type === 'layout') {
         points = message.points;
         for (const cluster of message.clusters) clusters.set(cluster.id, cluster);
         const nearest = representatives(points, clusters);
@@ -311,9 +430,12 @@ class PustakMap extends HTMLElement {
           item.append(button);
           list.append(item);
         }
-        summary.hidden = false;
-        stage.hidden = tools.hidden = false;
+        replacePreviewLabels();
+        canvas.hidden = false;
+        if (layer.contains(document.activeElement)) canvas.focus({ preventScroll: true });
+        layer.replaceChildren();
         const labels = placeLabels(layer, message.clusters, zoomTo);
+        let drawn = false;
         const drawMap = () => {
           this.renderer?.destroy();
           this.renderer = renderMap(canvas, gl, message.points, {
@@ -322,6 +444,10 @@ class PustakMap extends HTMLElement {
               labels(current);
               positionMarker();
               window.__pustakMap = { count, highlighted };
+              if (!drawn) {
+                drawn = true;
+                firstDraw(zoomTo);
+              }
             },
             inspect, open: selectBook,
           });
@@ -329,12 +455,16 @@ class PustakMap extends HTMLElement {
         };
         try {
           drawMap();
+          this.find('[data-cluster-list]').hidden = false;
           for (const button of this.querySelectorAll<HTMLButtonElement>('[data-zoom]')) {
+            button.disabled = false;
             button.addEventListener('click', () => {
               canvas.dispatchEvent(new KeyboardEvent('keydown', { key: button.dataset.zoom }));
             }, options);
           }
-          find('[data-reset]').addEventListener('click', () => {
+          const reset = this.find<HTMLButtonElement>('[data-reset]');
+          reset.disabled = false;
+          reset.addEventListener('click', () => {
             selected = -1;
             clearTimeout(timer);
             ++token;
@@ -345,10 +475,10 @@ class PustakMap extends HTMLElement {
             marker.hidden = true;
             drawMap();
           }, options);
-          status.textContent = '';
+          input.addEventListener('input', query, options);
+          if (input.value) query();
         } catch {
-          stage.hidden = tools.hidden = true;
-          status.textContent = 'The interactive map could not be drawn.';
+          failed('The interactive map could not be drawn.');
         }
       }
     };

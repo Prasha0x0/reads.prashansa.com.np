@@ -29,7 +29,46 @@ function selected(m: TestManifest) {
 
 async function drawn(page: Page, n: number) {
   await page.goto('/map/');
+  await page.getByRole('button', { name: 'Explore the map', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__pustakMap?.count)).toBe(n);
+}
+
+test('static_preview_loads_no_map_data_before_interaction', async ({ page, context, request }) => {
+  const m = await manifest(request);
+  const parts = new Set(Object.values(m.versions).flatMap(model =>
+    (model.files.map ?? []).filter(file => !file.path.endsWith('.png')).map(file => `/models/${file.path}`)));
+  expect(parts.size).toBeGreaterThan(0);
+  const downloads: string[] = [];
+  context.on('request', req => {
+    const path = new URL(req.url()).pathname;
+    if (parts.has(path)) downloads.push(path);
+  });
+
+  await page.goto('/map/');
+  const image = page.locator('#map-fallback');
+  await expect(image).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Explore the map', exact: true })).toBeVisible();
+  await expect(page.locator('[data-labels] button:visible').first()).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  expect(downloads).toEqual([]);
+  expect(await page.evaluate(() => window.__pustakMap)).toBeUndefined();
+
+  const stage = page.locator('[data-stage]');
+  const before = await stage.boundingBox();
+  await page.getByRole('searchbox', { name: 'Find a book' }).focus();
+  await expect.poll(() => page.evaluate(() => window.__pustakMap?.count)).toBe(m.catalogue.n);
+  await expect(image).toBeHidden();
+  await expect(page.locator('#taste-map')).toBeVisible();
+  expect(downloads.length).toBeGreaterThan(0);
+  expect(await stage.boundingBox()).toEqual(before);
+});
+
+for (const query of ['book=0', 'search=history']) {
+  test(`map_activates_from_url_${query}`, async ({ page, request }) => {
+    const m = await manifest(request);
+    await page.goto(`/map/?${query}`);
+    await expect.poll(() => page.evaluate(() => window.__pustakMap?.count)).toBe(m.catalogue.n);
+  });
 }
 
 test('map_draws_n_points', async ({ page, request }) => {
@@ -131,7 +170,14 @@ test('no_webgl2_shows_static_png', async ({ page, request }) => {
   await expect(image).toHaveAttribute('src', path);
   expect(await image.evaluate(el => [(el as HTMLImageElement).naturalWidth, (el as HTMLImageElement).naturalHeight]))
     .toEqual([1024, 1024]);
+  const explore = page.getByRole('button', { name: 'Explore the map', exact: true });
+  if (await page.evaluate(() => typeof WebGL2RenderingContext !== 'undefined')) {
+    await explore.click();
+  }
+  await expect(explore).toBeHidden();
+  await expect(image).toBeVisible();
   await expect(page.locator('#taste-map')).toBeHidden();
+  expect(await page.evaluate(() => window.__pustakMap)).toBeUndefined();
 });
 
 function responseStatus(response: { status(): number }) {

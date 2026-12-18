@@ -17,9 +17,9 @@ import '../../styles/pages.css';
       <div class="map-tools">
         <span class="reader-key"><i aria-hidden="true"></i>Your books</span>
         <div role="group" aria-label="Map view">
-          <button type="button" data-zoom="+" aria-label="Zoom in">+</button>
-          <button type="button" data-zoom="-" aria-label="Zoom out">−</button>
-          <button type="button" data-reset>Reset</button>
+          <button type="button" data-zoom="+" aria-label="Zoom in" disabled>+</button>
+          <button type="button" data-zoom="-" aria-label="Zoom out" disabled>−</button>
+          <button type="button" data-reset disabled>Reset</button>
         </div>
       </div>
       <details class="map-help">
@@ -32,17 +32,18 @@ import '../../styles/pages.css';
     </div>
     <p data-status role="status"></p>
     <div class="map-view">
-      <div data-stage hidden>
-        <canvas id="taste-map" tabindex="0" role="application" aria-label="Interactive taste map"
+      <div data-stage>
+        <canvas hidden id="taste-map" tabindex="0" role="application" aria-label="Interactive taste map"
           aria-describedby="map-help">Explore the cluster list below.</canvas>
+        <img hidden id="map-fallback" alt="Static map of the catalogue, with a dot for each book and clusters in shades of grey."
+          width="1024" height="1024" fetchpriority="high" />
         <div data-labels></div>
+        <button hidden type="button" data-explore aria-controls="taste-map">Explore the map</button>
         <i data-selected hidden aria-hidden="true"></i>
         <div class="center-mark" aria-hidden="true"></div>
       </div>
       <div data-book role="status" aria-live="polite"></div>
     </div>
-    <img hidden id="map-fallback" alt="Static map of the catalogue, with a dot for each book and clusters in shades of grey."
-      width="1024" height="1024" />
     <details data-cluster-list hidden>
       <summary>Clusters and book counts</summary>
       <ul data-clusters></ul>
@@ -50,6 +51,43 @@ import '../../styles/pages.css';
     <noscript><p>Enable JavaScript to explore the map, or browse the <a href="/#shelves-heading">starting shelves</a>.</p></noscript>
   </pustak-map>
 </Base>
+<style>
+  pustak-map [data-status], pustak-map [data-status]:empty {
+    min-height: 1lh;
+    margin: 0;
+  }
+  #map-fallback {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: var(--paper);
+  }
+  [data-explore] {
+    position: absolute;
+    bottom: .75rem;
+    left: 50%;
+    transform: translateX(-50%);
+    min-height: 44px;
+    min-width: 44px;
+    white-space: nowrap;
+    background: var(--card);
+    color: var(--ink);
+    border: 1px solid var(--edge);
+  }
+  pustak-map [data-stage][data-static-only] {
+    height: auto;
+    border: 0;
+    background: transparent;
+  }
+  [data-static-only] #map-fallback {
+    position: static;
+    display: block;
+    width: min(100%, 1024px);
+    height: auto;
+  }
+</style>
 <script>
   import '../../client/map-page.ts';
 </script>
