@@ -62,20 +62,31 @@ function validateMood(mood: MoodSpace, n: number) {
     check(Array.isArray(files[group]) && files[group].length > 0);
     for (const record of files[group]) check(validRecord(record, moodPath));
   }
+  const transformer = mood.variant === "t1";
+  const required = ["query", "tokenizer", "emb", "scale"];
+  if (transformer) required.push("dense", "dense-scale", "norm");
+  const roles = transformer ? required : [...required, "weights"];
   const encoder = new Map<string, FileRecord>();
   for (const r of files.query) {
     const role = basename(r);
-    check(["query", "tokenizer", "emb", "scale", "weights"].includes(role) && !encoder.has(role));
+    check(roles.includes(role) && !encoder.has(role));
     const ext = role === "query" || role === "tokenizer" ? "json" : "bin";
     check(r.path === `shared/query/${role}.${r.sha256.slice(0, 10)}.${ext}` && r.bytes > 0);
     encoder.set(role, r);
   }
-  for (const role of ["query", "tokenizer", "emb", "scale"]) check(encoder.has(role));
+  for (const role of required) check(encoder.has(role));
   const vocab = (encoder.get("scale")!.bytes - 32) / 2;
   check(Number.isInteger(vocab) && vocab > 0);
   const width = (encoder.get("emb")!.bytes - 32) / vocab;
   check(Number.isInteger(width) && width >= dim && (dims > 0 || width === dim));
   if (encoder.has("weights")) check(encoder.get("weights")!.bytes === 32 + 2 * vocab);
+  if (transformer) {
+    check(vocab <= 40000);
+    for (const [role, stride] of [["dense", width], ["dense-scale", 2], ["norm", 2 * width]] as const) {
+      const size = encoder.get(role)!.bytes - 32;
+      check(size > 0 && size % stride === 0);
+    }
+  }
 
   function one(group: string, bytes: number) {
     const [r] = files[group];

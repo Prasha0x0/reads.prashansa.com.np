@@ -2,9 +2,12 @@ import { readPca, readQueryTable, readVec, readVecScale } from '../lib/artifacts
 import { fetchVerified, loadManifest, ManifestChanged } from '../lib/manifest.ts';
 import { encodeStatic, projectQuery, rankRows } from '../lib/static-encoder.ts';
 import type { Projection, StaticEncoder } from '../lib/static-encoder.ts';
+import { loadTransformer } from '../lib/tiny-transformer.ts';
+import type { Transformer, TransformerMeta } from '../lib/tiny-transformer.ts';
 import type { FileRecord, Manifest, Version } from '../lib/types.ts';
 
 interface Metadata {
+  encoder_kind?: 'static';
   vocab: number;
   dim: number;
   normalize: boolean;
@@ -13,26 +16,25 @@ interface Metadata {
 
 interface MoodSearch {
   built: string;
-  encoder: StaticEncoder;
+  encoder: Transformer;
   projection?: Projection;
   records: FileRecord[];
   scales: Float32Array;
-  // Parsed row shards of this release, kept after the first query (about 13 MB in all).
   parts: Map<FileRecord, Promise<{ start: number; rows: number; values: Int8Array }>>;
 }
 
 type Loaded =
   | { kind: 'mood'; search: MoodSearch }
-  | { kind: 'version'; encoder: StaticEncoder };
+  | { kind: 'version'; encoder: Transformer };
 
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
-async function loadEncoder(group: FileRecord[] | undefined, prefix: string): Promise<StaticEncoder> {
+async function loadEncoder(group: FileRecord[] | undefined, prefix: string): Promise<Transformer> {
   const record = group?.find(file =>
     file.path.startsWith(prefix) && /^query\.[a-f0-9]{10}\.json$/.test(file.path.slice(prefix.length))
   );
   if (!record || !group) throw new Error('This version has no mood search files.');
-  const meta: Metadata = JSON.parse(decoder.decode(await fetchVerified(record)));
+  const meta: Metadata | TransformerMeta = JSON.parse(decoder.decode(await fetchVerified(record)));
   if (!Number.isSafeInteger(meta.vocab) || meta.vocab <= 0 ||
       !Number.isSafeInteger(meta.dim) || meta.dim <= 0 ||
       typeof meta.normalize !== 'boolean' || !meta.files) {
@@ -47,6 +49,8 @@ async function loadEncoder(group: FileRecord[] | undefined, prefix: string): Pro
     if (!siblingRecord) throw new Error('Missing query file in manifest.');
     return fetchVerified(siblingRecord);
   }
+  if (meta.encoder_kind === 't1') return loadTransformer(meta, sibling);
+
   async function table(role: 'emb' | 'scale' | 'weights', name: string) {
     const data = readQueryTable(await sibling(name), role);
     if (data.rows !== meta.vocab || data.cols !== (role === 'emb' ? meta.dim : 1)) {
@@ -58,11 +62,12 @@ async function loadEncoder(group: FileRecord[] | undefined, prefix: string): Pro
     sibling(meta.files.tokenizer), table('emb', meta.files.emb), table('scale', meta.files.scale),
     meta.files.weights === undefined ? undefined : table('weights', meta.files.weights),
   ]);
-  return {
+  const model: StaticEncoder = {
     tokenizer: JSON.parse(decoder.decode(json)), emb: emb as Int8Array,
     scale: scale as Float32Array, weights: weights as Float32Array | undefined,
     dim: meta.dim, normalize: meta.normalize,
   };
+  return { dim: meta.dim, encode: text => encodeStatic(model, text) };
 }
 
 async function loadMood(manifest: Manifest): Promise<MoodSearch> {
@@ -108,17 +113,16 @@ function load(manifest: Manifest, version: Version) {
 async function respond(version: Version, text: string, k: number, exclude: Set<number>) {
   const loaded = await load(await loadManifest(), version);
   if (loaded.kind === 'version') {
-    const vector = encodeStatic(loaded.encoder, text);
+    const vector = loaded.encoder.encode(text);
     self.postMessage({ type: 'vector', vector }, { transfer: [vector.buffer] });
     return;
   }
   const { search } = loaded;
-  const vector = projectQuery(encodeStatic(search.encoder, text), search.projection);
+  const vector = projectQuery(search.encoder.encode(text), search.projection);
   const empty = !vector.some(value => value !== 0);
   let best: ReturnType<typeof rankRows> = [];
   if (!empty) {
     for (const record of search.records) {
-      // One shard downloads at a time; each stays parsed in memory for later queries.
       let pending = search.parts.get(record);
       if (!pending) {
         pending = fetchVerified(record).then(buffer => {

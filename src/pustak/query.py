@@ -1,4 +1,4 @@
-"""Build, export and measure static query encoders in the teacher's vector space."""
+"""Build, export and measure query encoders in the teacher's vector space."""
 
 from __future__ import annotations
 
@@ -37,8 +37,8 @@ _LATIN = (
     r"\uab30-\uab5a\uab5c-\uab64\uab66-\uab69"
 )
 LATIN_DEVANAGARI = rf"^(?:##|▁)?[{_LATIN}\u0900-\u097f]+$"
-SHIPPED_VARIANT = "q4"
-VARIANTS = ("q1-40k", "q1-50k", "q2", "q3", "q4")
+SHIPPED_VARIANT = "t1"
+VARIANTS = ("q1-40k", "q1-50k", "q2", "q3", "q4", "t1")
 SHIPPED_VECTORS = MOOD
 PCA_DIMS = 128
 PCA_SEED = 0
@@ -578,11 +578,21 @@ def train_static_pairs(
 
 
 def export_query_files(model_dir: Path, out_dir: Path) -> dict:
-    """Write raw little-endian tables in tokenizer id order."""
+    """Write query tables in tokenizer id order."""
     from pustak.encoder import quantize_int8
 
     model_dir, out_dir = Path(model_dir), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    built = model_dir / "site" / "query.json"
+    if built.is_file():
+        packed_meta = json.loads(built.read_bytes())
+        if packed_meta.get("encoder_kind") == "t1":
+            if out_dir.resolve() != built.parent.resolve():
+                for name in packed_meta["files"].values():
+                    (out_dir / name).write_bytes((built.parent / name).read_bytes())
+                _write_json(out_dir / "query.json", packed_meta)
+            return packed_meta
+
     _, table, scale, weights, normalize = _stored_model(model_dir)
     if scale is None:
         quantized, scale = quantize_int8(table.astype(np.float32, copy=False))
@@ -727,9 +737,7 @@ def _memo(encode: Encoder) -> Encoder:
 def cli_query(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="pustak query")
     parser.add_argument("--track", choices=("open", "goodreads"))
-    parser.add_argument(
-        "--variant", choices=VARIANTS, required=True,
-    )
+    parser.add_argument("--variant", choices=VARIANTS, required=True)
     parser.add_argument("--vectors", choices=QUERY_SOURCES)
     parser.add_argument("--build", action="store_true")
     parser.add_argument("--eval", action="store_true")
@@ -741,11 +749,12 @@ def cli_query(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     variant = args.variant
     mood_student = variant in ("q3", "q4")
-    if args.track is None and not mood_student:
+    mood_only = mood_student or variant == "t1"
+    if args.track is None and not mood_only:
         parser.error("--track is required")
     track = args.track or "open"
-    vectors = args.vectors or (MOOD if mood_student else hybrid_vectors(track))
-    if mood_student and vectors != MOOD:
+    vectors = args.vectors or (MOOD if mood_only else hybrid_vectors(track))
+    if mood_only and vectors != MOOD:
         parser.error(f"{variant.upper()} requires --vectors mood")
     pca_dims = args.pca_dims if args.pca_dims is not None else (
         PCA_DIMS if vectors == MOOD else 0
@@ -769,7 +778,17 @@ def cli_query(argv: list[str]) -> int:
     out = query_dir(track, vectors, variant)
     cat = pl.read_parquet(paths.PROC / "catalogue.parquet")
     build_stats = {}
-    if args.build and not mood_student:
+    teacher = None
+    if variant == "t1":
+        from pustak import t1
+
+        teacher = t1.load_teacher(Path(encoder))
+        if args.build:
+            _, build_stats = t1.build(teacher, cat, out / "site", vecs.shape[1])
+            _write_json(out / "teacher.json", source)
+        elif not _same_teacher(out, source):
+            raise ValueError("Rebuild T1 for the current teacher before evaluation")
+    elif args.build and not mood_student:
         if variant == "q2":
             from pustak.encoder import make_pairs
 
@@ -810,7 +829,6 @@ def cli_query(argv: list[str]) -> int:
         labels = pl.read_parquet(args.labels) if args.labels else None
         return make_subject_queries(cat, split, labels=labels), resolve_rules(cat)
 
-    teacher = None
     frames = None
     if mood_student:
         from pustak.q3 import build_q3, judgement_digest
@@ -855,6 +873,8 @@ def cli_query(argv: list[str]) -> int:
                  vector_sha256=run_source["vector_sha256"])
     site = out / "site"
     meta = export_query_files(out, site)
+    if variant == "t1" and meta.get("encoder_kind") != "t1":
+        raise ValueError("Rebuild T1 before evaluation")
     sizes = {key: (site / name).stat().st_size for key, name in meta["files"].items()}
     sizes["metadata"] = (site / "query.json").stat().st_size
     size_metrics = {"size_bytes": sum(sizes.values()), "file_bytes": sizes, "vocab": meta["vocab"]}
@@ -879,6 +899,11 @@ def cli_query(argv: list[str]) -> int:
 
     @_memo
     def reference(texts: list[str]) -> np.ndarray:
+        if variant == "t1":
+            return teacher.encode(
+                texts, batch_size=16, normalize_embeddings=True, convert_to_numpy=True,
+                show_progress_bar=False,
+            )
         return _teacher_encode(teacher, texts, vecs.shape[1])
 
     subjects, resolved = judgements() if frames is None else frames

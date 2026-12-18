@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { encodeStatic } from '../src/lib/static-encoder.ts';
+import { loadTransformer } from '../src/lib/tiny-transformer.ts';
 
 const directory = process.argv[2];
 const read = name => readFile(join(directory, name));
@@ -22,19 +23,30 @@ async function halves(name) {
   return values;
 }
 
-const model = {
-  tokenizer: JSON.parse(await read(meta.files.tokenizer)),
-  emb: new Int8Array(await read(meta.files.emb)),
-  scale: await halves(meta.files.scale),
-  weights: meta.files.weights && await halves(meta.files.weights),
-  dim: meta.dim,
-  normalize: meta.normalize,
-};
-if (model.emb.length !== meta.vocab * meta.dim) throw Error('Invalid embedding table length');
+async function load() {
+  if (meta.encoder_kind === 't1') {
+    return loadTransformer(meta, async name => {
+      const bytes = await read(name);
+      return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    });
+  }
+  const model = {
+    tokenizer: JSON.parse(await read(meta.files.tokenizer)),
+    emb: new Int8Array(await read(meta.files.emb)),
+    scale: await halves(meta.files.scale),
+    weights: meta.files.weights && await halves(meta.files.weights),
+    dim: meta.dim,
+    normalize: meta.normalize,
+  };
+  if (model.emb.length !== meta.vocab * meta.dim) throw Error('Invalid embedding table length');
+  return { encode: text => encodeStatic(model, text) };
+}
+
+const model = await load();
 const texts = JSON.parse(readFileSync(0, 'utf8'));
 const output = Buffer.alloc(texts.length * meta.dim * 4);
 for (const [index, text] of texts.entries()) {
-  const row = encodeStatic(model, text);
+  const row = model.encode(text);
   for (let j = 0; j < row.length; j++) output.writeFloatLE(row[j], (index * meta.dim + j) * 4);
 }
 process.stdout.write(output);
