@@ -158,7 +158,7 @@ header and payload use little-endian order. Floating point numbers use IEEE
 | `weights` | 12 | 2 | 1 | `R` float16 static token weights, when present |
 | `dense` | 10 | 1 | Query dimension | Concatenated T1 int8 matrices in layer order |
 | `dense-scale` | 11 | 2 | 1 | One float16 scale per original dense matrix row |
-| `norm` | 12 | 2 | 1 | Concatenated float16 norm vectors in evaluation order |
+| `norm` | 12 | 2 | 1 | Concatenated T1 float16 norm vectors in evaluation order |
 | `moodpca` | 13 | 4 | Query encoder width | `R*C` float32 components by row, then `C` float32 means. `R` is `mood.pca_dims`. |
 | `moodvec` | 1 | 1 | `mood.dim` | Same layout as `vec` |
 | `moodscale` | 2 | 2 | 1 | Same layout as `vecscale` |
@@ -245,15 +245,27 @@ order. Part `k` starts at id `5000*k`. Each row has nine entries in this order.
 [[0,"OL1W","River","A. Rai",1932,123,"nep",["Rivers"],null]]
 ```
 
-`id` is an integer. `work`, `title` and `byline` are strings. The byline gives
-the first named catalogue author or the reviewed `author_en` credit. A missing
-credit gives an empty string.
-`year` and `cover_id` are integers or null. `cover_id` identifies the selected
-cover for the work. See the [cover selection rule](DATA.md#select-the-catalogue).
+`id` is an integer. `work`, `title` and `byline` are strings. The byline
+starts with the first named catalogue author. It includes the second author
+when that person leads another catalogue work. For a work with exactly two
+names, an explicit author role for the second person also qualifies. Without
+role data, only the lead credit on another work qualifies. A reviewed
+`author_en` string or `authors_en` list of one or two names overrides this
+selection. A missing credit gives an empty string.
+
+`year` is the earlier of the Wikidata work year and the earliest Open Library
+edition year. If only one source supplies a year, use it. If both are missing,
+the value is null and the interface omits the year. The field holds a signed
+integer for sorting and filtering. Display `-750` as `c. 750 BC`, `800` as
+`c. 800`, and years from 1000 onward as ordinary year numbers.
+
+`cover_id` is an integer or null. It identifies the selected cover for the
+work. See the [cover selection rule](DATA.md#select-the-catalogue).
 `lang` is the first catalogue language code or null. `subjects` has up to five
 strings in catalogue order. The last field is the English display title. It is
 null when absent or identical to `title`. For example, *The Outsiders (novel)*
-gives a null display title when `title` is *The Outsiders*.
+gives a null display title when `title` is *The Outsiders*. Cards prefer the
+English display title. The book page retains the catalogue title.
 
 `desc.<hash>.<k>.json` maps decimal id strings to cleaned description strings.
 Part `k` covers ids `2000*k` through `2000*k + 1999`. An absent key means
@@ -292,9 +304,9 @@ distinct authors for the opening places.
 
 | Shelf | Eligibility | Ranking |
 | --- | --- | --- |
-| Most logged as read, published before 1950 | First publication year before 1950 | Open Library already read entries |
+| Most logged as read, published before 1950 | Catalogue year before 1950 | Open Library already read entries |
 | Nepali and South Asian books | The title or first author contains Devanagari, or the subjects match the rule below | Public popularity |
-| Popular books published since 2016 | First publication year at least 2016 | Open Library reading-log entries |
+| Popular books published since 2016 | Catalogue year at least 2016 | Open Library reading-log entries |
 
 For the regional shelf, use case-insensitive substring matches on the full
 subject list. Accept Nepal, Nepali literature, Hindi literature, Indian
@@ -318,12 +330,12 @@ A manifest with `mood` keeps one query encoder for both versions under
 `shared/query/`. If `mood` is absent, read the selected version's encoder
 under `<version>/query/`. The `query` group contains the metadata and every
 file it names. Locate `query.<hash>.json` by its base name. `vocab` and `dim`
-give the token table shape. `files` maps each role to a hashed sibling file
-name. Resolve each name against a verified record in the same group.
+give the token table shape. Each role maps to a hashed sibling file name.
+Resolve each name against a verified record in the same group.
 
-The tokenizer JSON defines the normaliser, pre-tokenizer, token model,
-special tokens and token ids. Pass its document unchanged to the tokenizer
-loader. The shared encoder metadata has `"vectors":"mood"`.
+The tokenizer JSON defines the normaliser, pre-tokenizer and token model.
+Pass its document unchanged to the tokenizer loader. The shared encoder
+metadata has `"vectors":"mood"`.
 
 ### Static query encoder
 
@@ -333,7 +345,7 @@ An absent `encoder_kind` selects a static encoder. For example:
 {"vocab":2,"dim":64,"normalize":true,"files":{"tokenizer":"tokenizer.h.json","emb":"emb.h.bin","scale":"scale.h.bin","weights":"weights.h.bin"}}
 ```
 
-The binary payloads retain the bytes from `export_query_files`. Skip the
+The binary payloads retain the bytes from the encoder build. Skip the
 32-byte site header. Encode without added special tokens and drop the
 unknown token id. For each remaining token, multiply its signed row by its
 scale and optional weight. Take the arithmetic mean over tokens. An empty
@@ -359,7 +371,7 @@ four consecutive matrices to `dense`, in the following order.
 | Attention `Wo` | `D` | `D` |
 | MLP `Wi` | `2*H` | `D` |
 | MLP `Wo` | `D` | `H` |
- 
+
 Each matrix uses C row order. The `dense` header describes the concatenation
 as `L*(4*D + 3*H)` rows of width `D`. Decode each matrix using its original
 shape. The `dense-scale` header has `L*(5*D + 2*H)` rows of width one.

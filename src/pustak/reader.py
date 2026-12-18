@@ -16,7 +16,7 @@ from pustak import reader_se as se
 from pustak.reader_se import *  # noqa: F403  Preserve the existing reader interfaces.
 from pustak.runs import start_run
 
-TOTAL_BYTES = 70_000_000
+TOTAL_BYTES = 50_000_000
 PG_BOOKS = 300
 
 

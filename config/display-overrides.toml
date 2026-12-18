@@ -58,12 +58,12 @@ why = "English editions of The Master and Margarita credit Mikhail Bulgakov."
 
 [OL2625412W]
 author_en = "Haruki Murakami"
-why = "English editions of The Wind-Up Bird Chronicle credit Haruki Murakami."
+why = "村上春樹 is the Japanese name of Haruki Murakami, author of Kafka on the Shore."
 
 [OL15720268W]
 title_en = "Ruby Red"
 why = "Ruby Red is the published English title of Kerstin Gier's Rubinrot."
 
 [OL5702375W]
-author_en = "Greg Mortenson and David Oliver Relin"
+authors_en = ["Greg Mortenson", "David Oliver Relin"]
 why = "Three Cups of Tea credits both Mortenson and Relin as authors."

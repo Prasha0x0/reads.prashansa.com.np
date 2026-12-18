@@ -37,7 +37,7 @@ _LATIN = (
     r"\uab30-\uab5a\uab5c-\uab64\uab66-\uab69"
 )
 LATIN_DEVANAGARI = rf"^(?:##|▁)?[{_LATIN}\u0900-\u097f]+$"
-SHIPPED_VARIANT = "q4"
+SHIPPED_VARIANT = "t1"
 VARIANTS = ("q1-40k", "q1-50k", "q2", "q3", "q4", "t1")
 SHIPPED_VECTORS = MOOD
 PCA_DIMS = 128
@@ -743,7 +743,7 @@ def cli_query(argv: list[str]) -> int:
     parser.add_argument("--eval", action="store_true")
     parser.add_argument("--labels", type=Path)
     parser.add_argument(
-        "--t1-vocab", type=int, default=40_000, metavar="N",
+        "--t1-vocab", type=int, default=80_000, metavar="N",
         help="Maximum vocabulary size for a T1 build (default 40000)",
     )
     parser.add_argument(

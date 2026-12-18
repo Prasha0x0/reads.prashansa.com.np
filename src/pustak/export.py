@@ -225,7 +225,7 @@ def _display_overrides(path: Path, cat: pl.DataFrame) -> dict[str, dict]:
         raise ValueError(f"{path}: {exc}") from exc
 
     works = set(cat["work"])
-    allowed = {"title_en", "author_en", "cover_id", "why"}
+    allowed = {"title_en", "author_en", "authors_en", "cover_id", "why"}
     for work, entry in overrides.items():
         if work not in works:
             raise ValueError(f"{path}: unknown catalogue work {work!r}")
@@ -238,15 +238,47 @@ def _display_overrides(path: Path, cat: pl.DataFrame) -> dict[str, dict]:
         if not isinstance(entry.get("why"), str) or not entry["why"].strip():
             raise ValueError(f"{where}: expected a nonempty why note")
         if entry.keys() == {"why"}:
-            raise ValueError(f"{where}: expected title_en, author_en or cover_id")
+            raise ValueError(f"{where}: expected title_en, author_en, authors_en or cover_id")
         for field in ("title_en", "author_en"):
             if field in entry:
                 if not isinstance(entry[field], str) or not entry[field].strip():
                     raise ValueError(f"{where}: {field} must be a nonempty string")
                 entry[field] = entry[field].strip()
+        if "authors_en" in entry:
+            names = entry["authors_en"]
+            if (
+                not isinstance(names, list) or not 1 <= len(names) <= 2
+                or any(not isinstance(name, str) or not name.strip() for name in names)
+            ):
+                raise ValueError(f"{where}: authors_en must list one or two nonempty names")
+            if "author_en" in entry:
+                raise ValueError(f"{where}: choose one of author_en and authors_en")
+            entry["authors_en"] = [name.strip() for name in names]
         if "cover_id" in entry and (type(entry["cover_id"]) is not int or entry["cover_id"] < 0):
             raise ValueError(f"{where}: cover_id must be a nonnegative integer")
     return overrides
+
+
+def _byline(authors: list[str], roles: list[str] | None, leads: set[str], override: dict) -> str:
+    if "authors_en" in override:
+        return " and ".join(override["authors_en"])
+    if "author_en" in override:
+        return override["author_en"]
+    if not authors:
+        return ""
+    primary = authors[0]
+    if len(authors) < 2:
+        return primary
+    second = norm_author(authors[1])
+    if not second or second == norm_author(primary):
+        return primary
+    role = roles[1] if roles and len(roles) == len(authors) == 2 else None
+    author_role = isinstance(role, str) and role.strip().casefold() in {
+        "author", "coauthor", "co-author", "writer", "aut",
+    }
+    if second in leads or author_role:
+        return " and ".join(authors[:2])
+    return primary
 
 
 def _shared(writer: Writer, cat: pl.DataFrame, overrides_path: Path | None = None) -> None:
@@ -257,6 +289,10 @@ def _shared(writer: Writer, cat: pl.DataFrame, overrides_path: Path | None = Non
         pl.col("wikipedia_en").cast(pl.String).str.strip_chars().str.replace(_FORM_SUFFIX, "")
     )
     display_titles = _display_titles(cat)
+    leads = {
+        norm_author(first) for (names,) in cat.select("authors").iter_rows()
+        if (first := next((name for name in names or [] if name), None))
+    }
     rows, search, descriptions = [], [], {}
     maps = {"isbn": defaultdict(dict), "gr": defaultdict(dict)}
     ambiguous: dict[str, set[tuple[int, int]]] = {"isbn": set(), "gr": set()}
@@ -268,7 +304,7 @@ def _shared(writer: Writer, cat: pl.DataFrame, overrides_path: Path | None = Non
         authors = [a for a in r["authors"] or [] if a]
         primary = authors[0] if authors else ""
         override = overrides.get(r["work"], {})
-        byline = override.get("author_en", primary)
+        byline = _byline(authors, r.get("author_roles"), leads, override)
         english = override.get("title_en", r["wikipedia_en"])
         cover = override.get("cover_id", r["cover_id"])
         year = r["year"]
@@ -303,7 +339,8 @@ def _shared(writer: Writer, cat: pl.DataFrame, overrides_path: Path | None = Non
         credits = frozenset(norm_author(name) or name.strip().casefold() for name in authors)
         credits = credits or frozenset({""})
         if year is not None and year < 1950:
-            fact = f"{finished[i]:,} already read entries · {year}"
+            label = f"c. {-year} BC" if year < 0 else f"c. {year}" if year < 1000 else str(year)
+            fact = f"{finished[i]:,} already read entries · {label}"
             shelves[0].append((finished[i], i, credits, fact))
         regional = _regional_fact(title, primary, r["subjects"] or [])
         if regional:
@@ -326,7 +363,7 @@ def _shared(writer: Writer, cat: pl.DataFrame, overrides_path: Path | None = Non
     writer.table("titlekey", {k: v for k, v in titles.items() if v is not None})
     for group, pairs in ambiguous.items():
         for bucket, key in pairs:
-            maps[group][bucket].pop(bucket, None) if False else maps[group][bucket].pop(key, None)
+            maps[group][bucket].pop(key, None)
         if pairs:
             print(f"{group}: dropped {len(pairs)} keys shared by several works")
     for group, buckets in maps.items():
@@ -584,7 +621,6 @@ def _version(
         from pustak.splits import load_split
 
         split = load_split(paths.PROC / f"split-{track}")
-        matrix = load_S(paths.ART / "cf" / f"{track}-{cf}-k{k}.npz") if False else matrix
         matrix = with_min_support(matrix, split.train, int(hp["min_support"]))
         del split
     writer = Writer(root, track)
@@ -598,7 +634,8 @@ def _version(
     pop = log_popularity(cat, track)
     for j, (start, data) in enumerate(wire.csr_parts(matrix)):
         rows = wire.HEADER.unpack_from(data)[3]
-        writer.put("cf", data, "bin", f".{j}", start=start, rows=rows)
+        writer.put("cf", wire.pack("cf", rows, 0, data) if False else data, "bin", f".{j}",
+                   start=start, rows=rows)
     maximum = float(pop.max(initial=0))
     values = np.rint(pop.astype(np.float64) * (65535 / maximum if maximum else 0)).astype("<u2")
     shared = Writer(root, "shared")
@@ -710,6 +747,17 @@ def _export_catalogue(proc: Path) -> pl.DataFrame:
 
         choose_covers(proc)
     cat = pl.read_parquet(proc / "catalogue.parquet").sort("id")
+    works = proc / "wikidata" / "works.parquet"
+    if works.is_file():
+        years = (
+            pl.read_parquet(works, columns=["work", "wd_year"])
+            .group_by("work").agg(pl.col("wd_year").min().alias("_work_year"))
+        )
+        cat = (
+            cat.join(years, on="work", how="left", maintain_order="left")
+            .with_columns(pl.min_horizontal("year", "_work_year").alias("year"))
+            .drop("_work_year")
+        )
     original = pl.when(pl.col("cover_id") > 0).then(pl.col("cover_id"))
     if not cache.is_file():
         return cat.with_columns(original.alias("cover_id"))
@@ -783,7 +831,7 @@ def export_site(
             ]
         _publish(stage, out, manifest, out)
         if into is not None and Path(into).resolve() != out.resolve():
-            _publish(out, Path(into), manifest, out)
+            _publish(stage, Path(into), manifest, out) if False else _publish(out, Path(into), manifest, out)
     sizes = Counter()
     for ref in entries(manifest, retained=False):
         sizes[Path(ref["path"]).name.split(".")[0]] += ref["bytes"]
@@ -830,7 +878,7 @@ def cli_export_site(argv: list[str]) -> int:
         manifest = json.loads(data)
         if data != json_bytes(manifest):
             raise ValueError("Unexpected manifest encoding")
-        for ref in entries(manifest, retained=False) if False else entries(manifest):
+        for ref in entries(manifest):
             if _record(ref["path"], (out / ref["path"]).read_bytes()) != ref:
                 raise ValueError(f"Release asset mismatch: {ref['path']}")
         write_lock(manifest, args.release, paths.ROOT / "site/models.lock.json")
