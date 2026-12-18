@@ -1,6 +1,6 @@
 # Introduction
 
-**Pustak in ten minutes.** The reader edition repeats each slide with its full text.
+**Pustak in ten minutes.** Find a book, check why it appeared and decide whether to save it or start reading.
 
 ## Slide 1: Pustak keeps book picks on your device
 
@@ -18,31 +18,31 @@
 
 **New to this?** Mira can open a pick and find the shelf book that helped it appear. She decides whether that connection makes the recommendation worth reading.
 
-**For engineers.** The browser performs import, profile storage and scoring. Optional covers send a cover id. Optional summaries send an article title. The **No external requests** setting disables both.
+**For engineers.** The browser performs import, profile storage and scoring. Optional cover requests send a cover id. Optional summaries send an article title. The **No external requests** setting disables both.
 
-## Slide 4: A reader can use the measured model
+## Slide 4: Start with a book or a mood
 
-**New to this?** A notebook lets its author inspect a list. The site lets Mira bring her own books, check matches and read a reason for a pick.
+**New to this?** Choose **Import your library** or **Pick a few books** to start from a shelf. For a mood search, try a phrase such as “stars and planets.” A result can show a subject that fits your words. Filter picks by available edition language, year or genre.
 
-**For engineers.** The open release connects training data, frozen evaluation splits and model weights to a browser scorer. The landscape review gives the scope of the notebook comparison.
+**For engineers.** Shelf models use track-specific book vectors. For mood search, both tracks use the distilled static q4 query encoder and a shared set of mood book vectors. M4 calls the shipped browser encoder through Node.js and compares the student with its teacher on the same packed book rows.
 
 ## Slide 5: The browser combines model and shelf
 
-**New to this?** The build prepares files that any reader can use. Mira adds her own shelf after those files reach her browser.
+**New to this?** The build prepares files that any reader can use. Mira adds her shelf after those files reach her browser. She can give a thumb up or down to adjust the next picks.
 
-**For engineers.** Validation selects binary or rating profile weights. The hybrid combines collaborative links, text similarity and popularity. It masks known works. The session bandit adds a learned correction to the fused score as feedback arrives.
+**For engineers.** Validation selects binary or rating profile weights. The hybrid combines shared reading, text similarity and popularity. It excludes known works. The session bandit learns a correction from feedback.
 
-## Slide 6: Each track has its own comparison
+## Slide 6: How well did the test find hidden likes?
 
-**New to this?** Each method sees the same part of a test reader's shelf. A hidden like near the top earns more credit. Read across a track's row to see how the hybrid compared.
+**New to this?** Each method sees the same part of a test reader's shelf. A hidden like near the top earns more credit. The open result leaves room for a gain or a loss. On Goodreads the hybrid scores below ials.
 
-**For engineers.** The best eligible tuned baselines are {{sb:open.best_baseline.name}} on open and {{sb:goodreads.best_baseline.name}} on Goodreads. Average seeds within reader and bootstrap the paired differences. The gain rule requires a positive lower endpoint. Open comparison {{run:open.gain_ci}}. Goodreads comparison {{run:goodreads.gain_ci}}.
+**For engineers.** The best eligible tuned baselines are {{sb:open.best_baseline.name}} on open and {{sb:goodreads.best_baseline.name}} on Goodreads. Average seeds within reader and bootstrap paired differences. The gain rule requires a positive lower endpoint. Open comparison {{run:open.gain_ci}}. Goodreads comparison {{run:goodreads.gain_ci}}.
 
-## Slide 7: The gems control changes the mix
+## Slide 7: Find books that fewer people read
 
-**New to this?** Gems reduces the pull of popular titles. Read the change in the share of less popular books, then look at the ranking score over the same settings.
+**New to this?** Move toward **Hidden gems** to see more books that fewer readers have picked. Follow the tail-share line to see how the mix changes. The NDCG line shows how well the list finds recorded favourites at each setting.
 
-**For engineers.** The chart uses an open-track sweep with variety fixed. Compare the endpoint tail-share ratio and relative NDCG loss. Rank quality and exposure answer different questions.
+**For engineers.** Hidden gems re-ranks a wider pool of unseen works with a calibrated popularity term. The open-track sweep holds variety fixed. M3 passes its checks on the endpoint tail-share ratio and relative NDCG loss.
 
 ## Slide 8: Both sites face the same clock
 
@@ -50,26 +50,26 @@
 
 **For engineers.** Both sites used the same host, script and day. The opening cold-import time comes from a separate test with a fixed shelf. Matched runs {{run:site.s8}} and {{run:reference}}.
 
-## Slide 9: The open release can be rebuilt
+## Slide 9: Keep your own reading shelves
 
-**New to this?** Use the released weights to get a pick. The quickstart and fine-tuning notebooks are linked from the README, along with the Deploy button and manual deployment steps.
+**New to this?** Move books between **Want to read**, **Currently reading** and **Read**. Set or clear a rating, remove a book or undo your last edit. Download your shelves as a Goodreads CSV. To send someone a list, select up to 10 picks and copy the link.
 
-**For engineers.** A CPU fine-tune completed. A larger GPU run is planned and may supply later weights. Use the manifest and matching evaluation runs to identify the release. Follow each open source's licence. UCSD data stays private.
+**For engineers.** Shelves, ratings and CSV export stay local. The list link carries only the selected public work keys in the fragment after `#`. The browser omits the fragment from server requests. Anyone with the link can see the selected books.
 
-## Slide 10: Your shelf can supply the next reason
+## Slide 10: Read a classic in your browser
 
-**New to this?** Select **Import your library** or **Pick a few books**. Review the matches, choose a recommendation and find the shelf book that contributed. [Open Pustak](https://reads.prashansa.com.np)
+**New to this?** Open a book page and look for the reader. Pustak serves selected Standard Ebooks and Project Gutenberg texts from its own domain. These works are in the US public domain. Outside the US, check local copyright law. [Open Pustak](https://reads.prashansa.com.np)
 
-**For engineers.** Import checks identifiers before title and author. Switching versions preserves matched work ids and loads different model files.
+**For engineers.** The browser checks the text's SHA-256 digest and caches it for offline rereading if storage is available. Standard Ebooks editions retain credits, links, licence, colophon and uncopyright text in the last chapter. Pustak chooses catalogue covers from English editions. The artwork has separate rights.
 
-## Slide 11: The test covers a limited comparison
+## Slide 11: What can a hidden shelf tell us?
 
-**New to this?** The test can recognise a hit when a recommended title appears in the hidden shelf. Readers can also enjoy books they have never recorded.
+**New to this?** The test can check whether a pick appears on a reader's hidden shelf. Mira might also enjoy a book she has never recorded. Only she can judge that recommendation.
 
-**For engineers.** The candidates include training works and reserved cold works. SANSA exceeded available memory on Goodreads. EASE was skipped on both tracks because their candidate sets were too large. SASRec needs a GPU. Full-catalogue ranking and live reader response need separate tests.
+**For engineers.** The candidates include training works and reserved cold works. On Goodreads, SASRec reads each reader's visible history in time order. M1 records its seed coverage. SANSA exceeded memory on Goodreads. Both candidate sets exceeded the EASE limit. Live reader response needs a separate test.
 
-## Slide 12: Follow a pick back to the evidence
+## Slide 12: Try a book you know
 
-**New to this?** Try a book you know and read a reason. The README links the notebooks and the steps for publishing a copy with the open release.
+**New to this?** Start with a book or a mood. Read a reason and save a book to **Want to read**. The README links the quickstart, the fine-tuning notebook and the steps for publishing a copy.
 
-**For engineers.** Look up the result in `SCOREBOARD.md`. Open its contributing run and check the split digest and settings. `docs/ARCHITECTURE.md` follows the build from training to browser scoring.
+**For engineers.** Look up the result in `SCOREBOARD.md` and check its run, split digest and settings. The open release includes training data, weights and frozen splits under their respective terms. The README links the full repository deployment procedure.

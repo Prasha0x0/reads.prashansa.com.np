@@ -130,6 +130,33 @@ async function searchVibe(page) {
   }
 }
 
+async function readerKeys(page) {
+  const response = await page.request.get('/models/manifest.json');
+  try {
+    if (!response.ok()) throw new Error(`HTTP ${response.status()} for /models/manifest.json.`);
+    const manifest = await response.json();
+    return Object.keys(manifest.reader?.books ?? {});
+  } finally {
+    await response.dispose();
+  }
+}
+
+async function shareablePickKeys(page) {
+  await page.getByRole('button', { name: 'Share a list', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Share a list' });
+  const boxes = dialog.getByRole('checkbox');
+  await boxes.first().waitFor({ state: 'visible' });
+  return boxes.evaluateAll(nodes => nodes.map(node => node.value));
+}
+
+async function moveImportedBook(page) {
+  const move = page.getByLabel(/^Shelf for /).and(
+    page.locator('select:has(option:checked:not([value="current"]))'),
+  ).first();
+  await move.selectOption('current');
+  await page.getByRole('status').filter({ hasText: 'moved to Currently reading' }).waitFor();
+}
+
 async function review(page, baseURL, flows, out, metadata, shots) {
   const modelErrors = new Set();
   const isModel = url => {
@@ -237,6 +264,32 @@ async function review(page, baseURL, flows, out, metadata, shots) {
         await moveSlider(page);
       },
     });
+
+    let keys = [];
+    let readerError;
+    try {
+      keys = await readerKeys(page);
+      if (!keys.length) readerError = 'The model manifest contains no reader editions.';
+    } catch (error) {
+      readerError = `Could not read the reader editions from the model manifest. ${error.message}`;
+    }
+
+    let listKeys = keys.slice(0, 3);
+    let listError;
+    if (listKeys.length < 3) {
+      if (unavailable) {
+        listError = unavailable;
+      } else {
+        try {
+          const picks = await shareablePickKeys(page);
+          listKeys = [...new Set([...listKeys, ...picks])].slice(0, 3);
+          if (listKeys.length < 3) listError = 'Fewer than three distinct works are available to share.';
+        } catch (error) {
+          listError = `Could not get work keys from the share dialog. ${error.message}`;
+        }
+      }
+    }
+
     await record([{ flow: 'book-first-pick', description: 'Book linked by the first imported pick.' }], {
       url: firstBook,
       prerequisite: linkError,
@@ -244,6 +297,39 @@ async function review(page, baseURL, flows, out, metadata, shots) {
         if (firstBookTitle) await page.getByText(firstBookTitle, { exact: true }).first().waitFor();
         await page.waitForLoadState('networkidle', { timeout: 20_000 });
       },
+    });
+    await record([{ flow: 'shelves', description: 'Imported shelves after moving a book to Currently reading.' }], {
+      url: '/shelves/', prerequisite: unavailable, prepare: () => moveImportedBook(page),
+    });
+
+    const readerURL = keys.length ? `/read/#w=${encodeURIComponent(keys[0])}` : '/read/';
+    let chapterReady = false;
+    await record([{ flow: 'reader', description: 'First chapter of the first published reader edition.' }], {
+      url: readerURL, prerequisite: readerError,
+      prepare: async () => {
+        await page.locator('#reader-heading').filter({ hasText: /\S/ }).waitFor();
+        chapterReady = true;
+      },
+    });
+    await record([{ flow: 'reader-chapter', description: 'The same reader edition after two chapter advances.' }], {
+      url: chapterReady ? undefined : readerURL,
+      prerequisite: chapterReady ? null : readerError ?? 'The first reader chapter did not open.',
+      prepare: async () => {
+        const next = page.getByRole('button', { name: 'Next chapter', exact: true });
+        for (let advance = 0; advance < 2; advance++) {
+          if (!(await next.isVisible()) || !(await next.isEnabled())) {
+            throw new Error(`Next chapter is unavailable in chapter ${advance + 1}.`);
+          }
+          await next.press('Enter');
+          await page.locator('#reader-heading:focus').waitFor();
+        }
+      },
+    });
+    await record([{ flow: 'shared-list', description: 'Public list of three catalogue books.' }], {
+      url: listError ? '/list/' : `/list/#w=${listKeys.join(',')}`,
+      prerequisite: listError,
+      prepare: () => page.locator('[data-shared-books] article').nth(2)
+        .waitFor({ state: 'visible', timeout: 90_000 }),
     });
   }
 
