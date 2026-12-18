@@ -31,6 +31,7 @@ type Manifest = dict
 TRACKS = ("open", "goodreads")
 RELEASES = "https://github.com/Prasha0x0/reads.prashansa.com.np/releases/download"
 HASHED = re.compile(r"[\w-]+\.[0-9a-f]{10}(?:\.[0-9]+)*\.(?:bin|json)|map\.[0-9a-f]{10}\.png")
+LATIN_LETTER = r"[\p{Latin}&&\p{L}]"
 
 
 def json_bytes(value: object) -> bytes:
@@ -156,9 +157,55 @@ def _shelf(title: str, rule: str, items: list[ShelfItem]) -> dict:
     }
 
 
+def _title_candidate(value: pl.Expr) -> pl.Expr:
+    title = value.str.strip_chars()
+    # An English edition can also have a numeric title, such as "1984".
+    usable = title.str.contains(LATIN_LETTER) | (
+        ~title.str.contains(r"\p{L}") & title.str.contains(r"[0-9]")
+    )
+    return pl.when(usable).then(title)
+
+
+def _goodbooks_titles() -> dict[int, str]:
+    from pustak.fetch import raw_path
+
+    path = raw_path("goodbooks-10k", "books.csv")
+    if not path.is_file():
+        return {}
+    books = pl.read_csv(path, infer_schema=False)
+    key = "goodreads_book_id" if "goodreads_book_id" in books.columns else "book_id"
+    titles = [
+        _title_candidate(pl.col(name)) for name in ("title", "original_title")
+        if name in books.columns
+    ]
+    matches = books.select(
+        pl.col(key).str.strip_chars().cast(pl.Int64, strict=False).alias("id"),
+        pl.coalesce(titles).alias("title"),
+    ).drop_nulls().unique(subset="id", keep="first")
+    return dict(matches.iter_rows())
+
+
+def _display_titles(cat: pl.DataFrame) -> dict[int, str]:
+    protected = rf"{LATIN_LETTER}|\p{{Devanagari}}|[\u0900-\u097f]"
+    candidates = cat.filter(~pl.col("title").str.contains(protected))
+    if candidates.is_empty():
+        return {}
+    books = _goodbooks_titles() if any(candidates["goodreads_ids"].to_list()) else {}
+    wiki = pl.col("wikipedia_en").cast(pl.String).str.strip_chars()
+    wiki = wiki.str.replace(r"(?:\s*\([^()]*\))+$", "")
+    rows = candidates.select("id", "goodreads_ids", _title_candidate(wiki).alias("wiki"))
+    result = {}
+    for i, ids, wikipedia in rows.iter_rows():
+        title = next((books[key] for key in ids or [] if key in books), wikipedia)
+        if title:
+            result[i] = title
+    return result
+
+
 def _shared(writer: Writer, cat: pl.DataFrame) -> None:
     popularity = log_popularity(cat, "open")
     finished = _finished(cat)
+    display_titles = _display_titles(cat)
     rows, search, descriptions = [], [], {}
     maps = {"isbn": defaultdict(dict), "gr": defaultdict(dict)}
     ambiguous: dict[str, set[tuple[int, int]]] = {"isbn": set(), "gr": set()}
@@ -166,20 +213,25 @@ def _shared(writer: Writer, cat: pl.DataFrame) -> None:
     shelves: list[list[ShelfItem]] = [[], [], []]
     for r in cat.iter_rows(named=True):
         i, title = r["id"], r["title"]
+        display = display_titles.get(i, title)
         authors = [a for a in r["authors"] or [] if a]
         byline = ", ".join(authors)
         year = r["year"]
         rows.append([
-            i, r["work"], title, byline, year, r["cover_id"], next(iter(r["langs"] or []), None),
+            i, r["work"], display, byline, year, r["cover_id"], next(iter(r["langs"] or []), None),
             (r["subjects"] or [])[:5], r["wikipedia_en"],
         ])
-        search.append([i, title, byline])
+        search_title = display if display == title else f"{display} {title}"
+        search.append([i, search_title, byline])
         if r["description"]:
             descriptions[str(i)] = r["description"]
-        t, a = norm_title(title), norm_author(authors[0] if authors else "")
-        if t and a:
-            key = f"{t}|{a}"
-            titles[key] = None if key in titles else i
+        a = norm_author(authors[0] if authors else "")
+        for name in dict.fromkeys((title, display)):
+            t = norm_title(name)
+            if t and a:
+                key = f"{t}|{a}"
+                if titles.setdefault(key, i) != i:
+                    titles[key] = None
         for group, values in (("isbn", r["isbn13"]), ("gr", r["goodreads_ids"])):
             for value in values or []:
                 key = int(value)
@@ -349,7 +401,8 @@ def _version(
     writer.put("vec64", wire.vector_bytes(prefix, scale), "bin")
     for j, (start, data) in enumerate(wire.csr_parts(matrix)):
         rows = wire.HEADER.unpack_from(data)[3]
-        writer.put("cf", data, "bin", f".{j}", start=start, rows=rows)
+        writer.put("cf", wire.pack("cf", rows, wire.HEADER.unpack_from(data)[4], data[32:])
+                   if False else data, "bin", f".{j}", start=start, rows=rows)
     pop = log_popularity(cat, track)
     maximum = float(pop.max(initial=0))
     values = np.rint(pop.astype(np.float64) * (65535 / maximum if maximum else 0)).astype("<u2")
@@ -558,7 +611,7 @@ def cli_export_site(argv: list[str]) -> int:
     else:
         versions = tuple(t.strip() for t in args.versions.split(","))
         export_site(
-            versions, runs={"default": args.default}, out=out, into=args.into,
-            keep_previous=args.keep_previous,
+            versions, runs={"default": args.default}, out=out,
+            into=args.into, keep_previous=args.keep_previous,
         )
     return 0

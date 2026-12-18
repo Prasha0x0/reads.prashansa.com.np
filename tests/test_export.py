@@ -11,11 +11,19 @@ import pytest
 from scipy.sparse import csr_matrix
 
 from pustak import artifacts as wire
-from pustak import paths
+from pustak import fetch, paths
 from pustak.cf import save_S
 from pustak.checksite import check_site
 from pustak.encoder import quantize_int8
-from pustak.export import _regional_fact, entries, export_site, json_bytes, write_lock
+from pustak.export import (
+    Writer,
+    _regional_fact,
+    _shared,
+    entries,
+    export_site,
+    json_bytes,
+    write_lock,
+)
 from pustak.fusion import FusionWeights, Profile, fused_scores, ranked_ids
 
 ISBN = 9780385353311
@@ -129,6 +137,51 @@ def inputs(tmp_path, monkeypatch):
 ])
 def test_regional_evidence(title, author, subjects, expected):
     assert _regional_fact(title, author, subjects) == expected
+
+
+@pytest.mark.parametrize("csv_data", [
+    "book_id,goodreads_book_id,title,original_title\n"
+    "7,65,Anna Karenina,Анна Каренина\n",
+    "book_id,original_title\n65,Anna Karenina\n",
+])
+def test_catalogue_display_and_search_titles(tmp_path, inputs, monkeypatch, csv_data):
+    books = tmp_path / "goodbooks-10k" / "books.csv"
+    books.parent.mkdir()
+    books.write_text(csv_data, encoding="utf-8")
+    monkeypatch.setattr(fetch, "raw_path", lambda source, name: tmp_path / source / name)
+
+    originals = ["Анна Каренина", "Бесы", "गोदान", "Les Misérables", "Երկիր", "Été", "本 A"]
+    wiki = [
+        "Anna Karenin (novel)", "Demons (novel)", "The Gift of a Cow", "The Wretched",
+        None, "Summer", "Book A",
+    ]
+    display = ["Anna Karenina", "Demons", *originals[2:]]
+    cat = pl.read_parquet(paths.PROC / "catalogue.parquet").sort("id").head(len(originals))
+    cat = cat.with_columns(
+        pl.Series("title", originals),
+        pl.Series("wikipedia_en", wiki),
+        pl.Series("goodreads_ids", [[42, 65], [7], [], [], [], [], []]),
+    )
+    writer = Writer(tmp_path, "shared")
+    _shared(writer, cat)
+
+    def read_group(group):
+        return json.loads((tmp_path / writer.groups[group][0]["path"]).read_bytes())
+
+    rows = read_group("catalogue")
+    assert [row[:3] for row in rows] == [
+        [i, f"OL{i}W", title] for i, title in enumerate(display)
+    ]
+    assert all(len(row) == 9 for row in rows)
+    assert [row[8] for row in rows] == wiki
+    for group in ("search-full", "search-top5k"):
+        docs = sorted(read_group(group))
+        assert len(docs) == len(rows)
+        for row, (i, title, authors) in zip(rows, docs, strict=True):
+            assert (i, authors) == (row[0], row[3])
+            assert display[i] in title and originals[i] in title
+            if display[i] == originals[i]:
+                assert title == originals[i]
 
 
 def test_manifest_hashes_match_files(tmp_path, inputs):
