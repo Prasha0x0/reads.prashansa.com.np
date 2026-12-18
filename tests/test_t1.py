@@ -12,7 +12,8 @@ from pustak.mood import browser_encode
 
 
 def tokenizer():
-    vocab = {s: i for i, s in enumerate(("[UNK]", "rare", "unused", "rain", "[SEP]", "[CLS]", "[PAD]"))}
+    words = ("[UNK]", "rare", "unused", "rain", "[SEP]", "[CLS]", "[PAD]")
+    vocab = {s: i for i, s in enumerate(words)}
     tok = Tokenizer(models.WordLevel(vocab, "[UNK]"))
     tok.add_special_tokens(["[CLS]", "[SEP]", "[PAD]", "[UNK]"])
     tok.pre_tokenizer = pre_tokenizers.Whitespace()
@@ -27,7 +28,10 @@ def metadata(tok):
         "encoder_kind": "t1", "vocab": tok.get_vocab_size(), "dim": 8, "layers": 2,
         "intermediate": 12, "heads": 2, "eps": 1e-5, "rope_theta": 160000,
         "normalize": True, "pooling": "mean", "max_length": 64, "first_attn_norm": False,
-        **{f"{key}_id": tok.token_to_id(f"[{key.upper()}]") for key in ("unk", "cls", "sep", "pad")},
+        **{
+            f"{key}_id": tok.token_to_id(f"[{key.upper()}]")
+            for key in ("unk", "cls", "sep", "pad")
+        },
     }
 
 
@@ -42,19 +46,28 @@ def test_prune_remaps_boundaries_and_keeps_query_tokens(monkeypatch):
     assert [old[i] for i in tok.encode("rain rare").ids] == original.encode("rain rare").ids
 
 
-def test_numpy_and_node_agree_for_all_layers(tmp_path):
-    tok = tokenizer()
+def test_numpy_and_node_agree_for_all_layers(tmp_path, monkeypatch):
+    monkeypatch.setattr(t1, "work_text", lambda row: row["title"])
+    original = tokenizer()
+    tok, old, _ = t1.prune(original, pl.DataFrame({"title": ["rain rain"]}), ["rare"], budget=6)
     meta = metadata(tok)
     rng = np.random.default_rng(91)
     weights = {
         name: rng.normal(1 if len(shape) == 1 else 0, 0.32, shape).astype(np.float32)
         for name, shape in t1.shapes(meta)
     }
-    emb = rng.normal(size=(meta["vocab"], meta["dim"])).astype(np.float32)
-    meta = t1.write_model(tmp_path, meta, tok, emb, weights.__getitem__)
+    emb = rng.normal(size=(original.get_vocab_size(), meta["dim"])).astype(np.float32)
+    meta = t1.write_model(tmp_path, meta, tok, emb[old], weights.__getitem__)
     packed = t1.read_model(tmp_path, meta)
-    texts = ["", "rain rare", "rain unknown", "rare rain " * 40]
+    tok = Tokenizer.from_file(str(tmp_path / meta["files"]["tokenizer"]))
     tok.enable_truncation(max_length=64)
+
+    assert tok.token_to_id("unused") is None
+    unknown_ids = [meta["cls_id"], tok.token_to_id("rain"), meta["unk_id"], meta["sep_id"]]
+    for text in ("rain unknown", "rain unused", "rain [UNK]"):
+        assert tok.encode(text).ids == unknown_ids
+
+    texts = ["", "rain rare", "rain unknown", "rain unused", "rain [UNK]", "rare rain " * 40]
     actual = browser_encode(tmp_path, texts, meta["dim"])
     for text in texts:
         reference = t1.forward(meta, packed, tok.encode(text).ids)

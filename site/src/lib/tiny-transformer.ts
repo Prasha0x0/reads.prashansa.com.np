@@ -198,7 +198,28 @@ async function readWeights(meta: TransformerMeta, read: (name: string) => Promis
   return { embedding, embeddingGain, layers, finalGain: gain() };
 }
 
-function encoder(meta: TransformerMeta, tokenizer: Tokenizer, weights: Weights): Transformer {
+function readTokenizer(bytes: ArrayBuffer, meta: TransformerMeta): (text: string) => ArrayLike<number> {
+  const spec = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  const tokenizer = new Tokenizer(spec, {});
+  const tokenize = (text: string) => tokenizer.encode(text, { add_special_tokens: true });
+
+  if (spec.model.type !== 'WordLevel') return text => tokenize(text).ids;
+
+  // WordLevel assigns one vocabulary row per token and uses its configured UNK for misses.
+  const rows = new Map(Object.entries<number>(spec.model.vocab));
+  for (const { content, id } of spec.added_tokens ?? []) rows.set(content, id);
+  for (const id of rows.values()) {
+    check(Number.isInteger(id) && id >= 0 && id < meta.vocab, 'Invalid T1 WordLevel vocabulary');
+  }
+  const unknown = rows.get(spec.model.unk_token);
+  check(unknown !== undefined && (meta.unk_id === null || unknown === meta.unk_id),
+    'Invalid T1 WordLevel unknown token');
+  return text => Array.from(tokenize(text).tokens, token => rows.get(token) ?? unknown);
+}
+
+function encoder(
+  meta: TransformerMeta, tokenize: (text: string) => ArrayLike<number>, weights: Weights,
+): Transformer {
   const { dim: d, intermediate: h, max_length: max, heads, eps } = meta;
   const width = d / heads;
   const cos = new Float32Array(max * width / 2), sin = new Float32Array(cos.length);
@@ -216,12 +237,14 @@ function encoder(meta: TransformerMeta, tokenizer: Tokenizer, weights: Weights):
   const scores = new Float32Array(max);
 
   function encode(text: string) {
-    const ids = tokenizer.encode(text, { add_special_tokens: false }).ids;
-    const n = 2 + Math.min(ids.length, max - 2);
+    const ids = tokenize(text);
+    check(ids.length >= 2 && ids[0] === meta.cls_id && ids[ids.length - 1] === meta.sep_id,
+      'Invalid T1 tokenizer boundaries');
+    const n = Math.min(ids.length, max);
     for (let t = 0; t < n; t++) {
-      const id = t === 0 ? meta.cls_id : t === n - 1 ? meta.sep_id : ids[t - 1] ?? meta.unk_id;
-      check(id !== null && Number.isInteger(id) && id >= 0 && id < meta.vocab,
-        'Token outside T1 embedding table');
+      // Right truncation removes content before the final post-processor token.
+      const id = ids[t === n - 1 ? ids.length - 1 : t];
+      check(Number.isInteger(id) && id >= 0 && id < meta.vocab, 'Token outside T1 embedding table');
       const from = id * d, to = t * d;
       for (let j = 0; j < d; j++) x[to + j] = weights.embedding[from + j];
     }
@@ -244,7 +267,6 @@ function encoder(meta: TransformerMeta, tokenizer: Tokenizer, weights: Weights):
       for (let j = 0; j < size; j++) x[j] += work[j];
     }
     normalizeRows(x, work, n, weights.finalGain, eps);
-    // The caller owns the returned buffer and may transfer it to another thread.
     const pooled = new Float32Array(d);
     for (let t = 0; t < n; t++) {
       for (let j = 0; j < d; j++) pooled[j] += work[t * d + j];
@@ -275,6 +297,5 @@ export async function loadTransformer(
     (meta.unk_id === null || validId(meta.unk_id)), 'Invalid T1 token ids');
 
   const [json, weights] = await Promise.all([read(meta.files.tokenizer), readWeights(meta, read)]);
-  const tokenizer = new Tokenizer(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(json)), {});
-  return encoder(meta, tokenizer, weights);
+  return encoder(meta, readTokenizer(json, meta), weights);
 }

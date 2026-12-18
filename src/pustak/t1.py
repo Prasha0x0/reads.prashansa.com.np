@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator, Sequence
 from itertools import batched
 from pathlib import Path
@@ -17,7 +17,6 @@ from scipy.special import erf, softmax
 from pustak import artifacts as wire
 from pustak.text import work_text
 
-# Each file uses an existing wire type. Dense matrices keep their native row order.
 KINDS = {
     "emb": "emb",
     "scale": "scale",
@@ -70,7 +69,9 @@ def write_model(
     weight: Callable[[str], np.ndarray],
 ) -> dict:
     directory.mkdir(parents=True, exist_ok=True)
-    files = {"tokenizer": _store(directory, "tokenizer", "json", tokenizer.to_str().encode("utf-8"))}
+    files = {
+        "tokenizer": _store(directory, "tokenizer", "json", tokenizer.to_str().encode("utf-8"))
+    }
 
     def table(role: str, rows: int, cols: int, data: bytes) -> None:
         files[role] = _store(directory, role, "bin", wire.pack(KINDS[role], rows, cols, data))
@@ -136,11 +137,15 @@ def read_model(directory: Path, meta: dict) -> dict[str, np.ndarray]:
 
 
 def forward(meta: dict, w: dict[str, np.ndarray], ids: Sequence[int]) -> np.ndarray:
+    """Encode one unpadded sequence, including its tokenizer boundary tokens."""
     d, heads = meta["dim"], meta["heads"]
     width = d // heads
     n = len(ids)
     if not 0 < n <= meta["max_length"]:
         raise ValueError("Invalid transformer sequence length")
+    indices = np.asarray(ids)
+    if indices.dtype.kind not in "iu" or np.any(indices < 0) or np.any(indices >= meta["vocab"]):
+        raise ValueError("Token outside T1 embedding table")
     pos = np.arange(n, dtype=np.float32)[:, None]
     freq = meta["rope_theta"] ** (-np.arange(0, width, 2, dtype=np.float32) / width)
     angle = (pos * freq)[:, None, :]
@@ -155,7 +160,7 @@ def forward(meta: dict, w: dict[str, np.ndarray], ids: Sequence[int]) -> np.ndar
         var = np.mean(centered * centered, axis=-1, keepdims=True)
         return centered / np.sqrt(var + meta["eps"]) * w[name]
 
-    x = norm(w["embedding"][list(ids)], "embeddings.norm")
+    x = norm(w["embedding"][indices], "embeddings.norm")
     for i in range(meta["layers"]):
         p = f"layers.{i}."
         inputs = norm(x, p + "attn_norm") if p + "attn_norm" in w else x
@@ -198,6 +203,63 @@ def load_teacher(source: Path):
     return teacher
 
 
+def _bpe_counts(spec: dict, counts: Counter, budget: int) -> Counter:
+    """Reserve the merge operands needed to produce frequent BPE tokens."""
+    model = spec["model"]
+    vocab = model["vocab"]
+    parents = defaultdict(set)
+    prefix = model.get("continuing_subword_prefix") or ""
+    for merge in model["merges"]:
+        left, right = merge.split(" ") if isinstance(merge, str) else merge
+        token = left + right.removeprefix(prefix)
+        parents[vocab[token]].update((vocab[left], vocab[right]))
+
+    # Keep the alphabet, including byte fallback symbols, and tokenizer additions.
+    kept = {item["id"] for item in spec["added_tokens"]}
+    kept.update(i for i in vocab.values() if i not in parents)
+    if len(kept) > budget:
+        raise ValueError("BPE alphabet and added tokens exceed the T1 vocabulary budget")
+    for token, _ in counts.most_common():
+        if token in kept:
+            continue
+        required = set()
+        pending = [token]
+        while pending:
+            i = pending.pop()
+            if i not in required and i not in kept:
+                required.add(i)
+                pending.extend(parents.get(i, ()))
+        if len(kept) + len(required) <= budget:
+            kept.update(required)
+    return Counter({i: max(1, counts[i]) for i in sorted(kept)})
+
+
+def _remap_processor(processor: dict | None, original, compact) -> None:
+    """Translate embedded vocabulary IDs in the original tokenizer post-processor."""
+    if processor is None:
+        return
+
+    def translate(index: int) -> int:
+        token = original.id_to_token(index)
+        mapped = None if token is None else compact.token_to_id(token)
+        if mapped is None:
+            raise ValueError(f"Missing post-processor token for teacher ID {index}")
+        return mapped
+
+    kind = processor["type"]
+    if kind == "TemplateProcessing":
+        for special in processor["special_tokens"].values():
+            special["ids"] = [translate(i) for i in special["ids"]]
+    elif kind in ("BertProcessing", "RobertaProcessing"):
+        for key in ("cls", "sep"):
+            processor[key][1] = translate(processor[key][1])
+    elif kind == "Sequence":
+        for item in processor["processors"]:
+            _remap_processor(item, original, compact)
+    elif kind != "ByteLevel":
+        raise ValueError(f"Unsupported T1 tokenizer post-processor {kind}")
+
+
 def prune(backend, cat: pl.DataFrame, queries: list[str], budget: int = 40_000):
     from tokenizers import Tokenizer
 
@@ -215,16 +277,62 @@ def prune(backend, cat: pl.DataFrame, queries: list[str], budget: int = 40_000):
     for batch in batched(texts(), 128, strict=False):
         for encoded in original.encode_batch(list(batch), add_special_tokens=False):
             counts.update(encoded.ids)
-    return _prune_tokenizer(json.loads(original.to_str()), original, counts, budget, r"(?s:.+)")
+    spec = json.loads(original.to_str())
+    if spec["model"]["type"] == "BPE":
+        counts = _bpe_counts(spec, counts, budget)
+    compact, _, stats = _prune_tokenizer(spec, original, counts, budget, r"(?s:.+)")
+
+    # Take the teacher's processor from a fresh serialization. The pruner may edit spec.
+    processor = json.loads(original.to_str())["post_processor"]
+    _remap_processor(processor, original, compact)
+    packed = json.loads(compact.to_str())
+    packed.update(post_processor=processor, padding=None, truncation=None)
+    compact = Tokenizer.from_str(json.dumps(packed))
+    old = []
+    for i in range(compact.get_vocab_size()):
+        token = compact.id_to_token(i)
+        source = None if token is None else original.token_to_id(token)
+        if source is None:
+            raise ValueError(f"Missing teacher embedding for compact token {i}")
+        old.append(source)
+    return compact, old, stats
 
 
 def _rope_thetas(cfg) -> tuple[float, float]:
-    """Global and local RoPE theta. Newer transformers keep them in rope_parameters."""
+    """Read the bases for default full and sliding attention RoPE."""
     params = getattr(cfg, "rope_parameters", None)
     if isinstance(params, dict) and "full_attention" in params:
-        local = params.get("sliding_attention", params["full_attention"])
-        return float(params["full_attention"]["rope_theta"]), float(local["rope_theta"])
+        full = params["full_attention"]
+        local = params.get("sliding_attention") or full
+        if any(p.get("rope_type", "default") != "default" for p in (full, local)):
+            raise ValueError("T1 requires default RoPE")
+        return float(full["rope_theta"]), float(local["rope_theta"])
     return float(cfg.global_rope_theta), float(cfg.local_rope_theta)
+
+
+def _diagnose(model, old, sequences, encoded, reference, original_ids) -> str:
+    """Compare both paths with the teacher backbone on identical IDs."""
+    import torch
+
+    mapped = [[old[i] for i in ids] for ids in sequences]
+    changed = sum(a != b for a, b in zip(mapped, original_ids, strict=True))
+    with torch.inference_mode():
+        pooled = []
+        for ids in mapped:
+            tokens = torch.tensor([ids], dtype=torch.long)
+            hidden = model(input_ids=tokens, attention_mask=torch.ones_like(tokens))
+            pooled.append(hidden.last_hidden_state[0].float().mean(dim=0))
+        same_ids = torch.nn.functional.normalize(torch.stack(pooled), dim=-1).cpu().numpy()
+
+    def minimum(other: np.ndarray) -> float:
+        unit = other / np.maximum(np.linalg.norm(other, axis=1, keepdims=True), 1e-30)
+        return float(np.einsum("ij,ij->i", unit, same_ids).min())
+
+    return (
+        f"{changed}/{len(mapped)} sequences differ from the original tokenizer. "
+        f"Minimum cosine against the backbone on remapped IDs: "
+        f"packed={minimum(encoded):.7f}, sentence_transformer={minimum(reference):.7f}"
+    )
 
 
 def build(teacher, cat: pl.DataFrame, site: Path, dim: int) -> tuple[dict, dict]:
@@ -236,13 +344,17 @@ def build(teacher, cat: pl.DataFrame, site: Path, dim: int) -> tuple[dict, dict]
     cfg = model.config
     if cfg.model_type != "modernbert" or cfg.hidden_size != dim:
         raise ValueError("T1 requires ModernBERT in the catalogue vector space")
-    if cfg.hidden_activation != "gelu" or cfg.local_attention < 2 * (64 - 1):
+    # Every pair of active positions is at most 63 tokens apart.
+    radius = getattr(cfg, "sliding_window", cfg.local_attention // 2)
+    if cfg.hidden_activation != "gelu" or radius < 64:
         raise ValueError("Unsupported ModernBERT activation or attention window")
     global_theta, local_theta = _rope_thetas(cfg)
     if global_theta != local_theta:
         raise ValueError("T1 requires matching local and global RoPE frequencies")
     if dim % (2 * cfg.num_attention_heads):
         raise ValueError("RoPE needs an even head dimension")
+    if getattr(cfg, "head_dim", None) not in (None, dim // cfg.num_attention_heads):
+        raise ValueError("Unsupported ModernBERT rotary dimension")
     if any(name.endswith(".bias") for name, _ in model.named_parameters()):
         raise ValueError("T1 expects bias-free ModernBERT weights")
 
@@ -253,7 +365,8 @@ def build(teacher, cat: pl.DataFrame, site: Path, dim: int) -> tuple[dict, dict]
         raise ValueError("No catalogue queries for T1 verification")
     sample_ids = np.random.default_rng(0).choice(len(short), min(64, len(short)), replace=False)
     checks = [short[i] for i in sample_ids]
-    tok, old, stats = prune(teacher.tokenizer.backend_tokenizer, cat, queries)
+    backend = teacher.tokenizer.backend_tokenizer
+    tok, old, stats = prune(backend, cat, queries)
     special = tok.encode("", add_special_tokens=True).ids
     pad = teacher.tokenizer.pad_token
     if len(special) != 2 or pad is None or tok.token_to_id(pad) is None:
@@ -284,12 +397,23 @@ def build(teacher, cat: pl.DataFrame, site: Path, dim: int) -> tuple[dict, dict]
         w = read_model(stage, meta)
         packed_tok = Tokenizer.from_file(str(stage / meta["files"]["tokenizer"]))
         packed_tok.enable_truncation(max_length=64)
-        encoded = np.stack([forward(meta, w, packed_tok.encode(q).ids) for q in checks])
+        sequences = [packed_tok.encode(q).ids for q in checks]
+        encoded = np.stack([forward(meta, w, ids) for ids in sequences])
         reference = teacher.encode(
             checks, batch_size=16, normalize_embeddings=True, convert_to_numpy=True,
             show_progress_bar=False,
         )
-        stats.update(verify(encoded, reference))
+        try:
+            stats.update(verify(encoded, reference))
+        except ValueError as exc:
+            if callable(model):
+                original = Tokenizer.from_str(backend.to_str())
+                original.no_padding()
+                original.enable_truncation(max_length=64)
+                original_ids = [original.encode(q).ids for q in checks]
+                detail = _diagnose(model, old, sequences, encoded, reference, original_ids)
+                raise ValueError(f"{exc}. {detail}") from exc
+            raise
         site.mkdir(parents=True, exist_ok=True)
         for name in meta["files"].values():
             (stage / name).replace(site / name)

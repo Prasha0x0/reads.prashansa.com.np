@@ -5,8 +5,32 @@ import { loadTransformer } from '../../src/lib/tiny-transformer.ts';
 function fixture() {
   const vocab = { '[UNK]': 0, '[CLS]': 1, '[SEP]': 2, '[PAD]': 3, rain: 4 };
   const tokenizer = {
-    version: '1.0', added_tokens: [], padding: null, truncation: null, normalizer: null,
-    pre_tokenizer: { type: 'Whitespace' }, post_processor: null, decoder: null,
+    version: '1.0', padding: null, truncation: null, normalizer: null,
+    added_tokens: ['[UNK]', '[CLS]', '[SEP]', '[PAD]'].map(content => ({
+      id: vocab[content], content, single_word: false, lstrip: false, rstrip: false,
+      normalized: false, special: true,
+    })),
+    pre_tokenizer: { type: 'Whitespace' },
+    post_processor: {
+      type: 'TemplateProcessing',
+      single: [
+        { SpecialToken: { id: '[CLS]', type_id: 0 } },
+        { Sequence: { id: 'A', type_id: 0 } },
+        { SpecialToken: { id: '[SEP]', type_id: 0 } },
+      ],
+      pair: [
+        { SpecialToken: { id: '[CLS]', type_id: 0 } },
+        { Sequence: { id: 'A', type_id: 0 } },
+        { SpecialToken: { id: '[SEP]', type_id: 0 } },
+        { Sequence: { id: 'B', type_id: 1 } },
+        { SpecialToken: { id: '[SEP]', type_id: 1 } },
+      ],
+      special_tokens: {
+        '[CLS]': { id: '[CLS]', ids: [vocab['[CLS]']], tokens: ['[CLS]'] },
+        '[SEP]': { id: '[SEP]', ids: [vocab['[SEP]']], tokens: ['[SEP]'] },
+      },
+    },
+    decoder: null,
     model: { type: 'WordLevel', vocab, unk_token: '[UNK]' },
   };
   const files = new Map([['tokenizer', new TextEncoder().encode(JSON.stringify(tokenizer)).buffer]]);
@@ -41,7 +65,8 @@ function fixture() {
   const meta = {
     encoder_kind: 't1', vocab: 5, dim: d, heads: 2, layers: 1, intermediate: h,
     eps: 1e-5, rope_theta: 160000, max_length: 64, normalize: true, pooling: 'mean',
-    first_attn_norm: false, cls_id: 1, sep_id: 2, pad_id: 3, unk_id: 0,
+    first_attn_norm: false, cls_id: vocab['[CLS]'], sep_id: vocab['[SEP]'],
+    pad_id: vocab['[PAD]'], unk_id: vocab['[UNK]'],
     files: Object.fromEntries([...files.keys()].map(name => [name, name])),
   };
   return { meta, rows, files, read: async name => files.get(name) };
