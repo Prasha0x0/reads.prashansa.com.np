@@ -293,7 +293,8 @@ def _query(e: Evidence, t: dict, track: str) -> Decision:
 def _budget(run: Record | None, limit: int | None) -> Decision:
     m = _metrics(run)
     done, budget = m.get("trials_done"), m.get("trials_budget")
-    empty = bool(run and run["config"].get("space_empty") is True)
+    # tune.py logs space_empty with the metrics; older runs carry it in the config.
+    empty = bool(run and (run["config"].get("space_empty") is True or m.get("space_empty") is True))
     expected = 1 if empty else limit
     valid = (
         type(limit) is int and limit > 0 and type(done) is int and type(budget) is int
