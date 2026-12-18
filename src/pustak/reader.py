@@ -71,6 +71,10 @@ def _fetch(proc: Path, raw: Path, client: pg.Client) -> dict:
         except (se.InvalidEdition, FileNotFoundError) as exc:
             skipped[str(exc)] += 1
             continue
+        except pg.MirrorUnavailable:
+            # One unreachable file must not stop the run; the next fetch retries it.
+            skipped["mirror unavailable"] += 1
+            continue
         fetched.append(row | pin)
     pins = {"selection": checksum, "rows": fetched}
     se.atomic_write(proc / "reader-gutenberg-pins.json", se.compact(pins))
