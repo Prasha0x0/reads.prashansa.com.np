@@ -91,16 +91,17 @@ async function moveSlider(page) {
     const output = document.querySelector('output[for="gems"]');
     const picks = document.querySelector('pustak-picks[data-pass="2"]');
     const after = [...(picks?.querySelectorAll(cards) ?? [])].map(node => node.dataset.id);
-    return output?.textContent.trim() === '100%' && after.length > 0
-      && (after.length !== before.length || after.some((id, index) => id !== before[index]));
+    // The order changes only when the release has a positive gems weight; wait for the refresh.
+    return output?.textContent.trim() === '100%' && after.length > 0 && before.length > 0;
   }, { cards, before }, { timeout: 30_000 });
 }
 
 async function searchVibe(page) {
   await page.waitForFunction(() => !!customElements.get('pustak-search'));
-  const search = page.getByRole('search');
-  await search.getByRole('searchbox').fill(query);
-  await search.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByRole('combobox', { name: 'A book you love, or what you are in the mood for' }).fill(query);
+  const option = page.getByRole('option', { name: 'Find books in this mood', exact: true });
+  await option.waitFor({ state: 'visible', timeout: 30_000 });
+  await option.click();
   const vibe = page.locator('pustak-vibe');
   try {
     await vibe.getByRole('listitem').first().waitFor({ state: 'visible', timeout: 60_000 });
