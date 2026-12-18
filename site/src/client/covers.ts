@@ -33,26 +33,6 @@ function display(img: HTMLImageElement, url: string) {
   } else if (img.complete && img.naturalWidth) img.dataset.loaded = '';
 }
 
-const pending = new WeakMap<HTMLImageElement, HTMLImageElement>();
-const visible = new WeakSet<HTMLImageElement>();
-const observer = new IntersectionObserver(entries => {
-  for (const entry of entries) {
-    const img = entry.target as HTMLImageElement;
-    if (entry.isIntersecting) {
-      visible.add(img);
-      if (img.isConnected) apply(img);
-    } else visible.delete(img);
-  }
-}, { rootMargin: '200px' });
-
-function cancel(img: HTMLImageElement) {
-  const request = pending.get(img);
-  if (!request) return;
-  pending.delete(img);
-  request.onload = request.onerror = null;
-  request.removeAttribute('src');
-}
-
 function apply(img: HTMLImageElement) {
   const data = img.dataset;
   if (img.src.startsWith(origin) && !data.cover) data.coverUrl ??= img.src;
@@ -60,39 +40,15 @@ function apply(img: HTMLImageElement) {
   const local = fallback(img);
   if (blocked) img.removeAttribute('srcset');
   if (blocked || !url || data.coverFailed === url) {
-    cancel(img);
-    observer.unobserve(img);
-    visible.delete(img);
     display(img, local);
     return;
   }
-  if (!img.closest('pustak-shelves,starting-shelves')) {
-    display(img, url);
-    return;
+  const frame = img.closest<HTMLElement>('pustak-shelves .jacket');
+  if (frame && !frame.style.backgroundImage) {
+    frame.style.backgroundImage = `url("${local}")`;
+    frame.style.backgroundSize = 'cover';
   }
-  if (img.getAttribute('src') === url) return;
-  display(img, local);
-  if (pending.get(img)?.src === url) return;
-  cancel(img);
-  observer.observe(img);
-  if (!visible.has(img)) return;
-
-  const request = new Image();
-  pending.set(img, request);
-  request.referrerPolicy = 'no-referrer';
-  request.fetchPriority = 'low';
-  const finish = (ok: boolean) => {
-    if (pending.get(img) !== request) return;
-    pending.delete(img);
-    observer.unobserve(img);
-    visible.delete(img);
-    if (blocked || !img.isConnected || source(img) !== url) return;
-    if (ok && request.naturalWidth > 1) display(img, url);
-    else data.coverFailed = url;
-  };
-  request.onload = () => finish(true);
-  request.onerror = () => finish(false);
-  request.src = url;
+  display(img, url);
 }
 
 function eachImage(root: Document | Element, visit: (img: HTMLImageElement) => void) {
@@ -100,15 +56,21 @@ function eachImage(root: Document | Element, visit: (img: HTMLImageElement) => v
   root.querySelectorAll<HTMLImageElement>(selector).forEach(visit);
 }
 
+function failed(img: HTMLImageElement) {
+  img.dataset.coverFailed = img.src;
+  display(img, fallback(img));
+}
+
 document.addEventListener('load', event => {
   const img = event.target;
-  if (img instanceof HTMLImageElement && img.matches(selector) && img.naturalWidth) img.dataset.loaded = '';
+  if (!(img instanceof HTMLImageElement) || !img.matches(selector) || !img.naturalWidth) return;
+  if (img.src.startsWith(origin) && img.naturalWidth === 1 && img.closest('pustak-shelves,starting-shelves')) {
+    failed(img);
+  } else img.dataset.loaded = '';
 }, true);
 document.addEventListener('error', event => {
   const img = event.target;
-  if (!(img instanceof HTMLImageElement) || !img.matches(selector) || !img.src.startsWith(origin)) return;
-  img.dataset.coverFailed = img.src;
-  display(img, fallback(img));
+  if (img instanceof HTMLImageElement && img.matches(selector) && img.src.startsWith(origin)) failed(img);
 }, true);
 
 function sync() {
@@ -131,13 +93,6 @@ new MutationObserver(records => {
       const img = record.target;
       if (img instanceof HTMLImageElement && img.isConnected && img.matches(selector)) apply(img);
       continue;
-    }
-    for (const node of record.removedNodes) {
-      if (node instanceof Element && !node.isConnected) eachImage(node, img => {
-        cancel(img);
-        observer.unobserve(img);
-        visible.delete(img);
-      });
     }
     for (const node of record.addedNodes) {
       if (node instanceof Element && node.isConnected) eachImage(node, apply);

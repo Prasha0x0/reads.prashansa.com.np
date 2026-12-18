@@ -17,16 +17,20 @@ export class PustakVibe extends HTMLElement {
   private lifetime?: AbortController;
   private encoder?: Worker;
   private results: CatalogueRow[] = [];
+  private home?: HTMLElement;
 
   connectedCallback() {
+    this.home = this.closest<HTMLElement>('.home')!;
     this.lifetime = new AbortController();
     const { signal } = this.lifetime;
     this.querySelector('[data-more]')!.addEventListener('click', () => {
       this.appendPage()?.focus();
     }, { signal });
-    this.querySelector('[data-back]')!.addEventListener('click', () => {
-      this.restore();
-      document.querySelector<HTMLInputElement>('#book-search')?.focus();
+    const input = this.home.querySelector<HTMLInputElement>('#book-search')!;
+    this.home.querySelector('[data-back]')!.addEventListener('click', () => {
+      input.value = '';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.focus();
     }, { signal });
     document.addEventListener('pustak:settings-changed', () => this.restore(), { signal });
     document.addEventListener('pustak:reset-picks', () => this.restore(), { signal });
@@ -35,7 +39,7 @@ export class PustakVibe extends HTMLElement {
       this.encoder?.terminate();
       this.encoder = undefined;
     }, { signal });
-    document.querySelector('#book-search')?.addEventListener('input', () => this.restore(), { signal });
+    input.addEventListener('input', () => this.restore(), { signal });
   }
 
   private clearResults() {
@@ -44,12 +48,21 @@ export class PustakVibe extends HTMLElement {
     this.querySelector<HTMLButtonElement>('[data-more]')!.hidden = true;
   }
 
+  private setHeading(query?: string) {
+    const home = this.home;
+    if (!home) return;
+    home.querySelector<HTMLElement>('[data-mood-title]')!.textContent =
+      query === undefined ? '' : `Books for “${query}”`;
+    home.toggleAttribute('data-mood-results', query !== undefined);
+    home.querySelector<HTMLButtonElement>('[data-back]')!.hidden = query === undefined;
+    home.querySelector<HTMLElement>('[data-personal-picks]')!.hidden = query !== undefined;
+  }
+
   private restore() {
     this.run?.abort();
     this.hidden = true;
+    this.setHeading();
     this.clearResults();
-    const personal = document.querySelector<HTMLElement>('[data-personal-picks]');
-    if (personal) personal.hidden = false;
   }
 
   disconnectedCallback() {
@@ -111,15 +124,11 @@ export class PustakVibe extends HTMLElement {
     this.run = new AbortController();
     const { signal } = this.run;
     const status = this.querySelector<HTMLElement>('[role=status]')!;
-    const heading = this.querySelector('h2')!;
-    const letters = Array.from(text.trim());
-    const label = letters.length > 60 ? `${letters.slice(0, 59).join('')}…` : letters.join('');
-    heading.textContent = `Books for “${label}”`;
     this.clearResults();
-    document.querySelector<HTMLElement>('[data-personal-picks]')!.hidden = true;
+    this.setHeading(text.trim());
     this.hidden = false;
     status.textContent = 'Finding books for this mood.';
-    heading.focus();
+    this.home?.querySelector<HTMLElement>('#home-title')?.focus();
     try {
       await ready;
       const version = settings.version ?? Object.entries((await loadManifest()).versions)

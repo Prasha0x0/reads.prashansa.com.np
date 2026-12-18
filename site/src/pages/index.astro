@@ -33,8 +33,9 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
   <div class="home">
     <header class="home-head">
       <div class="reader-line">
-        <h1 id="home-title" tabindex="-1">Pick a book you liked</h1>
+        <h1 id="home-title" tabindex="-1"><span data-picks-title>Pick a book you liked</span><span data-mood-title></span></h1>
         <button class="adjust" type="button" aria-controls="pick-adjustments" aria-expanded="false">Adjust picks</button>
+        <button type="button" data-back hidden>Back to your picks</button>
       </div>
       <p class="home-lede">Free book picks from your Goodreads or StoryGraph export, made in your browser.</p>
       <pustak-search data-available={String(available)} data-mood>
@@ -107,11 +108,9 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
         <pustak-picks></pustak-picks>
       </div>
       <pustak-vibe hidden>
-        <h2 tabindex="-1"></h2>
         <p role="status"></p>
         <ol class="picks-grid" id="mood-results" role="list"></ol>
         <button type="button" data-more aria-controls="mood-results" hidden>Show more</button>
-        <button type="button" data-back>Back to your picks</button>
       </pustak-vibe>
     </section>
     <section class="shelves-panel" aria-labelledby="shelves-heading">
@@ -127,7 +126,7 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
               return <li>
                 <a dir="auto" aria-label={title} data-shelf-id={id} href={`/book/?w=${encodeURIComponent(book.work)}`}>
                   <span class="jacket" aria-hidden="true" data-title={title} data-ground={coverColour(title)}>
-                    <img alt="" width="160" height="240" loading="eager" fetchpriority="low"
+                    <img alt="" width="160" height="240" loading={index === 0 ? 'eager' : 'lazy'}
                       src={typographicCover(title, author)}
                       data-cover={String(book.coverId ?? '')} data-title={title} data-author={author} />
                   </span>
@@ -173,6 +172,19 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
     margin-top: 0; border-top: 0; padding-top: 0;
   }
   pustak-shelves .shelf > details { color: var(--muted); font-size: var(--small); }
+  .home[data-mood-results] .home-lede,
+  .home[data-mood-results] .reader-line .adjust,
+  .home[data-mood-results] .library-line,
+  .home[data-mood-results]:not([data-managing]) .library-tools,
+  .home[data-mood-results] [data-picks-title] { display: none; }
+  .home[data-mood-results] .home-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home[data-mood-results] .reader-line {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem;
+  }
+  .home[data-mood-results] #home-title { min-width: 0; overflow-wrap: anywhere; }
   @media (scripting: none) {
     .home pustak-shelves .cover-grid[data-shelf-expanded] > li { display: block; }
     .home pustak-shelves .shelf-toggle { display: none; }
@@ -182,7 +194,7 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
     .home:not([data-personal]) .home-head > pustak-search { order: 1; }
   }
   @media (min-width: 42rem) {
-    .home:not([data-personal]) .home-head {
+    .home:not([data-personal]):not([data-mood-results]) .home-head {
       grid-template-columns: minmax(0, 1fr) auto;
       column-gap: var(--gap);
     }
@@ -210,6 +222,7 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
 
   const home = document.querySelector<HTMLElement>('.home')!;
   const heading = document.getElementById('home-title')!;
+  const picksTitle = heading.querySelector<HTMLElement>('[data-picks-title]')!;
   const shelvesHeading = document.getElementById('shelves-heading')!;
   const manage = home.querySelector<HTMLButtonElement>('[data-manage]')!;
   const adjust = home.querySelector<HTMLButtonElement>('.adjust')!;
@@ -284,7 +297,7 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
     home.toggleAttribute('data-personal', personal);
     syncSearchOrder();
     manage.hidden = !personal;
-    heading.textContent = personal ? 'Your picks' : 'Pick a book you liked';
+    picksTitle.textContent = personal ? 'Your picks' : 'Pick a book you liked';
     shelvesHeading.classList.toggle('sr-only', !personal);
     manage.replaceChildren(...libraryLabel());
     if (entering) openLibrary(false);

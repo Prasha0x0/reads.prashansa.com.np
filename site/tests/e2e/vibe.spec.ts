@@ -55,9 +55,7 @@ test('mood cards keep their order when more are shown and clearing restores the 
   await (await enterMood(page, words)).click();
 
   const mood = page.locator('pustak-vibe');
-  await expect(mood.getByRole('heading', {
-    name: `Books for “${words.slice(0, 59)}…”`, exact: true,
-  })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: `Books for “${words}”`, exact: true })).toBeVisible();
   await expect(mood.getByRole('status')).toHaveText('Matched by meaning, not by title', { timeout: 60_000 });
   await expect(shelves).toBeHidden();
   const cards = mood.locator('ol.picks-grid > li > article');
@@ -80,5 +78,39 @@ test('mood cards keep their order when more are shown and clearing restores the 
 
   await page.getByRole('combobox', { name: 'Search by book or mood' }).fill('');
   await expect(mood).toBeHidden();
+  await expect(page.getByRole('heading', { level: 1, name: 'Pick a book you liked' })).toBeVisible();
   await expect(shelves).toBeVisible();
+});
+
+test('mood heading replaces personal picks and the library status until cleared or dismissed', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.locator('#home-shelf-0 a[data-shelf-id]').first().click();
+  const personal = page.getByRole('heading', { level: 1, name: 'Your picks', exact: true });
+  const library = page.locator('[data-manage]');
+  await expect(personal).toBeVisible();
+  await expect(library).toBeVisible();
+  const libraryLabel = await library.innerText();
+  const search = page.getByRole('combobox', { name: 'Search by book or mood' });
+  const back = page.locator('.reader-line').getByRole('button', { name: 'Back to your picks' });
+
+  for (const dismiss of ['clear', 'back']) {
+    const words = 'a quiet mystery in the mountains';
+    await (await enterMood(page, words)).click();
+    await expect(page.getByRole('heading', { level: 1, name: `Books for “${words}”`, exact: true })).toBeVisible();
+    await expect(back).toBeVisible();
+    await expect(search).toBeEditable();
+    await expect(personal).toBeHidden();
+    await expect(library).toBeHidden();
+    await expect(page.locator('pustak-vibe li a').first()).toBeVisible({ timeout: 60_000 });
+
+    if (dismiss === 'clear') await search.fill('');
+    else await back.click();
+    await expect(search).toHaveValue('');
+    await expect(personal).toBeVisible();
+    await expect(library).toHaveText(libraryLabel);
+    await expect(library).toBeVisible();
+    await expect(back).toBeHidden();
+    await expect(page.locator('pustak-vibe')).toBeHidden();
+  }
 });

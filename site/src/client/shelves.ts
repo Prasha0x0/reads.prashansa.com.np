@@ -12,39 +12,16 @@ class Shelves extends HTMLElement {
     for (const jacket of this.querySelectorAll<HTMLElement>('[data-ground]')) {
       jacket.style.setProperty('--cover-ground', jacket.dataset.ground ?? '');
     }
-    const links = [...this.querySelectorAll<HTMLAnchorElement>('a[data-shelf-id]')];
-    if (!links.length) return;
-    const firstShelf = this.querySelector('.shelf');
-
-    const hydrate = async () => {
-      for (const name of ['pointerdown', 'keydown', 'click', 'change']) {
-        window.removeEventListener(name, hydrate, true);
-      }
-      try {
-        const ids = [...new Set(links.map(link => Number(link.dataset.shelfId)))];
-        const rows = await lookup({ kind: 'rows', ids });
-        if (signal.aborted) return;
-        for (const link of links) {
-          const row = rows.get(Number(link.dataset.shelfId));
-          const frame = link.querySelector<HTMLElement>('.jacket');
-          if (!row || !frame) continue;
-          const img = frame.querySelector('img') ?? document.createElement('img');
-          img.alt = '';
-          img.loading = 'eager';
-          img.fetchPriority = link.closest('.shelf') === firstShelf ? 'auto' : 'low';
-          img.dataset.title = row.title || 'Untitled book';
-          img.dataset.author = row.authors || 'Author unknown';
-          const cover = String(row.coverId ?? '');
-          if (img.dataset.cover !== cover) img.dataset.cover = cover;
-          if (!img.parentNode) frame.append(img);
-        }
-      } catch {
-        // The build includes the first six catalogue rows on each shelf.
-      }
-    };
-    for (const name of ['pointerdown', 'keydown', 'click', 'change']) {
-      window.addEventListener(name, hydrate, { capture: true, signal });
+    const firstGrid = this.querySelector('.cover-grid');
+    if (!firstGrid) return;
+    const firstRowTop = firstGrid.firstElementChild?.getBoundingClientRect().top;
+    for (const item of firstGrid.children) {
+      const img = item.querySelector('img');
+      if (!img) continue;
+      const bounds = item.getBoundingClientRect();
+      img.loading = bounds.width && bounds.top === firstRowTop ? 'eager' : 'lazy';
     }
+
     const pending = new Set<number>();
     this.addEventListener('click', async event => {
       if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -111,7 +88,7 @@ class StartingShelves extends HTMLElement {
             if (row) {
               const image = document.createElement('img');
               image.alt = '';
-              image.loading = 'eager';
+              image.loading = index ? 'lazy' : 'eager';
               image.fetchPriority = index ? 'low' : 'auto';
               image.dataset.cover = String(row.coverId ?? '');
               image.dataset.title = row.title;

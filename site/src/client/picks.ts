@@ -13,10 +13,15 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) {
 const SEED_LIMIT = 2;
 const FIRST_PICKS = 6;
 
+function shelfTitle(reason: Reason, rows: Map<number, CatalogueRow>) {
+  return rows.get(reason.book)?.title?.trim() || 'Untitled book';
+}
+
 function reasonLine(reason: Reason, rows: Map<number, CatalogueRow>, own: Map<number, ProfileBook>) {
-  const title = rows.get(reason.book)?.title?.trim() || 'Untitled book';
+  const title = shelfTitle(reason, rows);
   const source = own.get(reason.book);
-  if (source && source.source !== 'thumb' && (source.rating === 4 || source.rating === 5)) {
+  if (source && source.source !== 'thumb' && source.source !== 'pick' &&
+      (source.rating === 4 || source.rating === 5)) {
     return `Because you rated ${title} ${source.rating} stars`;
   }
   return reason.kind === 'cf' ? `Often read with ${title}` : `Similar to ${title}`;
@@ -223,8 +228,7 @@ class Picks extends HTMLElement {
     this.dialog.style.top = `${Math.max(8, Math.min(top, innerHeight - height - 8))}px`;
   }
 
-  private explanation(title: string, line: HTMLElement, reasons: Reason[], rows: Map<number, CatalogueRow>,
-    own: Map<number, ProfileBook>) {
+  private explanation(title: string, reasons: Reason[], rows: Map<number, CatalogueRow>, hasProfileSignal: boolean) {
     const button = element('button', 'Why this pick');
     button.dataset.action = 'why';
     button.setAttribute('aria-haspopup', 'dialog');
@@ -232,11 +236,34 @@ class Picks extends HTMLElement {
     button.onclick = () => {
       const name = element('h3', title);
       name.id = 'explanation-title';
-      const list = element('ul');
-      for (const reason of reasons.slice(0, 3)) list.append(element('li', reasonLine(reason, rows, own)));
+      const strongest = reasons[0];
+      const lead = element('p');
+      if (strongest) {
+        const seed = shelfTitle(strongest, rows);
+        lead.textContent = strongest.kind === 'cf'
+          ? `Readers who shelved ${seed} often shelved this book.`
+          : `Close in subject and description to ${seed}.`;
+      } else {
+        lead.textContent = hasProfileSignal
+          ? 'Your reading profile contributed to this pick.'
+          : 'This book is popular with readers.';
+      }
+      this.dialog.replaceChildren(name, lead);
+      if (strongest) {
+        const seed = shelfTitle(strongest, rows);
+        const others = new Set<string>();
+        for (const reason of reasons.slice(1)) {
+          const other = shelfTitle(reason, rows);
+          if (reason.book !== strongest.book && other !== seed) others.add(other);
+        }
+        if (others.size) {
+          const titles = new Intl.ListFormat('en').format([...others]);
+          this.dialog.append(element('p', `Other matches from your shelf include ${titles}.`));
+        }
+      }
       const close = element('button', 'Close');
       close.onclick = () => this.dialog.close();
-      this.dialog.replaceChildren(name, list.childElementCount ? list : element('p', line.textContent ?? ''), close);
+      this.dialog.append(close);
       this.trigger = button;
       button.setAttribute('aria-expanded', 'true');
       if (!this.dialog.open) this.dialog.showModal();
@@ -271,19 +298,16 @@ class Picks extends HTMLElement {
           return reason.amount > 0 && rows.has(reason.book) && source && source.shelf !== 'dnf'
             && (source.rating === 0 || source.rating >= 3);
         }).sort((a, b) => b.amount - a.amount);
-        const displayed: Reason[] = [];
         const line = element('p');
         line.className = 'pick-reason';
         line.dir = 'auto';
-        const why = this.explanation(title, line, displayed, rows, own);
+        const why = this.explanation(title, reasons, rows, pick.reasons.length > 0);
         this.updateReason.set(card, counts => {
           const first = counts ? reasons.find(reason => (counts.get(reason.book) ?? 0) < SEED_LIMIT) : reasons[0];
           if (counts && first) counts.set(first.book, (counts.get(first.book) ?? 0) + 1);
-          if (line.textContent && displayed[0] === first) return;
-          displayed.length = 0;
-          if (first) displayed.push(first, ...reasons.filter(reason => reason !== first).slice(0, 2));
           const explanation = first ? reasonLine(first, rows, own) : pick.reasons.length
             ? 'Selected from your reading profile' : 'Popular with readers';
+          if (line.textContent === explanation) return;
           line.textContent = explanation;
           link.hash = new URLSearchParams({ why: Array.from(explanation).slice(0, 80).join('') }).toString();
         });

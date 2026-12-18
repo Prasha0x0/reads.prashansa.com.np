@@ -76,21 +76,32 @@ for (const width of [390, 1280]) {
     const gaps = await cards(page).evaluateAll(nodes => nodes.map(node =>
       node.querySelector('.pick-meta')!.getBoundingClientRect().top - node.querySelector('h3')!.getBoundingClientRect().bottom));
     for (const gap of gaps) expect(gap).toBeLessThan(6);
-    await why.click();
+
+    const positions = () => cards(page).evaluateAll(nodes => nodes.map(node => {
+      const { x, y } = node.getBoundingClientRect();
+      return [x, y];
+    }));
+    const beforePositions = await positions();
+    const cardLine = await card.locator('.pick-reason').innerText();
+    expect(cardLine).toMatch(/^(?:Because you rated .+ [45] stars|Often read with .+|Similar to .+)$/);
     const panel = page.getByRole('dialog', { name: await card.getByRole('link').innerText() });
+    await why.click();
     await expect(panel).toBeVisible();
     await expect(why).toHaveAttribute('aria-expanded', 'true');
-    await expect(panel.getByRole('listitem').first()).toHaveText(await card.locator('.pick-reason').innerText());
-    expect(await panel.getByRole('listitem').count()).toBeLessThanOrEqual(3);
+    await expect(panel.locator('p').first()).toHaveText(
+      /^(?:Readers who shelved .+ often shelved this book|Close in subject and description to .+)\.$/);
+    await expect(panel.getByText(cardLine, { exact: true })).toHaveCount(0);
     const bounds = (await panel.boundingBox())!;
     if (width === 390) expect(bounds.y + bounds.height).toBeCloseTo(900, 0);
     else expect(bounds.width).toBeCloseTo(320, 0);
     expect(await why.boundingBox()).toEqual(before);
+    expect(await positions()).toEqual(beforePositions);
     if (width === 390) await panel.getByRole('button', { name: 'Close' }).click();
     else await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
     await expect(why).toBeFocused();
     await expect(why).toHaveAttribute('aria-expanded', 'false');
+    await expect(card.locator('.pick-reason')).toHaveText(cardLine);
   });
 }
 
@@ -107,33 +118,55 @@ test('one shelf book explains at most two of the first six picks', async ({ page
   expect(loved && other, 'The example needs a 5 star book and an unrated or 3 star book').toBeTruthy();
   await page.evaluate(([strong, weak]) => {
     const last = (window as unknown as { lastPicks: { picks: { id: number }[] } }).lastPicks;
-    const picks = last.picks.slice(0, 10).map(pick => ({ id: pick.id, score: 1, reasons: [
-      { book: strong, kind: 'text', amount: .9 }, { book: weak, kind: 'cf', amount: .5 }] }));
+    const picks = last.picks.slice(0, 10).map((pick, index) => ({
+      id: pick.id,
+      score: 1,
+      reasons: [
+        { book: weak, kind: 'cf', amount: .5 },
+        { book: strong, kind: index === 4 ? 'cf' : 'text', amount: .9 },
+        { book: weak, kind: 'text', amount: .2 },
+      ],
+    }));
     document.dispatchEvent(new CustomEvent('pustak:picks', { detail: { ...last, picks } }));
   }, [loved!.id, other!.id]);
-  const kinds = async () => (await cards(page).locator('.pick-reason').allInnerTexts()).slice(0, 6)
-    .map(text => /^Because you rated .+ 5 stars$/.test(text) ? 'rated' : /^Often read with /.test(text) ? 'with' : text);
+
+  const lines = cards(page).locator('.pick-reason');
   const generic = 'Selected from your reading profile';
-  const expected = ['rated', 'rated', 'with', 'with', generic, generic];
-  await expect.poll(kinds).toEqual(expected);
-  await expect(cards(page).nth(6).locator('.pick-reason')).toHaveText(/^Because you rated /);
-  const third = cards(page).nth(2);
-  await third.getByRole('button', { name: 'Why this pick' }).click();
+  const ratedPattern = /^Because you rated (.+) 5 stars$/;
+  const coReadingPattern = /^Often read with (.+)$/;
+  await expect.poll(async () => (await lines.allTextContents()).slice(0, 6)).toEqual([
+    expect.stringMatching(ratedPattern), expect.stringMatching(ratedPattern),
+    expect.stringMatching(coReadingPattern), expect.stringMatching(coReadingPattern), generic, generic,
+  ]);
+  const firstSix = (await lines.allTextContents()).slice(0, 6);
+  const rated = firstSix[0];
+  const coReading = firstSix[2];
+  const strongTitle = ratedPattern.exec(rated)![1];
+  const supportingTitle = coReadingPattern.exec(coReading)![1];
+  expect(firstSix).toEqual([rated, rated, coReading, coReading, generic, generic]);
+  await expect(lines.nth(6)).toHaveText(rated);
+
+  // Cards three and five have exhausted different card-line choices. Both dialogs still
+  // explain the largest contribution and name the book behind the two weaker signals once.
   const panel = page.getByRole('dialog');
-  await expect(panel.getByRole('listitem').first()).toHaveText(await third.locator('.pick-reason').innerText());
-  await panel.getByRole('button', { name: 'Close' }).click();
-  await cards(page).nth(4).getByRole('button', { name: 'Why this pick' }).click();
-  await expect(panel.locator('p')).toHaveText(generic);
-  await panel.getByRole('button', { name: 'Close' }).click();
+  for (const [index, basis] of [
+    [2, `Close in subject and description to ${strongTitle}.`],
+    [4, `Readers who shelved ${strongTitle} often shelved this book.`],
+  ] as const) {
+    await cards(page).nth(index).getByRole('button', { name: 'Why this pick' }).click();
+    await expect(panel.locator('p')).toHaveText([
+      basis, `Other matches from your shelf include ${supportingTitle}.`,
+    ]);
+    await panel.getByRole('button', { name: 'Close' }).click();
+    await expect(lines.nth(index)).toHaveText(firstSix[index]);
+  }
+
   // Read the immediate vote order before the scorer can replace these fixture reasons.
   const reordered = await page.locator('pustak-picks').evaluate(host => {
     host.querySelector<HTMLButtonElement>('[data-action=down]')!.click();
     return Array.from(host.querySelectorAll('.pick-reason'), line => line.textContent).slice(0, 6);
   });
-  expect(reordered).toEqual([
-    expect.stringMatching(/^Because you rated /), expect.stringMatching(/^Because you rated /),
-    expect.stringMatching(/^Often read with /), expect.stringMatching(/^Often read with /), generic, generic,
-  ]);
+  expect(reordered).toEqual([rated, rated, coReading, coReading, generic, generic]);
 });
 
 test('show_more_preserves_order_and_focus', async ({ page }) => {
@@ -240,8 +273,8 @@ test('starting_shelves_shown_before_input', async ({ page, context }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Pick a book you liked' })).toBeVisible();
   await expect(page.locator('[data-manage]')).toBeHidden();
   await expect(page.locator('.picks-panel')).toBeHidden();
-  await expect(shelves.locator('img:not([loading="eager"])')).toHaveCount(0);
-  await expect(page.locator('pustak-shelves .shelf ~ .shelf img:not([fetchpriority="low"])')).toHaveCount(0);
+  await expect(shelf.locator('img').first()).toHaveAttribute('loading', 'eager');
+  await expect(page.locator('pustak-shelves .shelf ~ .shelf img:not([loading="lazy"])')).toHaveCount(0);
   const search = (await page.locator('.find-row').boundingBox())!;
   const upload = (await page.getByRole('button', { name: 'Import library' }).boundingBox())!;
   expect(upload.x).toBeGreaterThanOrEqual(search.x + search.width);

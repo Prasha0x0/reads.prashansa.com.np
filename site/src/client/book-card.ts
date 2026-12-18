@@ -1,8 +1,13 @@
 import { coverColour } from '../lib/cover.ts';
 import type { CatalogueRow } from '../lib/types.ts';
 
-export function bookCard(row: CatalogueRow) {
-  const title = row.title?.trim() || 'Untitled book';
+export function bookCard(row: CatalogueRow & {
+  displayTitle?: string | null;
+  titleEn?: string | null;
+  englishTitle?: string | null;
+}) {
+  const title = row.displayTitle?.trim() || row.titleEn?.trim() || row.englishTitle?.trim()
+    || row.title?.trim() || 'Untitled book';
   const author = row.authors?.trim() || 'Author unknown';
   const card = document.createElement('article');
   card.dataset.id = String(row.id);
