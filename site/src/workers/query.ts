@@ -17,6 +17,8 @@ interface MoodSearch {
   projection?: Projection;
   records: FileRecord[];
   scales: Float32Array;
+  // Parsed row shards of this release, kept after the first query (about 13 MB in all).
+  parts: Map<FileRecord, Promise<{ start: number; rows: number; values: Int8Array }>>;
 }
 
 type Loaded =
@@ -83,7 +85,7 @@ async function loadMood(manifest: Manifest): Promise<MoodSearch> {
   const scales = readVecScale(scaleBuffer);
   if (scales.length !== manifest.catalogue.n) throw new Error('Wrong number of mood row scales.');
   const records = [...mood.files.moodvec].sort((a, b) => a.start! - b.start!);
-  return { built: manifest.built, encoder, projection, records, scales };
+  return { built: manifest.built, encoder, projection, records, scales, parts: new Map() };
 }
 
 let current: { key: string; model: Promise<Loaded> } | undefined;
@@ -116,9 +118,20 @@ async function respond(version: Version, text: string, k: number, exclude: Set<n
   let best: ReturnType<typeof rankRows> = [];
   if (!empty) {
     for (const record of search.records) {
-      const { rows, cols, values } = readVec(await fetchVerified(record));
-      if (rows !== record.rows || cols !== vector.length) throw new Error('Wrong mood row table.');
-      const part = { start: record.start!, rows, values };
+      // One shard downloads at a time; each stays parsed in memory for later queries.
+      let pending = search.parts.get(record);
+      if (!pending) {
+        pending = fetchVerified(record).then(buffer => {
+          const { rows, cols, values } = readVec(buffer);
+          if (rows !== record.rows || cols !== vector.length) {
+            throw new Error('Wrong mood row table.');
+          }
+          return { start: record.start!, rows, values };
+        });
+        search.parts.set(record, pending);
+        pending.catch(() => search.parts.delete(record));
+      }
+      const part = await pending;
       const local = rankRows(vector, [part], search.scales, k, exclude);
       best = best.concat(local).sort((a, b) => b.score - a.score || a.id - b.id).slice(0, k);
     }
