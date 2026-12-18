@@ -43,6 +43,10 @@ for await (const file of glob('**/*.html', { cwd: dist })) {
       }
     }
   }
+  // HTML compression can drop the space between a link and the next word ("goodbooks-10kby").
+  for (const [glued] of tags.matchAll(/\w<\/(?:a|cite)>[A-Za-z(]|[a-z]<(?:a|cite)[\s>]/g)) {
+    errors.push(`${file}: missing space around a link near "${glued}"`);
+  }
 }
 
 if (errors.length) {
