@@ -4,7 +4,7 @@ Pustak serves static files from `site/dist/`. To use the published model files, 
 
 ## Deploy to Cloudflare
 
-Button deployment verification is pending for this release. If the copy lacks `package.json` or the site sources, use the [full repository procedure](#deploy-from-your-computer).
+Button deployment verification is pending. If the copy lacks `package.json` or the site sources, use the [full repository procedure](#deploy-from-your-computer).
 
 1. Select [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/Prasha0x0/reads.prashansa.com.np/tree/main/site).
 2. Sign in to Cloudflare and select the account for your Worker.
@@ -42,7 +42,7 @@ Use Node.js 26. Start in the root of the full Pustak repository.
    npx wrangler deploy
    ```
 
-5. Open the address that Wrangler shows. If the lock names a release, select a book and check that recommendations appear.
+5. Open the address that Wrangler shows. If the lock names a release, select a book and check that recommendations appear. Search for a mood and open a result from its cover card.
 
 ## Attach a custom domain
 
@@ -69,8 +69,8 @@ To deploy after a Git push, connect your repository to Workers Builds. Set the b
 
 ## Use your own model files
 
-1. From the full project root, run `uv run pustak export-site` with your trained models. Find the files in `artifacts/site-models/`.
-2. Create a GitHub Release in your repository. Upload the manifest and every part it lists, including files it keeps for the previous release. Keep the file contents intact. In each asset name, replace each `/` in the model-relative path with `__`.
+1. Prepare your trained models on the build host. To include the `q3` mood student, prepare the shared mood vectors and follow the [query evaluation procedure](EVALUATION.md#tune-and-measure). From the full project root, run `uv run pustak export-site`. Find the files in `artifacts/site-models/`. For a shared mood export, check `mood.variant`, `mood.pca_dims` and `mood.files` in the manifest.
+2. Create a GitHub Release in your repository. Upload the manifest and every part it lists. Include the shared files under `shared/query/` for mood search and any files listed in `previous`. Keep the file contents intact. In each asset name, replace each `/` in the model-relative path with `__`.
 3. The `RELEASES` constant in [`src/pustak/export.py`](../src/pustak/export.py) points to the upstream repository. To use a release in a fork, change that constant to use the fork's owner and repository. Keep the release download path.
 4. Run `uv run pustak export-site --lock-only --release TAG`. Replace `TAG` with your release tag. Open `site/models.lock.json`. Check the manifest URL and a part URL before building. Both must have the form `https://github.com/OWNER/REPO/releases/download/TAG/ASSET`. Check the owner, repository, tag and uploaded asset names.
 5. Commit `site/models.lock.json` and the fork's exporter setting. Keep the model files out of Git. The build downloads them into `site/public/models/`. It reuses local files that match their SHA-256 digest. Keep the release available while a deployment uses its lock.

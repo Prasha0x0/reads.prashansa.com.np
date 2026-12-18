@@ -1,13 +1,13 @@
 # Evaluation
 
-The test represents a new reader who imports a library. The model sees part of the library and ranks books for that reader. The test checks where the reader's remaining books appear in the list. Run each test separately on `open` and `goodreads`.
+The test represents a new reader who imports a library. The model sees part of the library and ranks books for that reader. The test checks where the reader's remaining books appear in the list. Run reader evaluations on each track that supports the model.
 
 ## Prepare the data
 
 - Group readers by history length. Use a fixed seed to assign each reader to a training, validation or test group. The groups do not overlap.
 - For `goodreads`, use the update date. Use the date added if the update date is unavailable. For `open`, use row position in the raw ratings file as a time order. The order check counts blocks of consecutive rows from the same reader. Keep its result in `data/proc/order-open.json`.
 - For each ordered track, use a global time cut. Count `open` to-read entries as earlier than the cut. Train on earlier interactions from training readers. Discard their later interactions. For each validation or test reader, use the earlier interactions as the known library (fold-in). Keep negative feedback there. Use later positive interactions, including those at the cut, as the answer set (holdout). Exclude works that the reader saw before the cut. High ratings and read shelf entries without ratings count as positive. Exclude entries marked as unfinished (`dnf`) from positives.
-- If an `open` source fails the order check, the fallback uses all training histories. For each evaluation reader, it samples positives for the holdout with a fixed seed and uses the rest as fold-in. Report the use of this fallback because it cannot measure prediction across a global time cut.
+- If the `open` source fails the order check, the fallback uses all training histories. For each evaluation reader, it samples positives for the holdout with a fixed seed and uses the rest as fold-in. Report the use of this fallback because it cannot measure prediction across a global time cut.
 - Map list entries to works. Use each Open Library list as a training basket on `open`. Sample observed works uniformly with a fixed seed for the cold-item test. Remove these works from training and fold-in, including training baskets.
 - Rank every work seen in training and every selected cold work. Mask the reader's fold-in works. Drop holdout works outside the candidate set. Keep readers who meet the minimum fold-in size and have an eligible holdout work. Record exclusions in the split run. For the cold test, restrict the holdout to cold works and keep the same ranking set.
 - Save the split files. Record each track's split digest in `config/splits.json`. Use the same split and candidate set for every ranking model compared on that track.
@@ -32,13 +32,15 @@ For the hybrid, use validation to choose between `rating` and `binary` profile w
 | --- | --- | --- |
 | `open` | EASE | No test result. The split has 94,756 candidates. The [EASE limit](../config/acceptance.json) is 30,000 works. |
 | `goodreads` | EASE | No test result. The split has 94,923 candidates. The same limit applies. |
-| `open` | SANSA | No test result yet. SANSA runs a resumable 30-trial search. Its journal preserves completed trials. Results appear when the search ends. |
-| `goodreads` | SANSA | No test result. The fit stopped at about 49 GB of memory while forming `XᵀX`. |
+| `open` | SANSA | The resumable 30-trial search stores completed trials in its journal. See the `open` scoreboard for test coverage. |
+| `goodreads` | SANSA | No test result. The run records a memory limit at about 49 GB while forming `XᵀX`. |
 | `goodreads` | SASRec | The [track table](../SCOREBOARD.md#goodreads) gives the test seed count. M1 requires three distinct seeds. |
 
 Fix the best settings before opening the test histories. Use `pustak evaluate` for baseline tests. Fit those settings on the full training set. Record the tuning run id in each test run. Use the same model, track, split digest and winning parameters. Record each seed separately. Repeat neural evaluations with distinct seeds.
 
-Before you [build the scoreboard](#build-the-scoreboard), locate the finished `measurements/runs/<id>/run.json` for each test. Check for `kind` equal to `eval`, track `open`, the expected model, and `config.part` equal to `test`. Its `config.tune_run` must name the matching validation run. The track table reports the evaluation id. The `per_user.parquet` file in that run supplies the paired scores.
+During evaluation, models receive the split rows for the readers they score. SASRec uses each reader's fold-in events in time order. The order of work ids in a sparse matrix does not define the sequence. Holdout works supply the answers for scoring.
+
+Before you [build the scoreboard](#build-the-scoreboard), locate the finished `measurements/runs/<id>/run.json` for each test. Check for `kind` equal to `eval`, the track under test, the expected model, and `config.part` equal to `test`. Its `config.tune_run` must name the matching validation run. The track table reports the evaluation id. The `per_user.parquet` file in that run supplies the paired scores.
 
 For each reader, calculate recall and normalized discounted cumulative gain (NDCG) at the published cutoffs. At cutoff `k`, a hit is an eligible holdout work among the first `k` picks. Let `relevant` be the number of eligible holdout works for that reader and test subset. **Recall is `hits / min(k, relevant)`.** NDCG gives more weight to hits near the top. Average each reader's scores across seeds. Give each reader equal weight in the model mean.
 
@@ -48,7 +50,15 @@ For each track and test subset, select the eligible tuned baseline with the high
 
 For each comparison, calculate a two-sided probability from the shares of bootstrap means on either side of zero, including ties on each side. Apply the Holm correction across comparisons on each track. The reference row compares the baseline with itself. The hybrid and cold-item acceptance rules use the lower limit of the paired interval.
 
-Publish the gems and variety curves with accuracy, long-tail share and diversity. For queries, publish recall and NDCG on subject queries and judged handwritten queries in English, Nepali and Hindi. Shared mood evaluation represents an empty reader profile. Keep the track's split-derived judgments and let every catalogue book compete. Encode the student queries with the site's tokenizer and pooling implementation. This step uses Node with native TypeScript support and the site's installed dependencies. Project and normalise both encoders' query vectors at the same points as the worker. Score the exported int8 coordinates in order and multiply each dot product by its stored float16 scale. Lower catalogue ids win ties. A judged query with a zero encoding or projection returns no books and contributes zero to that encoder's retrieval metrics. When PCA is enabled, the `_full` metrics use packed rows in the original width.
+Publish the gems and variety curves with accuracy, long-tail share and diversity. For mood search, use the shared book vectors and the query judgements. Install the site dependencies with `npm ci` in `site/`. Use Node.js with native TypeScript support. From the repository root, build and evaluate the `q3` student.
+
+```sh
+uv run pustak query --variant q3 --vectors mood --build --eval
+```
+
+Before training the student tokenizer or token table, `q3` reserves the subject and handwritten evaluation phrases and their relevant books. It rejects training text that contains a reserved phrase after normalisation. For English queries with “set in”, it also reserves the base subject. The student trains against fixed book vectors. The holdout applies to student training examples, including the books used as negatives.
+
+Report recall and NDCG for subject and judged handwritten queries in English, Nepali and Hindi. Keep the track's split-derived judgements. Evaluate with an empty profile so every catalogue book can compete. Python calls `site/scripts/encode-mood.mjs` through Node.js. The script uses the site's tokenizer and pooling code on the exported student tables. Python applies the worker's projection and normalisation to the student and teacher query vectors. It scores the packed int8 book rows in coordinate order and multiplies each dot product by its float16 row scale. Lower catalogue ids win ties. A zero query encoding or projection gives no matches and contributes zero to that encoder's retrieval metrics. With PCA, the `_full` metrics use packed book rows in the original width.
 
 For session feedback, give each policy the same readers, candidate lists and fixed offsets. Each offset is the book's fused score standardized across the reader's shortlist. The no-update policy uses the offset alone. The greedy policy adds the estimated mean correction. Thompson sampling adds a sampled correction. Both update policies start with a zero-mean prior and learn from the full feedback reward. A pick in the reader's holdout earns positive feedback. Other picks earn negative feedback. Hide each pick after showing it. Report the share of readers with a hit by each measured step.
 
@@ -93,10 +103,10 @@ Use `--runs DIR` to read another run directory. Use `--acceptance FILE` to read 
 
 For each model, track, part, subset and seed, the tables use the latest finished evaluation. Each model row gives the seed count and run ids. The query table also distinguishes PCA width, vector content hash and quantisation. M4 reads the shared mood configuration from the latest successful site export. For each required query set, it uses the latest record on the evaluation track with the exported variant, mood vector source and hash, PCA width and quantisation. The record must identify the encoder as shipped. Missing export evidence or a missing matching measurement fails M4. The report lists incomplete query records separately with their run ids and missing fields.
 
-M4 uses `default_track` from the acceptance file if present. Otherwise it uses the first track in `tracks`. The 18 December 2026 evaluation uses `open`. Read the [M4 decision](../SCOREBOARD.md#targets) after exporting and measuring the shared configuration. To find the website default, open the site's `/models/manifest.json` and find the version whose `default` field is `true`. The deployed default is `goodreads`.
+M4 uses `default_track` from the acceptance file if present. Otherwise it uses the first track in `tracks`. The evaluation configuration for 18 December 2026 selects `open`. Read the [M4 decision](../SCOREBOARD.md#targets) after exporting and measuring the shared configuration. The website reads its default from `/models/manifest.json`. The deployed `goodreads` entry has `default` set to `true`.
 
-The comparisons exclude runs marked `historical`. The tuning table uses the latest tuning run for each model and track. The protocol check also checks earlier finished runs. Each test run needs its own matching tuning evidence.
+The comparisons exclude runs marked `historical`. The tuning table uses the latest tuning run for each model and track. The protocol check covers all applicable finished runs. Each test run needs its own matching tuning evidence.
 
-Read the target lines at the end. Each failure gives its scope and the evidence that decided it. Missing evidence fails the target. To record a deferral, put the target id and a nonempty reason in `config/deferred.json`, as a JSON object mapping ids to reasons. The command succeeds when each target passes or has a recorded deferral. Check each deferred line before citing the summary.
+Read the target lines at the end. Each failure gives its scope and the evidence that decides it. Missing evidence fails the target. To record a deferral, put the target id and a nonempty reason in `config/deferred.json`, as a JSON object mapping ids to reasons. The command succeeds when each target passes or has a recorded deferral. Check each deferred line before citing the summary.
 
 Targets may only become stricter. Keep the original floor in `tests/fixtures/acceptance-floor.json`. Record the reason for each change here and in the project ledger. Regenerate the report after changing the runs or the rules.

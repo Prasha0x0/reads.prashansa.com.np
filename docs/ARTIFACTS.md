@@ -35,22 +35,22 @@ which retains its source bytes.
 | `versions[t].default` | Boolean. Exactly one version has `true`. |
 | `versions[t].dim` | Integer width of the stored full vector |
 | `versions[t].params` | Hybrid settings. `cf` is the CF model name. `k_neigh` and `dim` are integers. `w_cf`, `w_txt`, `w_pop` and optional `w_gems` are numbers. A missing `w_gems` means zero. Use `params.dim` coordinates for full-pass fusion. |
-| `versions[t].params.weights` | Profile weight mode for CF and text. Values are `rating` and `binary`. The default for older manifests is `rating`. |
-| `versions[t].params.min_weight` | Inclusive split weight threshold in `binary` mode. Values are 2, 3 and 4. The default for older manifests is 2. |
+| `versions[t].params.weights` | Profile weight mode for CF and text. Values are `rating` and `binary`. The default is `rating` if the field is absent. |
+| `versions[t].params.min_weight` | Inclusive split weight threshold in `binary` mode. Values are 2, 3 and 4. The default is 2 if the field is absent. |
 | `versions[t].params.prior_prec` | Optional positive precision of the zero-mean session prior. Defaults to 1. |
 | `versions[t].params.noise` | Optional positive observation standard deviation for session feedback. Defaults to 1. |
 | `versions[t].pop_max` | Maximum unscaled log popularity for this version |
-| `versions[t].files` | Object mapping group names to arrays of file records. Groups are `vec64`, `vec`, `vecscale`, `cf`, `pop`, `pca64`, `map`, `map_png`, `clusters` and `query`. Older exports may omit `map_png`. A version has `query` only when the manifest has no `mood`. |
+| `versions[t].files` | Object mapping group names to arrays of file records. Groups are `vec64`, `vec`, `vecscale`, `cf`, `pop`, `pca64`, `map`, optional `map_png`, and `clusters`. A version has `query` only when the manifest has no `mood`. |
 | `versions[t].runs` | Array of source run id strings |
 | `versions[t].card` | Model card URL string |
-| `mood` | Optional object for the shared mood search space. Both versions use it. Older exports omit it. |
+| `mood` | Optional object for the shared mood search space. Both versions use it when present. |
 | `mood.dim` | Integer width of the stored mood rows. It equals `mood.pca_dims`, or the query encoder width when `pca_dims` is zero. |
-| `mood.pca_dims` | Integer number of PCA components. Zero means that the rows are not projected. |
-| `mood.variant` | Query encoder variant string, for example `q1-40k` |
-| `mood.quantization` | `int8-float16` for int8 rows with one float16 scale per row. Older exports omit this field. |
-| `mood.vector_sha256` | SHA-256 identifying the input array's shape, dtype and ordered vector bytes. Older exports omit this field. |
+| `mood.pca_dims` | Integer number of PCA components. Zero selects rows in the original space. |
+| `mood.variant` | Static query encoder variant string, such as `q1-40k` or `q3`. |
+| `mood.quantization` | `int8-float16` for int8 book rows with one float16 scale per row. |
+| `mood.vector_sha256` | SHA-256 over the input array's shape, dtype and vector bytes in C order. |
 | `mood.runs` | Array of source run id strings |
-| `mood.files` | Object mapping group names to arrays of file records. Groups are `query`, `moodpca` (only when `pca_dims` is not zero), `moodvec` and `moodscale`. All paths start with `shared/query/`. |
+| `mood.files` | Object mapping group names to arrays of file records. Groups are `query`, `moodpca` (when `pca_dims` is nonzero), `moodvec` and `moodscale`. All paths start with `shared/query/`. |
 | `previous` | Optional array of file records kept for readers of the previous release |
 
 Use a positive rating as the split weight. For unrated books, use 4 for `read`,
@@ -80,11 +80,10 @@ files. Here `H` represents a full hash and `h` represents its ten-digit prefix.
 
 `site/models.lock.json` contains the release tag and an array of all files
 needed for that deployment. Include the manifest itself and the files in
-`previous`. Each file has its catalogue-relative release path (relative to the
-model root), byte count, full digest and download URL. In the asset name replace
-each `/` in the path with `__`. The URL ends in
-`/releases/download/<encoded tag>/<asset name>`. Upload the exact bytes that
-the lock describes. The build checks the digest before using a local copy.
+`previous`. Each file has its path relative to the model root, byte count,
+full digest and download URL. In the asset name replace each `/` with `__`.
+The URL ends in `/releases/download/<encoded tag>/<asset name>`. Upload the exact
+bytes that the lock describes. The build checks the digest before using a local copy.
 
 ```json
 {"release":"site-models-20261217","files":[{"path":"shared/catalogue.h.0.json","url":"https://github.com/Prasha0x0/reads.prashansa.com.np/releases/download/site-models-20261217/shared__catalogue.h.0.json","bytes":43,"sha256":"H"}]}
@@ -160,7 +159,7 @@ offset. A thumbs up supplies a response of +1 and a thumbs down supplies -1.
 cluster id order. `id` is an integer and `center` is `[x,y]` in map units.
 `terms` lists distinct catalogue genres and subjects in descending order of
 the number of cluster books carrying each term. Case variants count once per
-work. Ties use case-folded text order. Older exports have a shorter term list.
+work. Ties use case-folded text order.
 
 `label` uses one frequent term outside the top three of every other cluster.
 Labels use distinct opening words. The exporter shortens a long term on a
@@ -171,10 +170,10 @@ cluster number. Count the work triples with each cluster id to get book counts.
 [{"id":0,"label":"River journeys","terms":["Fiction","River journeys"],"center":[12000,31000]}]
 ```
 
-`versions[t].files.map_png` contains one record for `<version>/map.<hash>.png`.
-The exporter draws this 1024 by 1024 grayscale PNG from the same coordinates
-and cluster ids as the binary map. Read it as a standard PNG. Use it when
-WebGL2 is unavailable. Its hash covers the complete PNG file.
+`versions[t].files.map_png` contains one record for `<version>/map.<hash>.png`
+when present. The exporter draws this 1024 by 1024 grayscale PNG from the same
+coordinates and cluster ids as the binary map. Read it as a standard PNG.
+Use it when WebGL2 is unavailable. Its hash covers the complete PNG file.
 
 ## Collaborative filtering
 
@@ -208,13 +207,15 @@ order. Part `k` starts at id `5000*k`. Each row has nine entries in this order.
 
 `id` is an integer. `work`, `title` and the joined author names are strings.
 Join nonempty names with comma and space. Missing authors give an empty string.
-`year` and `cover_id` are integers or null. `lang` is the first catalogue
-language code or null. `subjects` has up to five strings in catalogue order.
-The last field is the English Wikipedia title string or null.
+`year` and `cover_id` are integers or null. `cover_id` identifies the selected
+cover for the work. See the [cover selection rule](DATA.md#select-the-catalogue).
+`lang` is the first catalogue language code or null. `subjects` has up to five
+strings in catalogue order. The last field is the English Wikipedia title string or null.
 
 `desc.<hash>.<k>.json` maps decimal id strings to cleaned description strings.
 Part `k` covers ids `2000*k` through `2000*k + 1999`. An absent key means
-there is no description. Example: `{"0":"A journey along a river."}`.
+there is no description. For example, `{"0":"A journey along a river."}` gives
+the description for id zero.
 
 `isbn.<hash>.<p>.bin` uses a two-digit decimal bucket `p`. Take decimal
 digits four and five of the ISBN-13, counting from one. For `9780385353311`
@@ -228,21 +229,21 @@ Select its file with `bucket`, `first` and `last`. Compare bounds as integers.
 
 `titlekey.<hash>.json` maps `norm_title(title)|norm_author(first named author)`
 to the integer work id. Use `pustak.text` normalisation. The writer omits keys
-with a missing term and keys that identify several works. Example:
-`{"river|a rai":0}`.
+with a missing term and keys that identify several works. For example,
+`{"river|a rai":0}` maps the title and author to id zero.
 
 `search-top5k.<hash>.json` and `search-full.<hash>.<k>.json` contain source
-documents for MiniSearch. Each document is `[id,title,authors_joined]`.
-Example: `[[0,"River","A. Rai, B. Shah"]]`. The top file has up to 5,000 works
-in descending public popularity order. Lower ids win ties. The full files
+documents for MiniSearch. Each document is `[id,title,authors_joined]`, as in
+`[[0,"River","A. Rai, B. Shah"]]`. The top file has up to 5,000 works in
+descending public popularity order. Lower ids win ties. The full files
 follow catalogue part boundaries. Create the search index in the search worker.
 When adding full documents, use the id to avoid duplicate search results.
 
 `shelves.<hash>.json` contains an array of objects with display strings `title`
 and `rule`. `ids` holds up to 24 integer work ids in display order. The optional
 `facts` array aligns with `ids` by position. Each fact is a string or null.
-Older releases can omit the array. New exports also provide `ranked_ids`, the
-complete eligible ranking before author diversity changes the opening.
+`ranked_ids` gives the complete eligible ranking before the exporter selects
+distinct authors for the opening places.
 
 | Shelf | Eligibility | Ranking |
 | --- | --- | --- |
@@ -251,10 +252,10 @@ complete eligible ranking before author diversity changes the opening.
 | Popular books published since 2016 | First publication year of 2016 or later | Public popularity |
 
 For the regional shelf, use case-insensitive substring matches on the full
-subject list. Accept Nepal, Nepali literature, Hindi literature, Indic
-literature or Kathmandu. Also accept India together with Fiction, in the same
-subject or different subjects. The regional fact identifies the matching
-subject, subjects or script evidence.
+subject list. Accept Nepal, Nepali literature, Hindi literature, Indian
+literature, Indic literature or Kathmandu. Also accept India together with
+Fiction, in the same subject or different subjects. The regional fact
+identifies the matching subject, subjects or script evidence.
 
 Sort by descending ranking value, then ascending work id. For the opening six,
 skip a work if any credited author already appears. Compare normalised author
@@ -269,11 +270,12 @@ the books and order on a particular shelf.
 ## Static query encoder
 
 A manifest with `mood` keeps one query encoder for both versions under
-`shared/query/`. An older manifest keeps one encoder for each version under
-`<version>/query/`. The `query` group contains the metadata and each file that
-it names. All of these files are in the same folder. Locate
-`query.<hash>.json` by its base name. Its integer fields `vocab` and `dim` give the table shape. `normalize`
-is a boolean. `files` maps a role to a hashed sibling file name.
+`shared/query/`. If `mood` is absent, read the selected version's encoder
+under `<version>/query/`. The `query` group contains the metadata and each
+file it names. All files are in the same folder. Locate `query.<hash>.json`
+by its base name. Its integer fields `vocab` and `dim` give the token table
+shape. `normalize` is a boolean. `files` maps each role to a hashed sibling
+file name. The `weights` role is optional.
 
 ```json
 {"vocab":2,"dim":64,"normalize":true,"files":{"tokenizer":"tokenizer.h.json","emb":"emb.h.bin","scale":"scale.h.bin","weights":"weights.h.bin"}}
@@ -300,7 +302,7 @@ search. Both versions use the same files. The rows follow catalogue id order.
 `moodpca.<hash>.bin` has `R` components of width `C`, the query encoder
 width. The query build fits them on unit mood book vectors with a fixed seed.
 To project a vector, subtract the mean, take the dot product with each component
-row and apply L2 normalisation. A zero vector stays zero. Without `moodpca`,
+row and apply L2 normalisation. A zero input stays zero. Without `moodpca`,
 only apply L2 normalisation.
 
 `moodvec.<hash>.<k>.bin` holds consecutive projected book rows. Each row is
@@ -327,11 +329,12 @@ and rank the remaining rows by descending score. Lower ids win ties.
    whole list after refinement. Keep a single version throughout each pass.
 4. Build popular search first. Add the full search documents in the background.
    Fetch a description when its book opens. Read shelves for the home page,
-   map and clusters for the map, and PCA for session feedback. A mood search
-   loads the shared encoder, optional projection and row scales on first use.
-   For a nonzero query it verifies and scores one row shard at a time, keeping
-   the best matches across shards. Older releases use the selected version's
-   query files.
+   map and clusters for the map, and PCA for session feedback. On the first
+   mood search, load the shared encoder, optional projection and row scales.
+   For a nonzero query, verify and score each row part. Keep the best matches
+   across parts. Look up their catalogue rows for the same build. Display
+   the cover cards in score order. If `mood` is absent, use the selected
+   version's query files and pass the vector to the scorer.
 5. Cache immutable files by path. A size or digest mismatch, HTTP 404 or HTTP
    410 triggers a manifest refresh. If the release is the same, retry the
    asset once. If it changed, restart the active mood search once with the
@@ -342,20 +345,28 @@ and rank the remaining rows by descending score. Lower ids win ties.
 `export_site` takes an optional `runs` object. A track can map to a list of
 source run ids, or to an object with `runs`, `params`, `variant` and `card`.
 All four fields are optional. With no `params`, the exporter reads the latest
-completed hybrid tune. The top-level `mood` object can set `variant`.
+completed hybrid tune. To select the shared query encoder, set `variant` in
+the top-level `mood` object.
 
-The exporter writes the `mood` group once when `artifacts/vectors/mood.npy`
-and `artifacts/query/mood-<variant>/` exist. It uses the latest marked mood
-query run measured with the shipped quantisation, else `q1-40k`. The PCA file
-must identify the input vectors by content hash. Refit an older PCA without
-a hash. A cited evaluation must match the vector hash and stored PCA width.
-Then the versions get no `query` group. Without the mood space, each version
-uses a marked shipped query run, or the only query directory when there is
-one. Set `variant` to select among several candidates. Set the top-level
-`default` to the version the site should open. The fallback is `open` when
-available. In the deployed `/models/manifest.json`, the `goodreads` entry
-has `default` set to `true`. The 18 December evaluation uses `open` for M4.
-See the [evaluation rules](EVALUATION.md#build-the-scoreboard).
+The shared export uses `artifacts/vectors/mood.npy` and
+`artifacts/query/mood-<variant>/`. The `q3` build writes `tokenizer.json`,
+`model.safetensors`, `config.json`, `training.json` and `teacher.json` in its
+model directory. `training.json` identifies the training inputs, including
+the digest of the evaluation judgements. With PCA, `pca.npz` stores the mean,
+components and metadata. Its `vector_sha256` must match the input vectors.
+Refit the projection if the hash is absent or differs.
+
+Without an explicit mood variant, the exporter uses the latest marked mood
+query run with the shipped quantisation, or `q1-40k` as the fallback. A cited
+evaluation must match the vector hash and stored PCA width. A shared export
+omits `query` from the version groups. Without a shared mood space, each
+version uses a marked shipped query run, or its only query directory. Set
+the version's `variant` to select among several candidates.
+
+Set the top-level `default` in the export inputs to choose the version the
+site opens. The fallback is `open` when available. In the deployed manifest,
+the `goodreads` entry has `default` set to `true`. The 18 December evaluation
+uses `open` for M4. See the [evaluation rules](EVALUATION.md#build-the-scoreboard).
 
 With `keep_previous`, the manifest includes files unique to the immediately
 preceding manifest. The release lock includes these files so clean deployments
