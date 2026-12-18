@@ -1,8 +1,11 @@
 import '../styles/vibe.css';
+import { bookCard } from './book-card.ts';
 import { lookup } from './catalogue.ts';
 import { profile, ready, settings, score as requestScore } from './store.ts';
 import { loadManifest } from '../lib/manifest.ts';
-import type { Pick, Version } from '../lib/types.ts';
+import type { CatalogueRow, Pick, Version } from '../lib/types.ts';
+
+const PAGE_SIZE = 12;
 
 /** The query Worker ranks the shared mood space itself. Older releases return a vector. */
 type Encoded =
@@ -13,11 +16,15 @@ export class PustakVibe extends HTMLElement {
   private run?: AbortController;
   private lifetime?: AbortController;
   private encoder?: Worker;
+  private results: CatalogueRow[] = [];
 
   connectedCallback() {
     this.lifetime = new AbortController();
     const { signal } = this.lifetime;
-    this.querySelector('button')!.addEventListener('click', () => {
+    this.querySelector('[data-more]')!.addEventListener('click', () => {
+      this.appendPage()?.focus();
+    }, { signal });
+    this.querySelector('[data-back]')!.addEventListener('click', () => {
       this.restore();
       document.querySelector<HTMLInputElement>('#book-search')?.focus();
     }, { signal });
@@ -31,9 +38,16 @@ export class PustakVibe extends HTMLElement {
     document.querySelector('#book-search')?.addEventListener('input', () => this.restore(), { signal });
   }
 
+  private clearResults() {
+    this.results = [];
+    this.querySelector('ol')!.replaceChildren();
+    this.querySelector<HTMLButtonElement>('[data-more]')!.hidden = true;
+  }
+
   private restore() {
     this.run?.abort();
     this.hidden = true;
+    this.clearResults();
     const personal = document.querySelector<HTMLElement>('[data-personal-picks]');
     if (personal) personal.hidden = false;
   }
@@ -43,6 +57,23 @@ export class PustakVibe extends HTMLElement {
     this.restore();
     this.encoder?.terminate();
     this.encoder = undefined;
+  }
+
+  private appendPage() {
+    const list = this.querySelector('ol')!;
+    const start = list.childElementCount;
+    const page = document.createDocumentFragment();
+    let first: HTMLAnchorElement | undefined;
+    for (const row of this.results.slice(start, start + PAGE_SIZE)) {
+      const { card, link } = bookCard(row);
+      const item = document.createElement('li');
+      item.append(card);
+      page.append(item);
+      first ??= link;
+    }
+    list.append(page);
+    this.querySelector<HTMLButtonElement>('[data-more]')!.hidden = list.childElementCount >= this.results.length;
+    return first;
   }
 
   private encode(
@@ -80,12 +111,15 @@ export class PustakVibe extends HTMLElement {
     this.run = new AbortController();
     const { signal } = this.run;
     const status = this.querySelector<HTMLElement>('[role=status]')!;
-    const list = this.querySelector('ol')!;
-    list.replaceChildren();
+    const heading = this.querySelector('h2')!;
+    const letters = Array.from(text.trim());
+    const label = letters.length > 60 ? `${letters.slice(0, 59).join('')}…` : letters.join('');
+    heading.textContent = `Books for “${label}”`;
+    this.clearResults();
     document.querySelector<HTMLElement>('[data-personal-picks]')!.hidden = true;
     this.hidden = false;
     status.textContent = 'Finding books for this mood.';
-    status.focus();
+    heading.focus();
     try {
       await ready;
       const version = settings.version ?? Object.entries((await loadManifest()).versions)
@@ -108,23 +142,20 @@ export class PustakVibe extends HTMLElement {
         if (reply.type !== 'picks') throw new Error('Mood search returned no picks.');
         ({ picks, built } = reply);
       }
+      if (!picks.length) {
+        status.textContent = 'No books found for this mood.';
+        return;
+      }
       const request = { kind: 'rows' as const, ids: picks.map(pick => pick.id) };
       const rows = built ? await lookup(request, built) : await lookup(request);
       signal.throwIfAborted();
-      const items = document.createDocumentFragment();
-      for (const { id } of picks) {
+      this.results = picks.map(({ id }) => {
         const row = rows.get(id);
         if (!row) throw new Error('A book could not be loaded. Try again.');
-        const item = document.createElement('li');
-        const link = document.createElement('a');
-        link.href = `/book/?w=${encodeURIComponent(row.work)}`;
-        link.textContent = row.title;
-        item.append(link);
-        if (row.authors) item.append(`, ${row.authors}`);
-        items.append(item);
-      }
-      list.replaceChildren(items);
-      status.textContent = picks.length ? 'Matched by meaning, not by title' : 'No books found for this mood.';
+        return row;
+      });
+      this.appendPage();
+      status.textContent = 'Matched by meaning, not by title';
     } catch (error) {
       if (!signal.aborted) status.textContent = error instanceof Error ? error.message : 'Mood search failed. Try again.';
     }

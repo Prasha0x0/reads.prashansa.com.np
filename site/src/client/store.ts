@@ -4,8 +4,8 @@ import * as data from '../lib/profile.ts';
 
 export let profile = data.emptyProfile();
 export let settings: Settings = { ...data.defaultSettings };
-export interface Unmatched { title: string; author: string; reason: string }
-export let summary: { matched: number; unmatched: Unmatched[] } | null = null;
+export type { Unmatched } from '../lib/profile.ts';
+export let summary: data.ImportSummary | null = null;
 export interface Result { req: number; built: string; pass: 1 | 2; picks: Pick[]; thin: boolean }
 export let latest: Result | null = null;
 export { storageMode, exportJSON } from '../lib/profile.ts';
@@ -16,7 +16,9 @@ export function emit(name: string, detail?: unknown) {
 
 export const ready = (async () => {
   await data.checkStorage();
-  [profile, settings] = await Promise.all([data.loadProfile(), data.loadSettings()]);
+  [profile, settings, summary] = await Promise.all([
+    data.loadProfile(), data.loadSettings(), data.loadImportSummary(),
+  ]);
   try {
     const theme = localStorage.getItem('pustak-theme');
     if (theme === 'dark' || theme === 'light' || theme === 'system') settings.theme = theme;
@@ -172,10 +174,10 @@ function changed() {
 }
 
 let persistenceRequested = false;
-export async function addBooks(books: ProfileBook[]) {
-  await ready;
+async function saveBooks(books: ProfileBook[], imported?: data.ImportSummary) {
   profile = data.mergeBooks(profile, books);
-  const saved = data.saveProfile(profile);
+  if (imported !== undefined) summary = imported;
+  const saved = data.saveProfile(profile, imported);
   active = true;
   changed();
   if (!persistenceRequested) {
@@ -184,6 +186,11 @@ export async function addBooks(books: ProfileBook[]) {
   }
   await saved;
   emit('storage-mode', data.storageMode);
+}
+
+export async function addBooks(books: ProfileBook[]) {
+  await ready;
+  await saveBooks(books);
 }
 
 export const addBook = (book: ProfileBook) => addBooks([book]);
@@ -197,17 +204,17 @@ export async function setBookShelf(id: number, shelf: ProfileBook['shelf'], _fro
   await addBook({ id, rating: 0, shelf, source: 'pick', date: new Date().toISOString() });
 }
 
-export async function finishImport(books: ProfileBook[], unmatched: Unmatched[]) {
+export async function finishImport(books: ProfileBook[], unmatched: data.Unmatched[]) {
   await ready;
-  summary = { matched: books.length, unmatched };
-  await addBooks(books);
+  await saveBooks(books, { matched: books.length, unmatched });
 }
 
 export async function removeBook(id: number) {
   await ready;
   profile = { books: profile.books.filter(book => book.id !== id), updated: new Date().toISOString() };
-  if (!profile.books.length) summary = null;
-  const saved = data.saveProfile(profile);
+  const empty = profile.books.length === 0;
+  if (empty) summary = null;
+  const saved = data.saveProfile(profile, empty ? null : undefined);
   changed();
   await saved;
 }
@@ -240,7 +247,7 @@ export async function updateSettings(patch: Partial<Settings>) {
 
 export async function restore(text: string, { keepSummary = false } = {}) {
   await ready;
-  const restored = await data.importJSON(text);
+  const restored = await data.importJSON(text, { keepSummary });
   const restoredSettings = await data.loadSettings();
   settings = restoredSettings;
   profile = restored;

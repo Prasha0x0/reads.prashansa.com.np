@@ -46,3 +46,39 @@ test('nepali_query_returns_results', async ({ page }) => {
     'Matched by meaning, not by title', { timeout: 60_000 });
   await expect(page.locator('pustak-vibe li a').first()).toHaveAttribute('href', /^\/book\/\?w=OL/);
 });
+
+test('mood cards keep their order when more are shown and clearing restores the shelves', async ({ page }) => {
+  await page.goto('/');
+  const shelves = page.getByRole('region', { name: 'Starting shelves' });
+  await expect(shelves).toBeVisible();
+  const words = 'a slow mystery in the mountains about a family returning to a forgotten village';
+  await (await enterMood(page, words)).click();
+
+  const mood = page.locator('pustak-vibe');
+  await expect(mood.getByRole('heading', {
+    name: `Books for “${words.slice(0, 59)}…”`, exact: true,
+  })).toBeVisible();
+  await expect(mood.getByRole('status')).toHaveText('Matched by meaning, not by title', { timeout: 60_000 });
+  await expect(shelves).toBeHidden();
+  const cards = mood.locator('ol.picks-grid > li > article');
+  await expect(cards).toHaveCount(12);
+  await expect(cards.locator('.jacket img[data-cover]')).toHaveCount(12);
+  await expect(cards.first().locator('.jacket img')).toHaveAttribute(
+    'src', /^(?:data:image\/svg\+xml|https:\/\/covers\.openlibrary\.org\/b\/id\/)/);
+  await expect(cards.first().locator('.pick-title')).toHaveText(/\S/);
+  await expect(cards.first().locator('.pick-meta')).toHaveText(/\S/);
+  await expect(mood.locator('.pick-reason')).toHaveCount(0);
+
+  const ids = () => cards.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-id')));
+  const firstPage = await ids();
+  const more = mood.getByRole('button', { name: 'Show more', exact: true });
+  await more.focus();
+  await more.press('Enter');
+  await expect(cards.nth(12).getByRole('link')).toBeFocused();
+  expect((await ids()).slice(0, 12)).toEqual(firstPage);
+  await expect(more).toBeHidden();
+
+  await page.getByRole('combobox', { name: 'Search by book or mood' }).fill('');
+  await expect(mood).toBeHidden();
+  await expect(shelves).toBeVisible();
+});

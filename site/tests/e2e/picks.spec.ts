@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const example = fileURLToPath(new URL('../../../examples/goodreads_library_export.csv', import.meta.url));
-const cards = (page: Page) => page.locator('.picks-grid article');
+const cards = (page: Page) => page.locator('pustak-picks .picks-grid article');
 const order = (page: Page) => cards(page).evaluateAll(nodes => nodes.map(node => node.getAttribute('data-id')));
 
 test.beforeEach(async ({ request, context }) => {
@@ -62,7 +62,6 @@ for (const width of [390, 1280]) {
     const why = card.getByRole('button', { name: 'Why this pick' });
     await why.scrollIntoViewIfNeeded();
     const before = await why.boundingBox();
-    // "Why this pick" on the left and both votes on the right share one 44 px row.
     const votes = [card.getByRole('button', { name: 'More like this' }), card.getByRole('button', { name: 'Less like this' })];
     await expect(votes[0]).toHaveAttribute('title', 'More like this');
     await expect(votes[1]).toHaveAttribute('title', 'Less like this');
@@ -74,7 +73,6 @@ for (const width of [390, 1280]) {
     }
     expect(up!.x).toBeGreaterThanOrEqual(before!.x + before!.width);
     expect(down!.x + down!.width).toBeLessThanOrEqual(right + 0.5);
-    // The author follows the title directly, also when a neighbouring title is longer.
     const gaps = await cards(page).evaluateAll(nodes => nodes.map(node =>
       node.querySelector('.pick-meta')!.getBoundingClientRect().top - node.querySelector('h3')!.getBoundingClientRect().bottom));
     for (const gap of gaps) expect(gap).toBeLessThan(6);
@@ -107,7 +105,6 @@ test('one shelf book explains at most two of the first six picks', async ({ page
   const loved = books.find(book => book.source === 'import' && book.rating === 5 && book.shelf !== 'dnf');
   const other = books.find(book => book !== loved && book.shelf !== 'dnf' && (book.rating === 0 || book.rating === 3));
   expect(loved && other, 'The example needs a 5 star book and an unrated or 3 star book').toBeTruthy();
-  // Every pick names the 5 star book first and the other book second.
   await page.evaluate(([strong, weak]) => {
     const last = (window as unknown as { lastPicks: { picks: { id: number }[] } }).lastPicks;
     const picks = last.picks.slice(0, 10).map(pick => ({ id: pick.id, score: 1, reasons: [
@@ -116,12 +113,27 @@ test('one shelf book explains at most two of the first six picks', async ({ page
   }, [loved!.id, other!.id]);
   const kinds = async () => (await cards(page).locator('.pick-reason').allInnerTexts()).slice(0, 6)
     .map(text => /^Because you rated .+ 5 stars$/.test(text) ? 'rated' : /^Often read with /.test(text) ? 'with' : text);
-  // Two picks each, then the strongest reason again when no other book is left.
-  await expect.poll(kinds).toEqual(['rated', 'rated', 'with', 'with', 'rated', 'rated']);
+  const generic = 'Selected from your reading profile';
+  const expected = ['rated', 'rated', 'with', 'with', generic, generic];
+  await expect.poll(kinds).toEqual(expected);
+  await expect(cards(page).nth(6).locator('.pick-reason')).toHaveText(/^Because you rated /);
   const third = cards(page).nth(2);
   await third.getByRole('button', { name: 'Why this pick' }).click();
   const panel = page.getByRole('dialog');
   await expect(panel.getByRole('listitem').first()).toHaveText(await third.locator('.pick-reason').innerText());
+  await panel.getByRole('button', { name: 'Close' }).click();
+  await cards(page).nth(4).getByRole('button', { name: 'Why this pick' }).click();
+  await expect(panel.locator('p')).toHaveText(generic);
+  await panel.getByRole('button', { name: 'Close' }).click();
+  // Read the immediate vote order before the scorer can replace these fixture reasons.
+  const reordered = await page.locator('pustak-picks').evaluate(host => {
+    host.querySelector<HTMLButtonElement>('[data-action=down]')!.click();
+    return Array.from(host.querySelectorAll('.pick-reason'), line => line.textContent).slice(0, 6);
+  });
+  expect(reordered).toEqual([
+    expect.stringMatching(/^Because you rated /), expect.stringMatching(/^Because you rated /),
+    expect.stringMatching(/^Often read with /), expect.stringMatching(/^Often read with /), generic, generic,
+  ]);
 });
 
 test('show_more_preserves_order_and_focus', async ({ page }) => {
@@ -143,7 +155,7 @@ test('thumbs_down_removes_and_reorders_under_100ms', async ({ page }) => {
   await importExample(page);
   const count = await page.locator('[data-based]').innerText();
   const elapsed = await page.evaluate(() => new Promise<number>((resolve, reject) => {
-    const grid = document.querySelector('.picks-grid')!;
+    const grid = document.querySelector('pustak-picks .picks-grid')!;
     const ids = () => [...grid.querySelectorAll('article')].map(card => card.dataset.id);
     const [voted, ...before] = ids();
     const start = performance.now();
@@ -281,6 +293,9 @@ test('thin_profile_notice_shown', async ({ page }) => {
   await expect(page.locator('#unmatched summary')).toBeFocused();
   await page.locator('[data-close-library]').click();
   await expect(library).toBeFocused();
+  await page.reload();
+  await expect(library).toBeVisible();
+  await expect(page.locator('pustak-picks')).toHaveAttribute('data-pass', /[12]/, { timeout: 90_000 });
 });
 
 test('messy_row_renders', async ({ page, context, request }) => {
@@ -356,11 +371,9 @@ test('keyboard_only_flow', async ({ page }) => {
     }
     throw Error(`Tab did not reach ${selector}`);
   }
-  // The first key press starts the model load; let it settle before the file dialog opens.
   await page.keyboard.press('Tab');
   await page.waitForLoadState('networkidle');
   await tabTo('pustak-import button');
-  // A person presses Enter again when the dialog does not open; do the same once.
   let chooser: FileChooser | undefined;
   for (let attempt = 0; attempt < 2 && !chooser; attempt++) {
     await tabTo('pustak-import button');
@@ -380,10 +393,10 @@ test('keyboard_only_flow', async ({ page }) => {
   await tabTo('[data-books] select');
   await page.keyboard.press('Home');
   await page.keyboard.press('End');
-  await tabTo('.picks-grid [data-action=up]');
+  await tabTo('pustak-picks [data-action=up]');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeFocused();
-  await tabTo('.picks-grid [data-action=book]');
+  await tabTo('pustak-picks [data-action=book]');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/book\/\?w=OL/);
 });
@@ -392,7 +405,23 @@ test('returning_reader_sees_picks_without_interaction', async ({ page }) => {
   await importExample(page);
   await page.reload();
   await expect(page.locator('pustak-picks')).toHaveAttribute('data-pass', /[12]/, { timeout: 90_000 });
-  await expect(cards(page).first()).toBeVisible();
-  const href = await cards(page).first().locator('[data-action=book]').getAttribute('href');
-  expect(href).toMatch(/[?&]why=/);
+  const card = cards(page).first();
+  await expect(card).toBeVisible();
+  const { href, reason } = await card.evaluate(node => ({
+    href: node.querySelector<HTMLAnchorElement>('[data-action=book]')!.href,
+    reason: node.querySelector('.pick-reason')!.textContent!,
+  }));
+  const url = new URL(href);
+  expect(url.pathname).toBe('/book/');
+  expect(url.search).toMatch(/^\?w=OL\d+W$/);
+  expect(reason).toBeTruthy();
+  expect(new URLSearchParams(url.hash.slice(1)).get('why')).toBe(Array.from(reason).slice(0, 80).join(''));
+});
+
+test('phone first visit tabs from Import to Search', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Import library' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#book-search')).toBeFocused();
 });

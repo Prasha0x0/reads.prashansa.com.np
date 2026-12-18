@@ -7,7 +7,9 @@ const wiki = 'Romeo and Juliet is a tragedy written by William Shakespeare early
 
 test('summary_repeating_description_is_one_block', () => {
   assert.equal(repeats(wiki, wiki), true);
-  // Copied text with other punctuation, case and one more sentence still repeats.
+  assert.equal(repeats('这是一个故事。', '这是一个故事。'), true);
+  assert.equal(repeats('Café', ' Cafe\u0301 '), true);
+  assert.equal(repeats('', ' '), false);
   const copied = `${wiki.toUpperCase().replaceAll('.', ';')} A new edition with notes.`;
   assert.equal(repeats(copied, wiki), true);
   assert.ok(sharedShare(copied, wiki) > 0.9);
@@ -21,28 +23,41 @@ test('different_summaries_of_one_book_are_both_shown', () => {
   assert.equal(sharedShare('Romeo', wiki), 0);
 });
 
-test('work_key_ignores_case_articles_punctuation_and_parentheses', () => {
+test('work_key_recognizes_known_edition_labels', () => {
   const key = workKey('Romeo and Juliet');
   assert.equal(workKey('Romeo & Juliet (adaptation)'), key);
   assert.equal(workKey('ROMEO AND JULIET [Graphic novel]'), key);
   assert.equal(workKey('The Tempest'), workKey('Tempest'));
   assert.equal(workKey('Les Misérables'), workKey('Les Miserables'));
   assert.notEqual(workKey('Hamlet'), key);
-  // Devanagari vowel signs stay, so different titles keep different keys.
-  assert.notEqual(workKey('राम'), workKey('रम'));
   assert.ok(workKey('(adaptation)'));
 });
 
+test('work_key_retains_numbers_qualifiers_and_scripts', () => {
+  for (const [left, right] of [
+    ['1984', '1985'], ['Volume ²', 'Volume 2'], ['Part 1.2', 'Part 12'],
+    ['Dune (Book 1)', 'Dune (Book 2)'], ['Dune [Part IV]', 'Dune [Part VI]'],
+    ['To the Lighthouse', 'To Lighthouse'], ['राम', 'रम'], ['Й', 'И'],
+    ['A', 'А'], ['一', '二'],
+  ]) assert.notEqual(workKey(left), workKey(right));
+});
+
 test('neighbour_shelf_keeps_one_book_per_work', () => {
-  const book = (id: number, title: string) => ({ id, work: `OL${id}W`, title });
+  const book = (id: number, title: string) => ({ id, work: `OL${id}W`, title, authors: 'William Shakespeare' });
   const current = book(1, 'Romeo and Juliet');
   const found = [
     book(2, 'Romeo and Juliet (adaptation)'), book(3, 'Hamlet'), book(1, 'Romeo and Juliet'),
-    book(4, 'Hamlet (Graphic novel)'), book(5, 'Othello'), { id: 6, work: 'OL1W', title: 'Other title' },
-    book(7, 'Macbeth'), book(8, 'King Lear'),
+    book(4, 'Hamlet (Graphic novel)'), book(5, 'Othello'), { ...book(6, 'Other title'), work: 'OL1W' },
+    { ...book(9, 'Another title'), work: 'OL3W' }, book(7, 'Macbeth'), book(8, 'King Lear'),
   ];
   assert.deepEqual(distinctWorks(current, found, 3).map(item => item.id), [3, 5, 7]);
   assert.deepEqual(distinctWorks(current, found, 10).map(item => item.id), [3, 5, 7, 8]);
+});
+
+test('matching_titles_require_a_matching_known_author', () => {
+  const book = (id: number, authors: string | null) => ({ id, work: `OL${id}W`, title: 'Home', authors });
+  const found = [book(2, 'Toni Morrison'), book(3, null), book(4, null), book(5, 'Marilynne Robinson')];
+  assert.deepEqual(distinctWorks(book(1, 'Marilynne Robinson'), found, 6), found.slice(0, 3));
 });
 
 test('subject_labels_use_title_case_without_changing_capitals', () => {

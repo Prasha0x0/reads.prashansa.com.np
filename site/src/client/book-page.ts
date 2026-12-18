@@ -8,9 +8,7 @@ import { getSettings, setBookShelf } from './store.ts';
 
 type Kind = 'cf' | 'text';
 
-/** Books on each neighbour shelf. */
 const shelfSize = 6;
-/** Neighbours to read, so that the shelf stays full after other editions of one work are removed. */
 const candidates = 18;
 const generic = /^(fiction|literature|books|general|non[- ]?fiction)$/i;
 const genre = /\b(fiction|romance|fantasy|mystery|thriller|poetry|drama|biography|autobiography|memoir|horror|satire|comedy|folklore|essays|short stories|nonfiction)\b/i;
@@ -41,9 +39,7 @@ class PustakBook extends HTMLElement {
   private row?: CatalogueRow;
   private built = '';
   private settings?: Settings;
-  /** The catalogue description; undefined while it loads. */
   private about?: { text: string; failed: boolean };
-  /** The Wikipedia summary; undefined when there is none. */
   private summary?: string;
 
   private field<T extends HTMLElement = HTMLElement>(name: string): T {
@@ -77,7 +73,16 @@ class PustakBook extends HTMLElement {
   }
 
   private async open(signal: AbortSignal) {
-    const params = new URLSearchParams(location.search);
+    const url = new URL(location.href);
+    const params = url.searchParams;
+    const fragment = new URLSearchParams(url.hash.slice(1));
+    if (params.has('why')) {
+      // Migrate old bookmarks so reloads and subsequent navigation use the private form.
+      if (!fragment.has('why')) fragment.set('why', params.get('why')!);
+      params.delete('why');
+      url.hash = fragment.toString();
+      history.replaceState(history.state, '', url);
+    }
     const work = params.get('w');
     const rawId = params.get('id');
     const status = this.field('status');
@@ -120,12 +125,12 @@ class PustakBook extends HTMLElement {
       if (signal.aborted) return;
       if (!row) { empty('This book could not be found in the catalogue.'); return; }
       this.built = built;
+      this.dataset.work = row.work;
       this.field('title').textContent = row.title;
       document.title = `${row.title} | Pustak`;
-      // The year is in the facts block, so the byline names only the authors.
       this.field('byline').textContent = row.authors ?? '';
       const why = this.field('why');
-      why.textContent = pickLine(params.get('why') ?? '');
+      why.textContent = pickLine(fragment.get('why') ?? '');
       why.title = why.textContent;
       why.hidden = !why.textContent;
       const genres = row.subjects.filter(term => genre.test(term));
@@ -206,12 +211,10 @@ class PustakBook extends HTMLElement {
     }
   }
 
-  /** First published year and up to three subjects; all subjects behind a disclosure. */
   private showFacts(row: CatalogueRow, tag: string | undefined) {
     const year = this.field('fact-year');
     year.querySelector('dd')!.textContent = row.year == null ? '' : String(row.year);
     year.hidden = row.year == null;
-    // The genre label is already under the title, so the facts show other subjects.
     const shown = tag?.trim().toLowerCase();
     const picked = row.subjects.filter(term => term.trim() && term.trim().toLowerCase() !== shown).slice(0, 3);
     const subjects = this.field('fact-subjects');
@@ -224,11 +227,6 @@ class PustakBook extends HTMLElement {
     this.field('facts').hidden = year.hidden && subjects.hidden && more.hidden;
   }
 
-  /**
-   * Show one summary block when the Wikipedia summary repeats the catalogue description,
-   * or when there is no description. That block is the Wikipedia section with its licence line,
-   * moved into the description slot. Otherwise show both.
-   */
   private placeAbout() {
     const section = this.field('description');
     const wiki = this.field('wiki');
@@ -238,7 +236,7 @@ class PustakBook extends HTMLElement {
     const lead = summary !== undefined && about !== undefined && (!about.text || repeats(about.text, summary));
     const home = lead ? slot : notes;
     if (wiki.parentElement !== home) home.append(wiki);
-    wiki.hidden = summary === undefined;
+    wiki.hidden = summary === undefined || about === undefined;
     section.hidden = lead || about === undefined || (!about.text && !about.failed);
   }
 
@@ -347,39 +345,29 @@ class PustakBook extends HTMLElement {
         kind: 'related', shelf: kind, id: row.id, limit: candidates, version: this.settings?.version ?? null,
       }, this.built);
       if (signal.aborted) return;
-      // One book per work: editions and adaptations of this book or of a shown book are skipped.
       const books = distinctWorks(row, found, shelfSize);
-      const allowArt = this.settings?.noExternal === false;
-      let remaining = books.filter(book => allowArt && book.coverId && book.coverId > 0).length;
-      let loaded = 0;
-      list.className = remaining ? 'cover-grid related-covers' : 'related-list';
+      const showCovers = this.settings?.noExternal === false && books.some(book => (book.coverId ?? 0) > 0);
+      list.className = showCovers ? 'cover-grid related-covers' : 'related-list';
       for (const other of books) {
         const item = document.createElement('li');
+        item.dataset.work = other.work;
         const link = bookLink(other);
         const caption = document.createElement('span');
         caption.className = 'cover-caption';
         caption.append(...Array.from(link.childNodes));
         link.append(caption);
-        if (remaining) {
+        if (showCovers) {
           const cover = new Image(144, 216);
           cover.alt = '';
           cover.referrerPolicy = 'no-referrer';
           const fallback = typographicCover(other.title, other.authors);
+          cover.dataset.coverFallback = fallback;
           link.prepend(cover);
           if (other.coverId && other.coverId > 0) {
-            const settle = () => {
-              cover.removeEventListener('load', settle);
-              cover.removeEventListener('error', settle);
-              if (signal.aborted) return;
-              if (cover.naturalWidth > 1) ++loaded;
-              else cover.src = fallback;
-              if (--remaining === 0 && !loaded) {
-                list.className = 'related-list';
-                list.querySelectorAll('img').forEach(image => image.remove());
-              }
-            };
-            cover.addEventListener('load', settle, { signal });
-            cover.addEventListener('error', settle, { signal });
+            cover.addEventListener('load', () => {
+              if (cover.naturalWidth <= 1) cover.src = fallback;
+            }, { once: true, signal });
+            cover.addEventListener('error', () => { cover.src = fallback; }, { once: true, signal });
             cover.src = coverUrl(other.coverId, 'M');
           } else cover.src = fallback;
         }

@@ -1,8 +1,8 @@
-import type { CatalogueRow, Pick, ProfileBook, Reason } from '../lib/types.ts';
-import { coverColour } from '../lib/cover.ts';
+import type { CatalogueRow, ProfileBook, Reason } from '../lib/types.ts';
 import { ManifestChanged } from '../lib/manifest.ts';
+import { bookCard } from './book-card.ts';
 import { lookup } from './catalogue.ts';
-import { activate, exportJSON, latest, profile, ready, refreshPicks, restore, vote, type Result } from './store.ts';
+import { activate, exportJSON, latest, profile, ready, refreshPicks, restore, summary, vote, type Result } from './store.ts';
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) {
   const node = document.createElement(tag);
@@ -10,15 +10,13 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) {
   return node;
 }
 
-// One shelf book explains at most this many of the first picks.
 const SEED_LIMIT = 2;
 const FIRST_PICKS = 6;
 
 function reasonLine(reason: Reason, rows: Map<number, CatalogueRow>, own: Map<number, ProfileBook>) {
   const title = rows.get(reason.book)?.title?.trim() || 'Untitled book';
   const source = own.get(reason.book);
-  // A thumb vote stores 5 or 1 as a rating; only a real star rating gets the rated wording.
-  if (source && source.source !== 'thumb' && source.rating >= 4) {
+  if (source && source.source !== 'thumb' && (source.rating === 4 || source.rating === 5)) {
     return `Because you rated ${title} ${source.rating} stars`;
   }
   return reason.kind === 'cf' ? `Often read with ${title}` : `Similar to ${title}`;
@@ -49,6 +47,7 @@ class Picks extends HTMLElement {
   private undoing = false;
   private batches = 1;
   private builtCards: HTMLElement[] = [];
+  private updateReason = new WeakMap<HTMLElement, (counts?: Map<number, number>) => void>();
   private columns = 2;
   private observer?: ResizeObserver;
   private refinedRequest?: Result['req'];
@@ -139,9 +138,10 @@ class Picks extends HTMLElement {
     for (const name of ['pointerdown', 'keydown', 'click', 'change']) {
       window.addEventListener(name, interaction, { signal, capture: true });
     }
-    // A returning reader with a saved library sees picks at once; a first visit stays idle.
-    void ready.then(() => { if (profile.books.length && !signal.aborted) interaction(); });
-    void ready.then(() => { if (latest && !signal.aborted) void this.render(latest); });
+    void ready.then(() => {
+      if ((profile.books.length || summary) && !signal.aborted) interaction();
+      if (latest && !signal.aborted) void this.render(latest);
+    });
   }
 
   disconnectedCallback() {
@@ -156,8 +156,10 @@ class Picks extends HTMLElement {
 
   private showCards() {
     const limit = Math.min(this.builtCards.length, this.batches * this.columns * 2);
+    const counts = new Map<number, number>();
     for (let i = 0; i < limit; i++) {
       const card = this.builtCards[i];
+      this.updateReason.get(card)?.(i < FIRST_PICKS ? counts : undefined);
       if (this.grid.children[i] !== card) this.grid.insertBefore(card, this.grid.children[i] ?? null);
     }
     while (this.grid.childElementCount > limit) this.grid.lastElementChild!.remove();
@@ -216,12 +218,12 @@ class Picks extends HTMLElement {
     const anchor = this.trigger.getBoundingClientRect();
     const { width, height } = this.dialog.getBoundingClientRect();
     const below = anchor.bottom + 4;
-    const top = below + height <= innerHeight - 8 ? below : anchor.top - height - 4;
+    const top = below + height <= innerHeight - 8 ? below : anchor.top - height - 8 + 4;
     this.dialog.style.left = `${Math.max(8, Math.min(anchor.left, document.documentElement.clientWidth - width - 8))}px`;
     this.dialog.style.top = `${Math.max(8, Math.min(top, innerHeight - height - 8))}px`;
   }
 
-  private explanation(title: string, line: string, reasons: Reason[], rows: Map<number, CatalogueRow>,
+  private explanation(title: string, line: HTMLElement, reasons: Reason[], rows: Map<number, CatalogueRow>,
     own: Map<number, ProfileBook>) {
     const button = element('button', 'Why this pick');
     button.dataset.action = 'why';
@@ -234,7 +236,7 @@ class Picks extends HTMLElement {
       for (const reason of reasons.slice(0, 3)) list.append(element('li', reasonLine(reason, rows, own)));
       const close = element('button', 'Close');
       close.onclick = () => this.dialog.close();
-      this.dialog.replaceChildren(name, list.childElementCount ? list : element('p', line), close);
+      this.dialog.replaceChildren(name, list.childElementCount ? list : element('p', line.textContent ?? ''), close);
       this.trigger = button;
       button.setAttribute('aria-expanded', 'true');
       if (!this.dialog.open) this.dialog.showModal();
@@ -257,69 +259,34 @@ class Picks extends HTMLElement {
       if (!current()) return;
       const own = new Map(profile.books.map(book => [book.id, book]));
       const picks = new Map(result.picks.map(pick => [pick.id, pick]));
-      const active = this.trigger ?? document.activeElement?.closest<HTMLElement>('[data-action]');
+      const active = this.trigger ?? this.grid.querySelector<HTMLElement>('[data-action]:focus');
       const activeId = active?.closest<HTMLElement>('article')?.dataset.id;
       const cards: HTMLElement[] = [];
-      const explained = new Map<number, number>();
       for (const pick of result.picks) {
         const row = rows.get(pick.id);
         if (!row || own.has(row.id)) continue;
-        const title = row.title?.trim() || 'Untitled book';
-        const author = row.authors?.trim() || 'Author unknown';
-        const card = element('article');
-        card.dataset.id = String(row.id);
-        const image = element('img');
-        image.alt = '';
-        image.width = 160;
-        image.height = 240;
-        image.loading = 'lazy';
-        image.decoding = 'async';
-        image.dataset.cover = String(row.coverId ?? '');
-        image.dataset.title = title;
-        image.dataset.author = author;
-        const frame = element('span');
-        frame.className = 'jacket';
-        frame.dataset.title = title;
-        frame.style.setProperty('--cover-ground', coverColour(title));
-        frame.setAttribute('aria-hidden', 'true');
-        frame.append(image);
-        const caption = element('span', title);
-        caption.className = 'pick-title';
-        const link = element('a');
-        link.href = `/book/?w=${encodeURIComponent(row.work)}`;
-        link.dataset.action = 'book';
-        link.dir = 'auto';
-        link.append(frame, caption);
-        const heading = element('h3');
-        heading.append(link);
-        const byline = element('p', row.year == null ? author : `${author} · ${row.year}`);
-        byline.className = 'pick-meta';
-        byline.dir = 'auto';
-        // Title and author share one subgrid row, so the author follows the title directly.
-        const head = element('div');
-        head.className = 'pick-head';
-        head.append(heading, byline);
+        const { card, link, title } = bookCard(row);
         const reasons = pick.reasons.filter(reason => {
           const source = own.get(reason.book);
           return reason.amount > 0 && rows.has(reason.book) && source && source.shelf !== 'dnf'
             && (source.rating === 0 || source.rating >= 3);
         }).sort((a, b) => b.amount - a.amount);
-        // Among the first picks, move to the next strongest reason when its shelf book
-        // already explains SEED_LIMIT earlier picks. The chosen reason leads the list.
-        if (cards.length < FIRST_PICKS && reasons.length) {
-          const fresh = (explained.get(reasons[0].book) ?? 0) < SEED_LIMIT ? 0
-            : reasons.findIndex(reason => (explained.get(reason.book) ?? 0) < SEED_LIMIT);
-          if (fresh > 0) reasons.unshift(...reasons.splice(fresh, 1));
-          explained.set(reasons[0].book, (explained.get(reasons[0].book) ?? 0) + 1);
-        }
-        const explanation = reasons.length ? reasonLine(reasons[0], rows, own) : pick.reasons.length
-          ? 'Selected from your reading profile' : 'Popular with readers';
-        // The book page repeats why this pick appeared (text only, shown with textContent).
-        link.href += `&why=${encodeURIComponent(explanation.slice(0, 80))}`;
-        const line = element('p', explanation);
+        const displayed: Reason[] = [];
+        const line = element('p');
         line.className = 'pick-reason';
         line.dir = 'auto';
-        const why = this.explanation(title, explanation, reasons, rows, own);
+        const why = this.explanation(title, line, displayed, rows, own);
+        this.updateReason.set(card, counts => {
+          const first = counts ? reasons.find(reason => (counts.get(reason.book) ?? 0) < SEED_LIMIT) : reasons[0];
+          if (counts && first) counts.set(first.book, (counts.get(first.book) ?? 0) + 1);
+          if (line.textContent && displayed[0] === first) return;
+          displayed.length = 0;
+          if (first) displayed.push(first, ...reasons.filter(reason => reason !== first).slice(0, 2));
+          const explanation = first ? reasonLine(first, rows, own) : pick.reasons.length
+            ? 'Selected from your reading profile' : 'Popular with readers';
+          line.textContent = explanation;
+          link.hash = new URLSearchParams({ why: Array.from(explanation).slice(0, 80).join('') }).toString();
+        });
         const actions = element('div');
         actions.className = 'votes';
         actions.setAttribute('role', 'group');
@@ -365,12 +332,12 @@ class Picks extends HTMLElement {
         const foot = element('div');
         foot.className = 'pick-foot';
         foot.append(why, actions);
-        card.append(head, line, foot);
+        card.append(line, foot);
         cards.push(card);
       }
       this.columns = this.readColumns();
       this.builtCards = cards;
-      if (activeId && this.dialog.open) {
+      if (activeId) {
         const index = cards.findIndex(card => card.dataset.id === activeId);
         this.batches = Math.max(this.batches, Math.ceil((index + 1) / (2 * this.columns)));
       }
@@ -380,7 +347,7 @@ class Picks extends HTMLElement {
           `[data-id="${Number(activeId)}"] [data-action="${active.dataset.action}"]`);
         if (this.dialog.open && replacement) replacement.click();
         else if (this.dialog.open) this.dialog.close();
-        else replacement?.focus({ preventScroll: true });
+        else (replacement ?? document.getElementById('home-title'))?.focus({ preventScroll: true });
       }
       this.notice.textContent = result.thin ? 'A few books to go on. Add more for more personal picks.'
         : cards.length ? '' : 'No picks are available for this library.';

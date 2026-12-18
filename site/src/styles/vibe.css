@@ -11,19 +11,30 @@
 
 pustak-vibe {
   display: block;
-  max-width: var(--measure);
+  min-width: 0;
   color: var(--ink);
 }
 
-pustak-vibe form {
-  display: grid;
-  gap: .65rem;
-  padding: 1rem;
-  background: var(--sage);
-  border-radius: var(--panel);
+pustak-vibe[hidden],
+pustak-vibe [hidden],
+.picks-panel:has(pustak-vibe:not([hidden])) ~ .shelves-panel {
+  display: none;
 }
 
-pustak-vibe label { font-weight: 650; }
-pustak-vibe button { justify-self: start; }
-pustak-vibe [role='status']:not(:empty) { margin-block: .65rem; }
-pustak-vibe [hidden] { display: none; }
+pustak-vibe h2 { overflow-wrap: anywhere; }
+pustak-vibe h2:focus { outline: none; }
+
+pustak-vibe [role='status'] {
+  margin-block: .35rem 1rem;
+  font-size: .875rem;
+  color: var(--muted);
+}
+
+pustak-vibe .picks-grid {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+pustak-vibe .picks-grid li { min-width: 0; overflow-wrap: anywhere; }
+pustak-vibe .picks-grid article { display: block; }

@@ -1,5 +1,4 @@
 import { expect, test, type Page } from '@playwright/test';
-import { workKey } from '../../src/lib/book-display.ts';
 
 test('book_page_unknown_id_shows_message', async ({ page }) => {
   const errors: string[] = [];
@@ -25,7 +24,6 @@ test.describe('with the catalogue', () => {
     await context.route(/https:\/\/(?:covers\.openlibrary\.org|[^/]*archive\.org)\//, route => route.abort());
   });
 
-  /** Open a book and wait until both neighbour shelves have loaded. */
   async function openBook(page: Page, path: string) {
     await page.goto(path);
     const book = page.locator('pustak-book');
@@ -37,16 +35,25 @@ test.describe('with the catalogue', () => {
   }
 
   test('neighbour_shelves_show_one_book_per_work', async ({ page }) => {
+    let displayed = 0;
     for (const id of [0, 1, 2]) {
       const book = await openBook(page, `/book/?id=${id}`);
-      const own = workKey(await book.locator('h1').innerText());
+      await expect(book.locator('[data-why]')).toBeHidden();
+      await expect(book.locator('[data-status]')).toHaveText('');
+      const own = await book.getAttribute('data-work');
+      expect(own).toMatch(/^OL\d+W$/);
       for (const shelf of ['[data-cf]', '[data-text]']) {
-        const keys = (await book.locator(`${shelf} ul a`).allInnerTexts()).map(workKey);
-        expect(keys.length).toBeLessThanOrEqual(6);
-        expect(keys, `${shelf} on book ${id} shows the book itself`).not.toContain(own);
-        expect(new Set(keys).size, `${shelf} on book ${id} repeats a work`).toBe(keys.length);
+        const links = book.locator(`${shelf} ul a`);
+        const works = await links.evaluateAll(nodes => nodes.map(node => node.closest('li')?.dataset.work));
+        await expect(book.locator(`${shelf} [role=status]`)).toHaveText(works.length ? '' : 'No related books found.');
+        expect(works.length).toBeLessThanOrEqual(6);
+        for (const work of works) expect(work).toMatch(/^OL\d+W$/);
+        expect(works, `${shelf} on book ${id} shows the book itself`).not.toContain(own);
+        expect(new Set(works).size, `${shelf} on book ${id} repeats a work`).toBe(works.length);
+        displayed += works.length;
       }
     }
+    expect(displayed, 'The catalogue sample must exercise a populated neighbour shelf').toBeGreaterThan(0);
   });
 
   test('wikipedia_summary_that_repeats_the_description_replaces_it', async ({ page, context }) => {
@@ -55,7 +62,6 @@ test.describe('with the catalogue', () => {
     await context.route('https://en.wikipedia.org/api/rest_v1/page/summary/**', async route => {
       asked = true;
       try {
-        // Answer when the catalogue description is known: with a copy of it, or with other text.
         const handle = await page.waitForFunction(() => {
           const slot = document.querySelector('.description-slot');
           if (!slot || slot.hasAttribute('data-pending')) return null;
@@ -98,11 +104,10 @@ test.describe('with the catalogue', () => {
   for (const width of [390, 1280]) {
     test(`pick_reason_and_facts_fit_the_header_at_${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
-      const reason = `Similar to ${'Middlemarch '.repeat(6).trim()}`;
-      const book = await openBook(page, `/book/?id=0&why=${encodeURIComponent(reason)}`);
+      const reason = `Similar to ${'x'.repeat(68)}📚 shelf`;
+      const book = await openBook(page, `/book/?id=0#${new URLSearchParams({ why: reason })}`);
       const why = book.locator('[data-why]');
-      // The page keeps at most 80 characters of the reason, then fits it on one line.
-      await expect(why).toHaveText(`In your picks: s${reason.slice(0, 80).slice(1)}`);
+      await expect(why).toHaveText(`In your picks: similar to ${'x'.repeat(68)}📚`);
       const lines = await why.evaluate(node => {
         const style = getComputedStyle(node);
         const line = parseFloat(style.lineHeight) || 1.3 * parseFloat(style.fontSize);

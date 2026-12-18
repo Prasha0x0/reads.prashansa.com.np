@@ -94,6 +94,7 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
     </header>
     <section class="picks-panel" aria-label="Picks" id="picks-heading">
       <div data-personal-picks>
+        <h2 class="sr-only">Recommended books</h2>
         <pustak-sliders id="pick-adjustments">
           {(['gems', 'varied'] as const).map((name, i) => <div>
             <label for={name}>{i ? 'Variety' : 'Popularity'}</label>
@@ -106,7 +107,11 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
         <pustak-picks></pustak-picks>
       </div>
       <pustak-vibe hidden>
-        <p role="status" tabindex="-1"></p><ol></ol><button type="button">Back to your picks</button>
+        <h2 tabindex="-1"></h2>
+        <p role="status"></p>
+        <ol class="picks-grid" id="mood-results" role="list"></ol>
+        <button type="button" data-more aria-controls="mood-results" hidden>Show more</button>
+        <button type="button" data-back>Back to your picks</button>
       </pustak-vibe>
     </section>
     <section class="shelves-panel" aria-labelledby="shelves-heading">
@@ -173,7 +178,7 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
     .home pustak-shelves .shelf-toggle { display: none; }
   }
   @media (max-width: 41.99rem) {
-    /* On a first visit, Import comes straight after the line that explains it. */
+    /* Keep Import above Search during the initial paint. */
     .home:not([data-personal]) .home-head > pustak-search { order: 1; }
   }
   @media (min-width: 42rem) {
@@ -208,6 +213,26 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
   const shelvesHeading = document.getElementById('shelves-heading')!;
   const manage = home.querySelector<HTMLButtonElement>('[data-manage]')!;
   const adjust = home.querySelector<HTMLButtonElement>('.adjust')!;
+  const search = home.querySelector<HTMLElement>('.home-head > pustak-search')!;
+  const libraryLine = home.querySelector<HTMLElement>('.library-line')!;
+  const libraryTools = home.querySelector<HTMLElement>('.library-tools')!;
+  const phone = matchMedia('(max-width: 41.99rem)');
+  function syncSearchOrder() {
+    const afterTools = phone.matches && !home.hasAttribute('data-personal');
+    if (afterTools ? libraryTools.nextElementSibling === search : search.nextElementSibling === libraryLine) return;
+    const before = afterTools ? libraryTools.nextElementSibling : libraryLine;
+    const parent = search.parentElement! as HTMLElement & {
+      moveBefore?: (node: Node, before: Node | null) => void;
+    };
+    if (parent.moveBefore) parent.moveBefore(search, before);
+    else {
+      const focused = search.querySelector<HTMLElement>(':focus');
+      parent.insertBefore(search, before);
+      focused?.focus({ preventScroll: true });
+    }
+  }
+  syncSearchOrder();
+  phone.addEventListener('change', syncSearchOrder);
   adjust.onclick = () => {
     adjust.setAttribute('aria-expanded', String(home.toggleAttribute('data-adjusting')));
   };
@@ -238,8 +263,6 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
     if (location.hash === '#settings') followLibraryLink();
   });
   const bookCount = (count: number) => `${count} ${count === 1 ? 'book' : 'books'}`;
-  // After an import: "28 of 40 books found · See the 12 not found". The button opens the
-  // library with the list of books not found (#unmatched) already open.
   function libraryLabel(): (string | Node)[] {
     if (!summary) return [`Library · ${bookCount(profile.books.length)}`];
     const missing = summary.unmatched.length;
@@ -259,6 +282,7 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
     const entering = personal && !home.hasAttribute('data-personal');
     const focusPicks = entering && Boolean(document.activeElement?.closest('.library-tools,pustak-shelves'));
     home.toggleAttribute('data-personal', personal);
+    syncSearchOrder();
     manage.hidden = !personal;
     heading.textContent = personal ? 'Your picks' : 'Pick a book you liked';
     shelvesHeading.classList.toggle('sr-only', !personal);

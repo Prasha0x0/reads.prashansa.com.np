@@ -1,4 +1,4 @@
-import type { FileRecord, Manifest, Version } from "./types.ts";
+import type { FileRecord, Manifest, MoodSpace, Version } from "./types.ts";
 export type { FileRecord, Manifest } from "./types.ts";
 
 export class IntegrityError extends Error {}
@@ -24,7 +24,6 @@ export function fileRecord(m: Manifest, group: string, version?: Version | null,
   return record;
 }
 
-/** Every file record in the manifest, except the files kept for the previous release. */
 export function manifestRecords(m: Manifest): FileRecord[] {
   return [
     ...m.catalogue.files,
@@ -34,12 +33,67 @@ export function manifestRecords(m: Manifest): FileRecord[] {
 }
 
 const modelPath = /^(?:shared|open|goodreads)\/(?:query\/)?[\w-]+\.[a-f0-9]{10}(?:\.\d+)*\.(?:bin|json)$|^(?:open|goodreads)\/map\.[a-f0-9]{10}\.png$/;
-/** The shared mood space keeps all of its files in shared/query/. */
 const moodPath = /^shared\/query\/[\w-]+\.[a-f0-9]{10}(?:\.\d+)*\.(?:bin|json)$/;
 
 function validRecord(record: FileRecord, path: RegExp) {
-  return path.test(record.path) && /^[0-9a-f]{64}$/.test(record.sha256) &&
-    Number.isSafeInteger(record.bytes) && record.bytes >= 0;
+  return record && typeof record.path === "string" && path.test(record.path) &&
+    typeof record.sha256 === "string" && /^[0-9a-f]{64}$/.test(record.sha256) &&
+    record.path.split("/").pop()!.split(".")[1] === record.sha256.slice(0, 10) &&
+    Number.isSafeInteger(record.bytes) && record.bytes >= 0 && record.bytes <= 20 * 1024 * 1024;
+}
+
+function validateMood(mood: MoodSpace, n: number) {
+  function check(ok: unknown): asserts ok {
+    if (!ok) throw new Error("Invalid mood manifest");
+  }
+  const { dim, pca_dims: dims, files } = mood;
+  check(Number.isSafeInteger(dim) && dim > 0 && Number.isSafeInteger(dims) &&
+    (dims === 0 || dims === dim));
+  check(typeof mood.variant === "string" && mood.variant.trim() && Array.isArray(mood.runs) &&
+    mood.runs.every(id => typeof id === "string" && id.trim()));
+  if ("quantization" in mood) check(mood.quantization === "int8-float16");
+  if ("vector_sha256" in mood) {
+    check(typeof mood.vector_sha256 === "string" && /^[0-9a-f]{64}$/.test(mood.vector_sha256));
+  }
+  check(files && typeof files === "object" && !Array.isArray(files));
+  const groups = ["query", "moodvec", "moodscale", ...(dims ? ["moodpca"] : [])];
+  check(groups.length === Object.keys(files).length);
+  for (const group of groups) {
+    check(Array.isArray(files[group]) && files[group].length > 0);
+    for (const record of files[group]) check(validRecord(record, moodPath));
+  }
+  const encoder = new Map<string, FileRecord>();
+  for (const r of files.query) {
+    const role = basename(r);
+    check(["query", "tokenizer", "emb", "scale", "weights"].includes(role) && !encoder.has(role));
+    const ext = role === "query" || role === "tokenizer" ? "json" : "bin";
+    check(r.path === `shared/query/${role}.${r.sha256.slice(0, 10)}.${ext}` && r.bytes > 0);
+    encoder.set(role, r);
+  }
+  for (const role of ["query", "tokenizer", "emb", "scale"]) check(encoder.has(role));
+  const vocab = (encoder.get("scale")!.bytes - 32) / 2;
+  check(Number.isInteger(vocab) && vocab > 0);
+  const width = (encoder.get("emb")!.bytes - 32) / vocab;
+  check(Number.isInteger(width) && width >= dim && (dims > 0 || width === dim));
+  if (encoder.has("weights")) check(encoder.get("weights")!.bytes === 32 + 2 * vocab);
+
+  function one(group: string, bytes: number) {
+    const [r] = files[group];
+    check(files[group].length === 1 && r.bytes === bytes &&
+      r.path === `shared/query/${group}.${r.sha256.slice(0, 10)}.bin`);
+  }
+  one("moodscale", 32 + 2 * n);
+  if (dims) one("moodpca", 32 + 4 * width * (dims + 1));
+  let next = 0;
+  const paths = new Set<string>();
+  for (const r of [...files.moodvec].sort((a, b) => Number(a.start) - Number(b.start))) {
+    check(basename(r) === "moodvec" && r.path.endsWith(".bin") && !paths.has(r.path));
+    check(r.start === next && Number.isSafeInteger(r.rows) && r.rows! > 0 &&
+      r.bytes === 32 + r.rows! * dim);
+    paths.add(r.path);
+    next += r.rows!;
+  }
+  check(next === n);
 }
 
 function validate(m: Manifest) {
@@ -49,20 +103,15 @@ function validate(m: Manifest) {
       Object.values(m.versions).filter(v => v.default).length !== 1) {
     throw new Error("Invalid model manifest");
   }
-  const mood = m.mood;
-  if (mood !== undefined && (
-    !mood || typeof mood !== "object" || !Number.isSafeInteger(mood.dim) || mood.dim <= 0 ||
-    !Number.isSafeInteger(mood.pca_dims) || mood.pca_dims < 0 ||
-    !mood.files || typeof mood.files !== "object" ||
-    Object.values(mood.files).some(group => !Array.isArray(group)))) {
-    throw new Error("Invalid model manifest");
-  }
   const records = [...m.catalogue.files, ...Object.values(m.versions).flatMap(
     v => Object.values(v.files).flat(),
   )];
-  if (records.some(record => !validRecord(record, modelPath)) ||
-      Object.values(mood?.files ?? {}).flat().some(record => !validRecord(record, moodPath))) {
+  if (records.some(record => !validRecord(record, modelPath))) {
     throw new Error("Invalid model file record");
+  }
+  if (m.mood !== undefined) {
+    if (!m.mood || typeof m.mood !== "object") throw new Error("Invalid mood manifest");
+    validateMood(m.mood, m.catalogue.n);
   }
   return m;
 }
@@ -94,6 +143,9 @@ export function createManifestClient(request: typeof fetch = (...args) => fetch(
 
   async function download(r: FileRecord, retry: boolean) {
     const res = await request(`/models/${r.path}`, retry ? { cache: "reload" } : {});
+    if (res.status === 404 || res.status === 410) {
+      throw new IntegrityError(`Missing release asset ${r.path}`);
+    }
     if (!res.ok) throw new Error(`${r.path} HTTP ${res.status}`);
     const buf = await res.arrayBuffer();
     if (buf.byteLength === r.bytes) {
@@ -104,7 +156,6 @@ export function createManifestClient(request: typeof fetch = (...args) => fetch(
     throw new IntegrityError(`Integrity check failed for ${r.path}`);
   }
 
-  /** Retry the same immutable file. A new release requires a whole-operation restart. */
   async function fetchVerified(record: FileRecord, pinned = owners.get(record), allowRefresh = true) {
     try {
       return await download(record, false);

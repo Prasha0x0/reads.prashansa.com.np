@@ -1,5 +1,8 @@
 import type { Profile, ProfileBook, Settings } from './types.ts';
 
+export interface Unmatched { title: string; author: string; reason: string }
+export interface ImportSummary { matched: number; unmatched: Unmatched[] }
+
 export const defaultSettings: Readonly<Settings> = Object.freeze({
   gems: 0, varied: 0, version: null, noExternal: false, theme: 'system',
 });
@@ -111,7 +114,14 @@ function cleanSettings(value: Partial<Settings>): Settings {
 
 export const loadProfile = () => ordered(() => read('profile', emptyProfile()));
 export const loadSettings = () => ordered(() => read<Settings>('settings', { ...defaultSettings }));
-export const saveProfile = (value: Profile) => ordered(() => write([['profile', value]]));
+export const loadImportSummary = () => ordered(() => read<ImportSummary | null>('importSummary', null));
+
+export function saveProfile(value: Profile, summary?: ImportSummary | null) {
+  const entries: [string, unknown][] = [['profile', value]];
+  if (summary !== undefined) entries.push(['importSummary', summary]);
+  return ordered(() => write(entries));
+}
+
 export const saveSettings = (value: Settings) => ordered(() => write([['settings', cleanSettings(value)]]));
 
 export function exportJSON(): Promise<string> {
@@ -122,7 +132,7 @@ export function exportJSON(): Promise<string> {
   }, null, 2));
 }
 
-export function importJSON(text: string): Promise<Profile> {
+export function importJSON(text: string, { keepSummary = false } = {}): Promise<Profile> {
   return ordered(async () => {
     const data = JSON.parse(text);
     if (data?.schema !== 1 || !Array.isArray(data.profile?.books) ||
@@ -132,7 +142,9 @@ export function importJSON(text: string): Promise<Profile> {
     const profile = mergeBooks(emptyProfile(), data.profile.books);
     profile.updated = data.profile.updated;
     const settings = cleanSettings(data.settings);
-    await write([['profile', profile], ['settings', settings]]);
+    const entries: [string, unknown][] = [['profile', profile], ['settings', settings]];
+    if (!keepSummary) entries.push(['importSummary', null]);
+    await write(entries);
     return profile;
   });
 }
@@ -184,8 +196,8 @@ async function deleteCaches() {
       channel.port1.close();
     }
   }
-  const names = (await caches.keys()).filter(name => name.startsWith('pustak-'));
-  await Promise.all(names.map(name => caches.delete(name)));
+  const names = await caches.keys();
+  await Promise.all(names.filter(name => name.startsWith('pustak-')).map(name => caches.delete(name)));
 }
 
 export function clearAll(): Promise<void> {
