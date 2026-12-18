@@ -26,6 +26,7 @@ import '../../styles/pages.css';
         <summary>Map controls</summary>
         <p id="map-help">Drag to pan. Scroll or pinch to zoom. Choose a cluster name to zoom
           to its books. With the map focused, use the arrow keys to pan and + or - to zoom.
+          Tab through cluster names to reveal crowded labels.
           Tap a point or press Enter to select a book.</p>
       </details>
       <h2 class="map-prompt">Find a title or tap a cluster</h2>
@@ -75,6 +76,40 @@ import '../../styles/pages.css';
     background: var(--card);
     color: var(--ink);
     border: 1px solid var(--edge);
+  }
+  pustak-map [data-labels] :global(button.map-cluster-target) {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: 100%;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    transform: none;
+    pointer-events: auto;
+  }
+  pustak-map [data-labels] :global(.map-cluster-target > span) {
+    padding: 4px 8px;
+    border: 1px solid var(--edge);
+    border-radius: .4rem;
+    background: var(--card);
+    color: var(--ink);
+    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  pustak-map [data-labels] :global(button.map-cluster-target[data-crowded]) {
+    transform: scale(0);
+    pointer-events: none;
+  }
+  pustak-map [data-labels] :global(button.map-cluster-target:focus) {
+    z-index: 2;
   }
   pustak-map [data-stage][data-static-only] {
     height: auto;

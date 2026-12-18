@@ -3,7 +3,7 @@ import type { MapReply } from '../workers/map-data.ts';
 import { loadProfile, loadSettings } from '../lib/profile.ts';
 import { fetchVerified, loadManifest } from '../lib/manifest.ts';
 import { lookup } from './catalogue.ts';
-import { placeLabels, type Cluster } from '../components/map/labels.ts';
+import { cleanLabel, placeLabels, type Cluster } from '../components/map/labels.ts';
 import { extent, toScreen, type View } from '../components/map/picking.ts';
 
 type RendererModule = typeof import('../components/map/renderer.ts');
@@ -143,7 +143,6 @@ class PustakMap extends HTMLElement {
       void import('../components/map/renderer.ts').then(module => {
         if (session.signal.aborted) return;
         this.startRenderer(version, session, gl, module, () => {
-          // Stop positioning the preview labels before the renderer takes over the layer.
           interactive = true;
           resize?.disconnect();
         }, zoomTo => {
@@ -165,7 +164,6 @@ class PustakMap extends HTMLElement {
     input.addEventListener('input', activate, options);
 
     const finishPreview = () => {
-      // Give the image a paint opportunity even on an automatically activated deep link.
       requestAnimationFrame(() => requestAnimationFrame(() => {
         if (session.signal.aborted) return;
         previewReady = true;
@@ -175,9 +173,12 @@ class PustakMap extends HTMLElement {
 
     void loadManifest().then(manifest => {
       if (session.signal.aborted) return;
-      const model = (version && manifest.versions[version]) ||
-        Object.values(manifest.versions).find(entry => entry?.default);
-      const png = model?.files.map_png?.[0] ?? model?.files.map?.find(file => file.path.endsWith('.png'));
+      const selected = version && manifest.versions[version] ? version :
+        (Object.keys(manifest.versions) as Version[]).find(key => manifest.versions[key]?.default);
+      const model = selected ? manifest.versions[selected] : undefined;
+      const png = model?.files.map_png?.[0] ?? model?.files.map?.find(file => file.path.endsWith('.png'))
+        ?? (model && [...Object.values(model.files).flat(), ...manifest.catalogue.files].find(file =>
+          file.path.startsWith(`${selected}/`) && /\/map(?:\.[a-f0-9]{10})?\.png$/.test(file.path)));
       if (png) {
         image.addEventListener('load', () => {
           image.hidden = false;
@@ -411,7 +412,10 @@ class PustakMap extends HTMLElement {
         }
       } else if (message.type === 'layout') {
         points = message.points;
-        for (const cluster of message.clusters) clusters.set(cluster.id, cluster);
+        for (const cluster of message.clusters) {
+          cluster.label = cleanLabel(cluster.label) || `Cluster ${cluster.id + 1}`;
+          clusters.set(cluster.id, cluster);
+        }
         const nearest = representatives(points, clusters);
         const zoomTo = (id: number) => {
           const cluster = clusters.get(id);
@@ -432,21 +436,33 @@ class PustakMap extends HTMLElement {
         }
         replacePreviewLabels();
         canvas.hidden = false;
-        if (layer.contains(document.activeElement)) canvas.focus({ preventScroll: true });
-        layer.replaceChildren();
+        const focused = layer.contains(document.activeElement)
+          ? (document.activeElement as HTMLElement).dataset.cluster : undefined;
+        if (focused !== undefined) canvas.focus({ preventScroll: true });
         const labels = placeLabels(layer, message.clusters, zoomTo);
         let drawn = false;
         const drawMap = () => {
           this.renderer?.destroy();
           this.renderer = renderMap(canvas, gl, message.points, {
-            draw(current, count, highlighted) {
+            draw: (current, count, highlighted) => {
               view = current;
-              labels(current);
+              const books: [number, number][] = [];
+              for (const book of this.profile?.books ?? []) {
+                const offset = book.id * 3;
+                if (offset < 0 || offset + 1 >= message.points.length) continue;
+                const [x, y] = toScreen(current, message.points[offset], message.points[offset + 1]);
+                books.push([x, y]);
+              }
+              labels(current, books);
               positionMarker();
               window.__pustakMap = { count, highlighted };
               if (!drawn) {
                 drawn = true;
                 firstDraw(zoomTo);
+                if (focused !== undefined && document.activeElement === canvas) {
+                  layer.querySelector<HTMLButtonElement>(`[data-cluster="${focused}"]`)
+                    ?.focus({ preventScroll: true });
+                }
               }
             },
             inspect, open: selectBook,
