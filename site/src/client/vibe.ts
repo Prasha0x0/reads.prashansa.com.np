@@ -12,8 +12,15 @@ type Encoded =
   | { type: 'vector'; vector: Float32Array }
   | { type: 'picks'; picks: Pick[]; empty: boolean; built: string };
 
+interface SubjectReply {
+  type: 'matches';
+  request: number;
+  matches: { id: number; label: string }[];
+}
+
 export class PustakVibe extends HTMLElement {
   private run?: AbortController;
+  private request = 0;
   private lifetime?: AbortController;
   private encoder?: Worker;
   private results: CatalogueRow[] = [];
@@ -75,9 +82,10 @@ export class PustakVibe extends HTMLElement {
   private appendPage() {
     const list = this.querySelector('ol')!;
     const start = list.childElementCount;
+    const rows = this.results.slice(start, start + PAGE_SIZE);
     const page = document.createDocumentFragment();
     let first: HTMLAnchorElement | undefined;
-    for (const row of this.results.slice(start, start + PAGE_SIZE)) {
+    for (const row of rows) {
       const { card, link } = bookCard(row);
       const item = document.createElement('li');
       item.append(card);
@@ -86,14 +94,33 @@ export class PustakVibe extends HTMLElement {
     }
     list.append(page);
     this.querySelector<HTMLButtonElement>('[data-more]')!.hidden = list.childElementCount >= this.results.length;
+    const books = rows.map(({ id, subjects }) => ({ id, subjects: subjects.slice(0, 8) }));
+    this.encoder?.postMessage({ type: 'subjects', request: this.request, books });
     return first;
+  }
+
+  private showMatches({ data }: MessageEvent<SubjectReply>) {
+    if (data.type !== 'matches' || data.request !== this.request || this.run?.signal.aborted) return;
+    for (const { id, label } of data.matches) {
+      const byline = this.querySelector(`article[data-id="${id}"] .pick-meta`);
+      if (!byline) continue;
+      const line = document.createElement('p');
+      line.className = 'mood-subject';
+      line.dir = 'auto';
+      line.textContent = `Matches “${label}”`;
+      byline.after(line);
+    }
   }
 
   private encode(
     text: string, version: Version, exclude: number[], signal: AbortSignal,
   ): Promise<Encoded> {
     signal.throwIfAborted();
-    const worker = this.encoder ??= new Worker(new URL('../workers/query.ts', import.meta.url), { type: 'module' });
+    if (!this.encoder) {
+      this.encoder = new Worker(new URL('../workers/query.ts', import.meta.url), { type: 'module' });
+      this.encoder.addEventListener('message', event => this.showMatches(event));
+    }
+    const worker = this.encoder;
     return new Promise((resolve, reject) => {
       const listeners = new AbortController();
       const options = { signal: listeners.signal };
@@ -114,7 +141,7 @@ export class PustakVibe extends HTMLElement {
       const failed = () => fail(new Error('Mood search could not load. Try again.'));
       worker.addEventListener('error', failed, options);
       worker.addEventListener('messageerror', failed, options);
-      try { worker.postMessage({ type: 'encode', text, version, exclude, k: 20 }); }
+      try { worker.postMessage({ type: 'encode', request: this.request, text, version, exclude, k: 20 }); }
       catch (error) { fail(error); }
     });
   }
@@ -122,6 +149,7 @@ export class PustakVibe extends HTMLElement {
   async search(text: string) {
     this.run?.abort();
     this.run = new AbortController();
+    this.request++;
     const { signal } = this.run;
     const status = this.querySelector<HTMLElement>('[role=status]')!;
     this.clearResults();

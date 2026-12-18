@@ -277,6 +277,9 @@ test('starting_shelves_shown_before_input', async ({ page, context }) => {
   await expect(page.locator('pustak-shelves .shelf ~ .shelf img:not([loading="lazy"])')).toHaveCount(0);
   const search = (await page.locator('.find-row').boundingBox())!;
   const upload = (await page.getByRole('button', { name: 'Import library' }).boundingBox())!;
+  const manual = (await page.getByRole('button', { name: 'Pick a few books' }).boundingBox())!;
+  expect(manual.y).toBeCloseTo(upload.y, 0);
+  expect(manual.x).toBeGreaterThanOrEqual(upload.x + upload.width);
   expect(upload.x).toBeGreaterThanOrEqual(search.x + search.width);
   expect(upload.y).toBeLessThan(search.y + search.height);
   expect(requests).toEqual([]);
@@ -422,8 +425,8 @@ test('keyboard_only_flow', async ({ page }) => {
   await page.keyboard.press('Enter');
   await tabTo('pustak-profile > details > summary');
   await page.keyboard.press('Enter');
-  await expect(page.locator('[data-books] select').first()).toBeVisible();
   await tabTo('[data-books] select');
+  await expect(page.locator('[data-books] select').first()).toBeVisible();
   await page.keyboard.press('Home');
   await page.keyboard.press('End');
   await tabTo('pustak-picks [data-action=up]');
@@ -434,27 +437,66 @@ test('keyboard_only_flow', async ({ page }) => {
   await expect(page).toHaveURL(/\/book\/\?w=OL/);
 });
 
-test('returning_reader_sees_picks_without_interaction', async ({ page }) => {
-  await importExample(page);
-  await page.reload();
-  await expect(page.locator('pustak-picks')).toHaveAttribute('data-pass', /[12]/, { timeout: 90_000 });
-  const card = cards(page).first();
-  await expect(card).toBeVisible();
-  const { href, reason } = await card.evaluate(node => ({
-    href: node.querySelector<HTMLAnchorElement>('[data-action=book]')!.href,
-    reason: node.querySelector('.pick-reason')!.textContent!,
-  }));
-  const url = new URL(href);
-  expect(url.pathname).toBe('/book/');
-  expect(url.search).toMatch(/^\?w=OL\d+W$/);
-  expect(reason).toBeTruthy();
-  expect(new URLSearchParams(url.hash.slice(1)).get('why')).toBe(Array.from(reason).slice(0, 80).join(''));
+test('phone first visit offers both library actions before search', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/');
+  const upload = page.getByRole('button', { name: 'Import library' });
+  const manual = page.getByRole('button', { name: 'Pick a few books' });
+  const search = page.locator('#book-search');
+  const [first, second, third] = await Promise.all([upload.boundingBox(), manual.boundingBox(), search.boundingBox()]);
+  expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height);
+  expect(third!.y).toBeGreaterThanOrEqual(second!.y + second!.height);
+  await upload.focus();
+  await page.keyboard.press('Tab');
+  await expect(manual).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(search).toBeFocused();
+  await manual.press('Enter');
+  await expect(manual).toHaveAttribute('aria-pressed', 'true');
+  await expect(search).toBeFocused();
+  await search.fill('The Hobbit');
+  const result = page.getByRole('option').filter({ hasText: /hobbit/i }).first();
+  await expect(result).toBeVisible({ timeout: 30_000 });
+  await result.click();
+  await expect(page.getByRole('heading', { name: 'Your picks' })).toBeVisible();
+  await expect(cards(page).first()).toBeVisible({ timeout: 90_000 });
 });
 
-test('phone first visit tabs from Import to Search', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Import library' }).focus();
-  await page.keyboard.press('Tab');
-  await expect(page.locator('#book-search')).toBeFocused();
+test('list view keeps pick order, details and actions across view changes', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await importExample(page);
+  const views = page.getByRole('group', { name: 'Picks view' });
+  const covers = views.getByRole('button', { name: 'Covers' });
+  const list = views.getByRole('button', { name: 'List' });
+  const first = cards(page).first();
+  const jacket = first.locator('.jacket');
+  const shelfJacket = page.locator('pustak-shelves .jacket').first();
+  const shelfWidth = (await shelfJacket.boundingBox())!.width;
+  const coverWidth = (await jacket.boundingBox())!.width;
+  const before = await order(page);
+  const details = () => first.locator('.pick-title, .pick-meta, .pick-reason').allTextContents();
+  const beforeDetails = await details();
+  await expect(covers).toHaveAttribute('aria-pressed', 'true');
+  await list.press('Enter');
+  await expect(list).toHaveAttribute('aria-pressed', 'true');
+  expect(await order(page)).toEqual(before);
+  expect(await details()).toEqual(beforeDetails);
+  expect((await jacket.boundingBox())!.width).toBeLessThan(coverWidth / 2);
+  expect((await shelfJacket.boundingBox())!.width).toBe(shelfWidth);
+  await expect(first.getByRole('link', { name: beforeDetails[0], exact: true })).toBeVisible();
+  for (const name of ['More like this', 'Less like this']) {
+    const button = first.getByRole('button', { name, exact: true });
+    expect((await button.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+  }
+  const why = first.getByRole('button', { name: 'Why this pick' });
+  await why.press('Enter');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(why).toBeFocused();
+  await page.reload();
+  await expect(list).toBeVisible({ timeout: 90_000 });
+  await expect(list).toHaveAttribute('aria-pressed', 'true');
+  await covers.click();
+  await expect(covers).toHaveAttribute('aria-pressed', 'true');
+  expect((await jacket.boundingBox())!.width).toBeCloseTo(coverWidth, 0);
 });

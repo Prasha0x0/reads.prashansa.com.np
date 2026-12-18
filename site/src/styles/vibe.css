@@ -38,3 +38,4 @@ pustak-vibe .picks-grid {
 
 pustak-vibe .picks-grid li { min-width: 0; overflow-wrap: anywhere; }
 pustak-vibe .picks-grid article { display: block; }
+.mood-subject { margin-block-start: .25rem; font-size: var(--small); line-height: 1.4; }

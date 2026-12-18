@@ -65,7 +65,7 @@ class PustakSearch extends HTMLElement {
       input.setAttribute('aria-expanded', 'false');
     }
 
-    function choose(index: number) {
+    const choose = (index: number) => {
       if (offer && index === matches.length) {
         const text = input.value.trim();
         close();
@@ -81,17 +81,30 @@ class PustakSearch extends HTMLElement {
       const row = matches[index];
       if (!row) return;
       close();
-      chosen = row;
       input.value = row.title;
+      status.textContent = '';
+
+      if (this.dataset.mode === 'pick') {
+        const selection = new CustomEvent('pustak:open-book', {
+          bubbles: true, cancelable: true, detail: { id: row.id },
+        });
+        if (!this.dispatchEvent(selection)) {
+          chosen = undefined;
+          actions.hidden = true;
+          input.select();
+          return;
+        }
+      }
+
+      chosen = row;
       selected.textContent = row.title;
       const open = bookLink(row);
       open.textContent = 'Open';
       actions.replaceChildren(selected, add, open);
       actions.hidden = false;
       add.disabled = false;
-      status.textContent = '';
       add.focus();
-    }
+    };
 
     function highlight(index: number) {
       active = index;
