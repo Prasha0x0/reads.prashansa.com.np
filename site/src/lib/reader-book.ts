@@ -25,21 +25,39 @@ function blocks(value: unknown): value is ReaderBlock[] {
   });
 }
 
-function validBook(value: unknown, work: string): value is ReaderBook {
+type GutenbergSource = {
+  name: 'Project Gutenberg';
+  ebook: number;
+  url: string;
+  license: string;
+};
+
+type Edition = Omit<ReaderBook, 'source'> & {
+  source: ReaderBook['source'] | GutenbergSource;
+};
+
+function validSource(source: unknown): boolean {
+  if (!object(source) || !label(source.license) || !label(source.url)) return false;
+  if (source.name === 'Project Gutenberg') {
+    return typeof source.ebook === 'number' && Number.isSafeInteger(source.ebook) &&
+      source.ebook > 0 && source.url === `https://www.gutenberg.org/ebooks/${source.ebook}`;
+  }
+  return source.name === 'Standard Ebooks' &&
+    /^https:\/\/standardebooks\.org\/ebooks\/(?:[a-z0-9-]+\/)+[a-z0-9-]+$/.test(source.url) &&
+    label(source.repo) && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(source.repo) &&
+    label(source.commit) && /^[a-f0-9]{40}$/.test(source.commit);
+}
+
+function validBook(value: unknown, work: string): value is Edition {
   if (!object(value) || value.schema !== 1 || value.work !== work ||
-      !label(value.title) || !label(value.language) ||
+      !label(value.title) || !label(value.language) || !validSource(value.source) ||
       !Array.isArray(value.authors) || !value.authors.every(label)) return false;
-  const source = value.source;
-  if (!object(source) || source.name !== 'Standard Ebooks' || !label(source.license) ||
-      !label(source.url) || !/^https:\/\/standardebooks\.org\/ebooks\/(?:[a-z0-9-]+\/)+[a-z0-9-]+$/.test(source.url) ||
-      !label(source.repo) || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(source.repo) ||
-      !label(source.commit) || !/^[a-f0-9]{40}$/.test(source.commit)) return false;
   return Array.isArray(value.chapters) && value.chapters.length > 0 &&
     value.chapters.every(c => object(c) && label(c.id) && label(c.title) && blocks(c.blocks)) &&
     object(value.end) && blocks(value.end.colophon) && blocks(value.end.uncopyright);
 }
 
-export function decodeBook(bytes: ArrayBuffer, work: string): ReaderBook {
+export function decodeBook(bytes: ArrayBuffer, work: string): Edition {
   const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   if (!validBook(value, work)) throw new Error('Invalid edition');
   return value;
@@ -71,7 +89,22 @@ export function renderBlocks(blocks: ReaderBlock[]): DocumentFragment {
       fragment.append(stanza);
     } else {
       const element = document.createElement(block.t === 'quote' ? 'blockquote' : block.t);
-      if (block.t !== 'hr') appendRuns(element, block.runs);
+      if (block.t !== 'hr') {
+        for (const run of block.runs) {
+          const source = run.s.match(
+            /^(Pustak removed the Project Gutenberg licence and references as the Project Gutenberg licence allows\. Source edition: )(https:\/\/www\.gutenberg\.org\/ebooks\/[1-9]\d*)$/,
+          );
+          if (source) {
+            element.append(document.createTextNode(source[1]));
+            const link = document.createElement('a');
+            link.href = source[2];
+            link.textContent = source[2];
+            element.append(link);
+          } else {
+            appendRuns(element, [run]);
+          }
+        }
+      }
       fragment.append(element);
     }
   }

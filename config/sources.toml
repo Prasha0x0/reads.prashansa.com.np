@@ -81,3 +81,7 @@ organization = "https://github.com/standardebooks"
 inventory = "https://api.github.com/orgs/standardebooks/repos"
 pins = "data/proc/reader-editions.parquet"
 access_checked = "2026-12-18"
+
+[reader.gutenberg]
+mirrors = ["https://aleph.pglaf.org/"]
+access_checked = "2026-12-18"
