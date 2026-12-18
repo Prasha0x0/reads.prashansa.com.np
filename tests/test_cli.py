@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sys
 from types import ModuleType
 
@@ -15,13 +16,15 @@ runner = CliRunner()
 def test_help_lists_every_subcommand() -> None:
     result = runner.invoke(app, ["--help"], terminal_width=120)
     assert result.exit_code == 0, result.output
+    # CI terminals get coloured output; compare the plain words.
+    words = re.sub(r"\x1b\[[0-9;]*m", "", result.output).split()
     commands = (
         "fetch catalogue interactions splits diagnostics evaluate tune train-encoder embed "
         "hybrid query bandit-sim layout export-site check-site scoreboard charts "
         "site-measure-import release version"
     ).split()
     for command in commands:
-        assert command in result.output.split()
+        assert command in words
 
 
 def test_missing_module(monkeypatch: pytest.MonkeyPatch) -> None:

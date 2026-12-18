@@ -101,6 +101,7 @@ def test_make_pairs_deterministic() -> None:
 
 
 def test_hard_negative_filter_same_author() -> None:
+    pytest.importorskip("torch")
     # Items 0 and 4 have three shared readers, even after limiting the pair frame.
     split = _split([[5, 5, 4, 4, 4, 0]] * 3 + [[0, 0, 0, 0, 0, 5]], users=4)
     cat = pl.DataFrame({
