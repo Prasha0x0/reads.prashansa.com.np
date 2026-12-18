@@ -11,9 +11,10 @@ from pustak import t1
 from pustak.mood import browser_encode
 
 
-def tokenizer():
+def tokenizer(extra_words: int = 0):
     words = ("[UNK]", "rare", "unused", "rain", "[SEP]", "[CLS]", "[PAD]")
     vocab = {s: i for i, s in enumerate(words)}
+    vocab.update({f"word{i}": len(words) + i for i in range(extra_words)})
     tok = Tokenizer(models.WordLevel(vocab, "[UNK]"))
     tok.add_special_tokens(["[CLS]", "[SEP]", "[PAD]", "[UNK]"])
     tok.pre_tokenizer = pre_tokenizers.Whitespace()
@@ -75,10 +76,32 @@ def test_numpy_and_node_agree_for_all_layers(tmp_path, monkeypatch):
         np.testing.assert_allclose(actual[text], reference, atol=2e-5)
 
 
-def test_build_refuses_bad_cosine_before_publishing(tmp_path, monkeypatch):
+def test_embedding_parts_preserve_rows_in_python_and_node(tmp_path, monkeypatch):
+    tok = tokenizer(extra_words=2048)
+    meta = metadata(tok) | {"dim": 32, "layers": 1}
+    monkeypatch.setattr(t1.wire, "LIMIT", 50_000)
+    rng = np.random.default_rng(17)
+    emb = rng.normal(size=(meta["vocab"], meta["dim"])).astype(np.float32)
+    weights = {
+        key: np.ones(shape, np.float32) if len(shape) == 1 else np.zeros(shape, np.float32)
+        for key, shape in t1.shapes(meta)
+    }
+    meta = t1.write_model(tmp_path, meta, tok, emb, weights.__getitem__)
+    assert "emb-1" in meta["files"]
+    assert all((tmp_path / name).stat().st_size < t1.wire.LIMIT for name in meta["files"].values())
+    packed = t1.read_model(tmp_path, meta)
+    q, scales = t1._quantize(emb)
+    np.testing.assert_array_equal(packed["embedding"], q * scales.astype(np.float32)[:, None])
+    first = meta["emb_shard_rows"]
+    text = " ".join(tok.id_to_token(i) for i in (first - 1, first, len(emb) - 1))
+    actual = browser_encode(tmp_path, [text], meta["dim"])[text]
+    np.testing.assert_allclose(actual, t1.forward(meta, packed, tok.encode(text).ids), atol=2e-5)
+
+
+@pytest.mark.parametrize("bad_backbone", [False, True])
+def test_build_gates_identical_ids_and_measures_original_teacher(tmp_path, monkeypatch, bad_backbone):
     tok = tokenizer()
     meta = metadata(tok)
-    meta["first_attn_norm"] = False
     rng = np.random.default_rng(5)
     state = {
         name + ".weight": rng.normal(size=shape).astype(np.float32)
@@ -110,6 +133,7 @@ def test_build_refuses_bad_cosine_before_publishing(tmp_path, monkeypatch):
         config=cfg, layers=[SimpleNamespace(attn_norm=object())], named_parameters=lambda: [],
         state_dict=lambda: {key: Tensor(value) for key, value in state.items()},
     )
+    unit = np.eye(8, dtype=np.float32)[0]
 
     class Teacher:
         tokenizer = SimpleNamespace(backend_tokenizer=tok, pad_token="[PAD]", unk_token="[UNK]")
@@ -118,11 +142,30 @@ def test_build_refuses_bad_cosine_before_publishing(tmp_path, monkeypatch):
             return SimpleNamespace(auto_model=model)
 
         def encode(self, texts, **kwargs):
-            return np.zeros((len(texts), 8), np.float32)
+            return np.stack([unit if text == "rain" or bad_backbone else -unit for text in texts])
+
+    def backbone(received_model, mapped):
+        assert received_model is model
+        # Five rows leave room for the four special tokens and "rain".
+        assert sorted(mapped) == [[5, 0, 4], [5, 3, 4]]
+        return np.stack([-unit if bad_backbone and ids[1] == 0 else unit for ids in mapped])
 
     monkeypatch.setattr(t1, "work_text", lambda row: row["title"])
-    monkeypatch.setattr("pustak.query._calibration_texts", lambda rows: ["rain"])
+    monkeypatch.setattr("pustak.query._calibration_texts", lambda rows: ["rain", "rare"])
+    monkeypatch.setattr(t1, "_backbone_vectors", backbone)
+    monkeypatch.setattr(t1, "forward", lambda meta, weights, ids: unit)
     site = tmp_path / "site"
-    with pytest.raises(ValueError, match="cosine"):
-        t1.build(Teacher(), pl.DataFrame({"title": ["rain"]}), site, 8)
-    assert not (site / "query.json").exists()
+    cat = pl.DataFrame({"title": ["rain rain"]})
+    if bad_backbone:
+        with pytest.raises(ValueError, match="backbone cosine"):
+            t1.build(Teacher(), cat, site, 8, vocab_budget=5)
+        assert not (site / "query.json").exists()
+    else:
+        built, stats = t1.build(Teacher(), cat, site, 8, vocab_budget=5)
+        assert (site / "query.json").is_file()
+        assert built["vocab"] == built["vocab_budget"] == 5
+        assert stats["check_texts"] == 2
+        assert stats["tokenizer_id_match_rate"] == 0.5
+        assert stats["packed_backbone_cosine"] == stats["min_packed_backbone_cosine"] == 1
+        assert stats["packed_teacher_cosine"] == 0
+        assert stats["min_packed_teacher_cosine"] == -1

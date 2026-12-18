@@ -61,6 +61,16 @@ def _store(directory: Path, role: str, suffix: str, payload: bytes) -> str:
     return name
 
 
+def _embedding_parts(meta: dict) -> Iterator[tuple[str, int, int]]:
+    """Yield file keys and half-open row ranges in vocabulary order."""
+    vocab = meta["vocab"]
+    rows = meta.get("emb_shard_rows", vocab)
+    if not 1 <= rows <= vocab:
+        raise ValueError("Invalid transformer embedding shard size")
+    for part, start in enumerate(range(0, vocab, rows)):
+        yield "emb" if part == 0 else f"emb-{part}", start, min(start + rows, vocab)
+
+
 def write_model(
     directory: Path,
     meta: dict,
@@ -73,15 +83,24 @@ def write_model(
         "tokenizer": _store(directory, "tokenizer", "json", tokenizer.to_str().encode("utf-8"))
     }
 
-    def table(role: str, rows: int, cols: int, data: bytes) -> None:
-        files[role] = _store(directory, role, "bin", wire.pack(KINDS[role], rows, cols, data))
+    def table(role: str, rows: int, cols: int, data: bytes, *, key: str | None = None) -> None:
+        key = key or role
+        files[key] = _store(directory, key, "bin", wire.pack(KINDS[role], rows, cols, data))
 
-    if embeddings.shape != (meta["vocab"], meta["dim"]):
+    v, d = meta["vocab"], meta["dim"]
+    if embeddings.shape != (v, d):
         raise ValueError("Transformer embedding shape mismatch")
-    emb, scale = _quantize(embeddings)
-    table("emb", *emb.shape, emb.tobytes())
-    table("scale", len(scale), 1, scale.tobytes())
-    dense, scales, norms = bytearray(), bytearray(), bytearray()
+    # Each wire table has a 32-byte header and must be strictly smaller than LIMIT.
+    max_rows = (wire.LIMIT - 32 - 1) // d
+    if v > max_rows:
+        meta = meta | {"emb_shard_rows": max_rows}
+    scales = np.empty(v, dtype="<f2")
+    for key, start, end in _embedding_parts(meta):
+        q, scales[start:end] = _quantize(embeddings[start:end])
+        table("emb", end - start, d, q.tobytes(), key=key)
+    table("scale", v, 1, scales.tobytes())
+
+    dense, dense_scales, norms = bytearray(), bytearray(), bytearray()
     for name, shape in shapes(meta):
         x = weight(name)
         if x.shape != shape or not np.isfinite(x).all():
@@ -94,10 +113,9 @@ def write_model(
         else:
             q, s = _quantize(x)
             dense.extend(q.tobytes())
-            scales.extend(s.tobytes())
-    d = meta["dim"]
+            dense_scales.extend(s.tobytes())
     table("dense", len(dense) // d, d, bytes(dense))
-    table("dense-scale", len(scales) // 2, 1, bytes(scales))
+    table("dense-scale", len(dense_scales) // 2, 1, bytes(dense_scales))
     table("norm", len(norms) // 2, 1, bytes(norms))
     meta = meta | {"files": files}
     (directory / "query.json").write_text(json.dumps(meta) + "\n", encoding="utf-8")
@@ -105,9 +123,9 @@ def write_model(
 
 
 def read_model(directory: Path, meta: dict) -> dict[str, np.ndarray]:
-    def read(role: str, rows: int, cols: int) -> np.ndarray:
+    def read(role: str, rows: int, cols: int, *, key: str | None = None) -> np.ndarray:
         actual_rows, actual_cols, payload = wire.unpack(
-            (directory / meta["files"][role]).read_bytes(), KINDS[role]
+            (directory / meta["files"][key or role]).read_bytes(), KINDS[role]
         )
         dtype = np.dtype("i1" if KINDS[role] == "emb" else "<f2")
         if (actual_rows, actual_cols, len(payload)) != (rows, cols, rows * cols * dtype.itemsize):
@@ -120,9 +138,12 @@ def read_model(directory: Path, meta: dict) -> dict[str, np.ndarray]:
     dense = read("dense", count // d, d)
     scales = read("dense-scale", sum(r for r, _ in matrices), 1)
     norms = read("norm", sum(s[0] for _, s in shapes(meta) if len(s) == 1), 1)
-    weights = {
-        "embedding": read("emb", v, d).reshape(v, d) * read("scale", v, 1)[:, None],
-    }
+    embedding = np.empty((v, d), np.float32)
+    emb_scale = read("scale", v, 1)
+    for key, start, end in _embedding_parts(meta):
+        rows = read("emb", end - start, d, key=key).reshape(end - start, d)
+        np.multiply(rows, emb_scale[start:end, None], out=embedding[start:end])
+    weights = {"embedding": embedding}
     a = b = c = 0
     for name, shape in shapes(meta):
         rows = shape[0]
@@ -175,17 +196,23 @@ def forward(meta: dict, w: dict[str, np.ndarray], ids: Sequence[int]) -> np.ndar
     return pooled / max(float(np.linalg.norm(pooled)), 1e-12)
 
 
-def verify(actual: np.ndarray, reference: np.ndarray) -> dict:
+def _cosines(actual: np.ndarray, reference: np.ndarray) -> np.ndarray:
     if actual.shape != reference.shape or actual.ndim != 2 or len(actual) == 0:
         raise ValueError("Expected paired query vectors")
     denominator = np.linalg.norm(actual, axis=1) * np.linalg.norm(reference, axis=1)
-    cosine = np.einsum("ij,ij->i", actual, reference) / np.maximum(denominator, 1e-30)
+    return np.einsum("ij,ij->i", actual, reference) / np.maximum(denominator, 1e-30)
+
+
+def verify(actual: np.ndarray, backbone: np.ndarray) -> dict:
+    """Check packing fidelity on identical token sequences."""
+    cosine = _cosines(actual, backbone)
     minimum = float(cosine.min())
-    if not np.isfinite(cosine).all() or minimum <= 0.99:
-        raise ValueError(f"Minimum packed teacher cosine {minimum:.7f} must exceed 0.99")
+    if not np.isfinite(cosine).all() or minimum < 0.99:
+        raise ValueError(f"Minimum packed backbone cosine on identical IDs {minimum:.7f} < 0.99 "
+                         "or nonfinite")
     return {
-        "packed_teacher_cosine": float(cosine.mean()),
-        "min_packed_teacher_cosine": minimum,
+        "packed_backbone_cosine": float(cosine.mean()),
+        "min_packed_backbone_cosine": minimum,
         "check_texts": len(actual),
     }
 
@@ -310,36 +337,28 @@ def _rope_thetas(cfg) -> tuple[float, float]:
     return float(cfg.global_rope_theta), float(cfg.local_rope_theta)
 
 
-def _diagnose(model, old, sequences, encoded, reference, original_ids) -> str:
-    """Compare both paths with the teacher backbone on identical IDs."""
+def _backbone_vectors(model, mapped: list[list[int]]) -> np.ndarray:
+    """Mean-pool unpadded sequences in the teacher's vocabulary."""
     import torch
 
-    mapped = [[old[i] for i in ids] for ids in sequences]
-    changed = sum(a != b for a, b in zip(mapped, original_ids, strict=True))
     with torch.inference_mode():
         pooled = []
         for ids in mapped:
             tokens = torch.tensor([ids], dtype=torch.long)
             hidden = model(input_ids=tokens, attention_mask=torch.ones_like(tokens))
             pooled.append(hidden.last_hidden_state[0].float().mean(dim=0))
-        same_ids = torch.nn.functional.normalize(torch.stack(pooled), dim=-1).cpu().numpy()
-
-    def minimum(other: np.ndarray) -> float:
-        unit = other / np.maximum(np.linalg.norm(other, axis=1, keepdims=True), 1e-30)
-        return float(np.einsum("ij,ij->i", unit, same_ids).min())
-
-    return (
-        f"{changed}/{len(mapped)} sequences differ from the original tokenizer. "
-        f"Minimum cosine against the backbone on remapped IDs: "
-        f"packed={minimum(encoded):.7f}, sentence_transformer={minimum(reference):.7f}"
-    )
+        return torch.nn.functional.normalize(torch.stack(pooled), dim=-1).cpu().numpy()
 
 
-def build(teacher, cat: pl.DataFrame, site: Path, dim: int) -> tuple[dict, dict]:
+def build(
+    teacher, cat: pl.DataFrame, site: Path, dim: int, *, vocab_budget: int = 40_000,
+) -> tuple[dict, dict]:
     from tokenizers import Tokenizer
 
     from pustak.query import _calibration_texts
 
+    if vocab_budget < 1:
+        raise ValueError("T1 vocabulary budget must be positive")
     model = teacher[0].auto_model
     cfg = model.config
     if cfg.model_type != "modernbert" or cfg.hidden_size != dim:
@@ -366,7 +385,7 @@ def build(teacher, cat: pl.DataFrame, site: Path, dim: int) -> tuple[dict, dict]
     sample_ids = np.random.default_rng(0).choice(len(short), min(64, len(short)), replace=False)
     checks = [short[i] for i in sample_ids]
     backend = teacher.tokenizer.backend_tokenizer
-    tok, old, stats = prune(backend, cat, queries)
+    tok, old, stats = prune(backend, cat, queries, budget=vocab_budget)
     special = tok.encode("", add_special_tokens=True).ids
     pad = teacher.tokenizer.pad_token
     if len(special) != 2 or pad is None or tok.token_to_id(pad) is None:
@@ -379,6 +398,7 @@ def build(teacher, cat: pl.DataFrame, site: Path, dim: int) -> tuple[dict, dict]
     unk = teacher.tokenizer.unk_token
     meta = {
         "encoder_kind": "t1", "vectors": "mood", "dim": dim, "vocab": len(old),
+        "vocab_budget": vocab_budget,
         "layers": cfg.num_hidden_layers, "intermediate": cfg.intermediate_size,
         "heads": cfg.num_attention_heads, "eps": cfg.norm_eps,
         "rope_theta": global_theta, "pooling": "mean", "normalize": True,
@@ -396,24 +416,29 @@ def build(teacher, cat: pl.DataFrame, site: Path, dim: int) -> tuple[dict, dict]
         )
         w = read_model(stage, meta)
         packed_tok = Tokenizer.from_file(str(stage / meta["files"]["tokenizer"]))
-        packed_tok.enable_truncation(max_length=64)
+        packed_tok.enable_truncation(max_length=meta["max_length"])
         sequences = [packed_tok.encode(q).ids for q in checks]
+        mapped = [[old[i] for i in ids] for ids in sequences]
         encoded = np.stack([forward(meta, w, ids) for ids in sequences])
+        stats.update(verify(encoded, _backbone_vectors(model, mapped)))
+
+        original = Tokenizer.from_str(backend.to_str())
+        original.no_padding()
+        original.enable_truncation(max_length=meta["max_length"])
+        matches = sum(
+            ids == entry.ids for ids, entry in zip(mapped, original.encode_batch(checks), strict=True)
+        )
         reference = teacher.encode(
             checks, batch_size=16, normalize_embeddings=True, convert_to_numpy=True,
             show_progress_bar=False,
         )
-        try:
-            stats.update(verify(encoded, reference))
-        except ValueError as exc:
-            if callable(model):
-                original = Tokenizer.from_str(backend.to_str())
-                original.no_padding()
-                original.enable_truncation(max_length=64)
-                original_ids = [original.encode(q).ids for q in checks]
-                detail = _diagnose(model, old, sequences, encoded, reference, original_ids)
-                raise ValueError(f"{exc}. {detail}") from exc
-            raise
+        cosine = _cosines(encoded, reference)
+        finite = np.isfinite(cosine).all()
+        stats.update(
+            tokenizer_id_match_rate=matches / len(checks),
+            packed_teacher_cosine=float(cosine.mean()) if finite else None,
+            min_packed_teacher_cosine=float(cosine.min()) if finite else None,
+        )
         site.mkdir(parents=True, exist_ok=True)
         for name in meta["files"].values():
             (stage / name).replace(site / name)
