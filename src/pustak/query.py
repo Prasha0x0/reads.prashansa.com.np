@@ -37,7 +37,8 @@ _LATIN = (
     r"\uab30-\uab5a\uab5c-\uab64\uab66-\uab69"
 )
 LATIN_DEVANAGARI = rf"^(?:##|▁)?[{_LATIN}\u0900-\u097f]+$"
-SHIPPED_VARIANT = "q1-40k"
+SHIPPED_VARIANT = "q4"
+VARIANTS = ("q1-40k", "q1-50k", "q2", "q3", "q4")
 SHIPPED_VECTORS = MOOD
 PCA_DIMS = 128
 PCA_SEED = 0
@@ -727,7 +728,7 @@ def cli_query(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="pustak query")
     parser.add_argument("--track", choices=("open", "goodreads"))
     parser.add_argument(
-        "--variant", choices=("q1-40k", "q1-50k", "q2", "q3", "q4"), required=True,
+        "--variant", choices=VARIANTS, required=True,
     )
     parser.add_argument("--vectors", choices=QUERY_SOURCES)
     parser.add_argument("--build", action="store_true")

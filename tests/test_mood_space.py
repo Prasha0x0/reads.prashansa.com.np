@@ -254,7 +254,7 @@ def test_simultaneous_projection_writes_publish_one_complete_archive(tmp_path, m
 
 def test_site_tokenizer_weights_and_unknown_ids(inputs):
     _mood_inputs(width=2, dims=0)
-    site = query_dir("", MOOD, SHIPPED_VARIANT) / "site"
+    site = query_dir("open", MOOD, SHIPPED_VARIANT) / "site"
     meta = json.loads((site / "query.json").read_bytes())
     meta["normalize"] = False
     meta["files"]["weights"] = "weights.bin"

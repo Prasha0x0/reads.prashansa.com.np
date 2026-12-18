@@ -24,7 +24,7 @@ from pustak.cf import latest_tune_run, load_S
 from pustak.encoder import quantize_int8
 from pustak.fusion import log_popularity
 from pustak.mood import QUANTIZATION, load_pca, mood_parts, vector_digest
-from pustak.query import SHIPPED_VARIANT, export_query_files, query_dir
+from pustak.query import SHIPPED_VARIANT, VARIANTS, export_query_files, query_dir
 from pustak.runs import iter_runs, start_run
 from pustak.text import norm_author, norm_title
 from pustak.vectors import MOOD, vector_path
@@ -350,7 +350,7 @@ def _query(
     parent = paths.ART / "query"
     choices = sorted(p for p in parent.glob(f"{track}-*") if p.is_dir())
     if variant:
-        if variant not in ("q1-40k", "q1-50k", "q2"):
+        if variant not in VARIANTS:
             raise ValueError(f"Unknown query variant {variant}")
         model = parent / f"{track}-{variant}"
     elif len(choices) == 1:
@@ -416,9 +416,12 @@ def _mood_variant(records: list[dict], options: dict) -> tuple[str, dict | None]
 def _mood(root: Path, n: int, options: dict, scratch: Path, records: list[dict]) -> dict | None:
     """Write one mood space for all versions when its inputs exist."""
     variant, run = _mood_variant(records, options)
-    if variant not in ("q1-40k", "q1-50k", "q2"):
+    if variant not in VARIANTS:
         raise ValueError(f"Unknown query variant {variant}")
-    model = query_dir("", MOOD, variant)
+    # q3 and q4 hold out the evaluation subjects of one track, so each track has its own encoder.
+    # Ship the encoder of the track that the shipped run measured (the default site version).
+    track = options.get("track") or (run["config"].get("track") if run else None) or "goodreads"
+    model = query_dir(track, MOOD, variant)
     source = vector_path("", MOOD)
     if not source.is_file() and not model.is_dir():
         print("No mood space. Each version keeps its own query files.")

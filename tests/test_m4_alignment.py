@@ -8,7 +8,14 @@ import pytest
 tokenizers = pytest.importorskip("tokenizers")
 Tokenizer, models = tokenizers.Tokenizer, tokenizers.models
 
-from pustak.query import _fit_map, _normalize, _prune_tokenizer, _run_config
+from pustak.query import (
+    SHIPPED_VARIANT,
+    VARIANTS,
+    _fit_map,
+    _normalize,
+    _prune_tokenizer,
+    _run_config,
+)
 
 
 def test_alignment_transfers_to_token_rows():
@@ -44,9 +51,11 @@ def test_pruning_retains_ancestors_and_row_identity():
 def test_only_shipped_evaluations_are_marked():
     source = {"vectors": "finetuned"}
     for track in ("open", "goodreads"):
-        for model in ("q1-40k", "q1-50k", "q2", "teacher"):
+        for model in (*VARIANTS, "teacher"):
             config = _run_config(source, track, model, "finetuned", queries="subject-en")
             assert config["track"] == track
-            assert config["shipped"] is (model == "q1-40k")
-        assert not _run_config(source, track, "q1-40k", "base", queries="subject-en")["shipped"]
-        assert not _run_config(source, track, "q1-40k", "finetuned", stage="build")["shipped"]
+            assert config["shipped"] is (model == SHIPPED_VARIANT)
+        assert not _run_config(source, track, SHIPPED_VARIANT, "base", queries="subject-en")["shipped"]
+        assert not _run_config(
+            source, track, SHIPPED_VARIANT, "finetuned", stage="build"
+        )["shipped"]
