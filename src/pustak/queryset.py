@@ -62,9 +62,25 @@ def load_handwritten(path: Path | None = None) -> pl.DataFrame:
     return frame
 
 
+def with_places(cat: pl.DataFrame, works: Path | None = None) -> pl.DataFrame:
+    """Add Open Library subject places by work key when the catalogue does not carry them."""
+    if "subject_places" in cat.columns or "work" not in cat.columns:
+        return cat
+    works = paths.PROC / "ol" / "works.parquet" if works is None else works
+    if not works.exists():
+        return cat
+    places = (
+        pl.scan_parquet(works).select("work", "subject_places")
+        .filter(pl.col("work").is_in(cat["work"].implode()))
+        .unique("work", keep="last").collect()
+    )
+    return cat.join(places, on="work", how="left")
+
+
 def resolve_rules(cat: pl.DataFrame, handwritten: pl.DataFrame | None = None) -> pl.DataFrame:
     """Match each conjunction against individual catalogue list entries."""
     frame = load_handwritten() if handwritten is None else handwritten
+    cat = with_places(cat)
     parsed = [_terms(rule) for rule in frame["relevant_rule"]]
     terms = {term for conjunction in parsed for term in conjunction}
     matches = {}
@@ -104,7 +120,7 @@ def make_subject_queries(
     langs = tuple(dict.fromkeys(langs))
     if n < 0 or set(langs).difference(_LANGS):
         raise ValueError("Expected n >= 0 and languages from en, hi and ne")
-    candidates = cat.filter(pl.col("id").is_in(pl.Series(split.candidates).implode()))
+    candidates = with_places(cat.filter(pl.col("id").is_in(pl.Series(split.candidates).implode())))
     translated = defaultdict(set)
     if set(langs).difference({"en"}) and "genre_qids" in candidates.columns:
         if labels is None:

@@ -108,7 +108,7 @@ def cli_check_site(argv: list[str]) -> int:
     parser.add_argument("--models", type=Path, default=paths.ROOT / "site/public/models")
     args = parser.parse_args(argv)
     problems, metrics = _inspect(args.dist, args.dist.parent / "wrangler.jsonc", args.models)
-    with start_run("site", "all", "check-site", "measure", vars(args)) as run:
+    with start_run("site", "site", "check-site", "measure", vars(args)) as run:
         run.log(**metrics)
     for problem in problems:
         print(problem)
