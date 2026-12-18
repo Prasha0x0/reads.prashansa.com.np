@@ -341,6 +341,10 @@ def explain(
     return reasons[:top]
 
 
+# Small steps first: the smallest weight that doubles the long-tail share costs the least accuracy.
+GEMS_GRID = (0.02, 0.04, 0.06, 0.1, 0.15, 0.25, 0.5, 1.0, 2.0, 4.0)
+
+
 def choose_w_gems(model: Hybrid, split: Split) -> float:
     """Select the first qualifying validation penalty. Use the grid limit if none qualify."""
     from pustak.evaluate import evaluate, item_popularity
@@ -353,11 +357,11 @@ def choose_w_gems(model: Hybrid, split: Split) -> float:
         return result.metrics["long_tail@50"]
 
     baseline = tail(0, 0)
-    for weight in (0.25, 0.5, 1.0, 2.0, 4.0):
+    for weight in GEMS_GRID:
         share = tail(1, weight)
         if share > 0 and share >= 2 * baseline:
             return weight
-    return 4.0
+    return GEMS_GRID[-1]
 
 
 def slider_curves(track: str, best_params: dict, *, part: str = "test") -> list[Path]:

@@ -2,7 +2,7 @@
 
 Pustak scores each candidate book from the reader's shelf, a set of book vectors and catalogue popularity. For a shelf with positive feedback, the hybrid score for candidate `i` is
 
-`score(i) = w_cf * z(cf(i)) + w_txt * z(text(i)) + (w_pop - gems * w_gems) * z(pop(i))`
+`score(i) = w_cf * z(cf(i)) + w_txt * z(text(i)) + w_pop * z(pop(i))`, then the hidden gems re-ranking below.
 
 Each `z` is a separate z-score across the candidate set. The model subtracts the component mean and divides by its standard deviation. A constant component contributes zero. After scoring, the model excludes every book on the reader's shelf. The highest score comes first. The lower catalogue id wins a tie.
 
@@ -23,7 +23,7 @@ If the shelf has no positive weight, the model normally ranks books by catalogue
 
 **Text similarity.** Let `v(j)` be the unit vector for book `j` at the selected prefix width. The reader vector is `r = normalize(sum_j p(j) * v(j))`. The text score is `text(i) = dot(r, v(i))`. A book can receive a text score even if it has no collaborative link to the shelf.
 
-**Popularity and hidden gems.** The model sums catalogue counts for ratings, read logs and lists. The `goodreads` track also includes the UCSD count. The popularity component is `pop(i) = log1p(total_count(i))`. Raising the hidden gems control reduces the popularity weight by `gems * w_gems`. If the weight becomes negative, below-average log popularity helps a book. On validation, the model selects the smallest tested penalty that gives a positive long-tail share at least twice the starting share at full gems. If none qualifies, it uses the largest tested penalty.
+**Popularity and hidden gems.** The model sums catalogue counts for ratings, read logs and lists. The `goodreads` track also includes the UCSD count. The popularity component is `pop(i) = log1p(total_count(i))`. The hidden gems control re-ranks the 200 best unseen works. Within that pool, `score = B - gems * (w_gems / 0.25) * (R / D) * (P - C)`. `B` is the score at the Familiar end. `P` is the standardised log popularity and `C` is its midrange in the pool. `R` is the score range of the pool and `D` is the interquartile range of `P`. When `gems` or `w_gems` is 0, the scores do not change. On validation, the model tests `w_gems` from 0.02 to 4 in increasing steps. It selects the smallest value that gives a positive long-tail share at least twice the starting share at full gems. If none qualifies, it uses the largest value.
 
 The [hybrid tuning space](../config/tuning/pustak-hybrid.toml) sets ranges for `w_cf`, `w_txt` and `w_pop`. It lists choices for `cf` (`rp3beta`, `sansa` or `ease`), `k_neigh`, `min_support`, `dim`, `weights` and `min_weight`. Each track selects its settings on validation before test scoring. SASRec is a sequential baseline on `goodreads`. During evaluation it uses the split rows to read each reader's fold-in events in time order. See [Evaluation](EVALUATION.md#tune-and-measure).
 

@@ -10,6 +10,7 @@ from scipy.sparse import csr_matrix
 
 from pustak import cf, paths
 from pustak.fusion import (
+    GEMS_GRID,
     FusionWeights,
     Profile,
     choose_w_gems,
@@ -246,4 +247,4 @@ def test_gems_weight_selected_on_validation(monkeypatch):
     monkeypatch.setattr(evaluate, "evaluate", measure)
     monkeypatch.setattr(evaluate, "item_popularity", lambda split: np.ones(1))
     assert choose_w_gems(Model(), object()) == 1
-    assert calls == [0, 0.25, 0.5, 1]
+    assert calls == [0, *GEMS_GRID[:GEMS_GRID.index(1.0) + 1]]
