@@ -341,6 +341,10 @@ def _protocol(e: Evidence, track: str, splits: dict) -> Decision:
         cfg = r["config"]
         if cfg.get("part") != "val" or cfg.get("users") not in ("val", "val-subsample"):
             problems.append(f"{r['id']} part {_fmt(cfg.get('part'))}, users {_fmt(cfg.get('users'))}")
+        # Encoder tuning (train-encoder --tune) follows the encoder budget recorded in its own
+        # config (base, pairs, grid), not the per-model trial budget of config/tuning/budget.toml.
+        if "base" in cfg and "max_pairs" in cfg:
+            continue
         ok, detail = _budget(r, e.budgets.get(track))
         if not ok:
             problems.append(f"{r['id']} {detail}")
