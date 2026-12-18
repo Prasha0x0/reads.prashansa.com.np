@@ -87,7 +87,8 @@ function validateMood(mood: MoodSpace, n: number) {
   const encoder = new Map<string, FileRecord>();
   for (const r of files.query) {
     const role = basename(r);
-    check(roles.includes(role) && !encoder.has(role));
+    const shard = transformer && /^emb-[1-9][0-9]*$/.test(role);
+    check((roles.includes(role) || shard) && !encoder.has(role));
     const ext = role === "query" || role === "tokenizer" ? "json" : "bin";
     check(r.path === `shared/query/${role}.${r.sha256.slice(0, 10)}.${ext}` && r.bytes > 0);
     encoder.set(role, r);
@@ -95,11 +96,14 @@ function validateMood(mood: MoodSpace, n: number) {
   for (const role of required) check(encoder.has(role));
   const vocab = (encoder.get("scale")!.bytes - 32) / 2;
   check(Number.isInteger(vocab) && vocab > 0);
-  const width = (encoder.get("emb")!.bytes - 32) / vocab;
+  // A large t1 embedding table arrives in parts: emb, emb-1, emb-2 ...
+  let embBytes = 0;
+  for (const [role, r] of encoder) if (role === "emb" || /^emb-[1-9][0-9]*$/.test(role)) embBytes += r.bytes - 32;
+  const width = embBytes / vocab;
   check(Number.isInteger(width) && width >= dim && (dims > 0 || width === dim));
   if (encoder.has("weights")) check(encoder.get("weights")!.bytes === 32 + 2 * vocab);
   if (transformer) {
-    check(vocab <= 40000);
+    check(vocab <= 100000);
     for (const [role, stride] of [["dense", width], ["dense-scale", 2], ["norm", 2 * width]] as const) {
       const size = encoder.get(role)!.bytes - 32;
       check(size > 0 && size % stride === 0);

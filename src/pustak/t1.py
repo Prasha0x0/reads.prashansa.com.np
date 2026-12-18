@@ -287,7 +287,7 @@ def _remap_processor(processor: dict | None, original, compact) -> None:
         raise ValueError(f"Unsupported T1 tokenizer post-processor {kind}")
 
 
-def prune(backend, cat: pl.DataFrame, queries: list[str], budget: int = 40_000):
+def prune(backend, cat: pl.DataFrame, queries: list[str], budget: int = 80_000):
     from tokenizers import Tokenizer
 
     from pustak.query import _prune_tokenizer
@@ -351,7 +351,7 @@ def _backbone_vectors(model, mapped: list[list[int]]) -> np.ndarray:
 
 
 def build(
-    teacher, cat: pl.DataFrame, site: Path, dim: int, *, vocab_budget: int = 40_000,
+    teacher, cat: pl.DataFrame, site: Path, dim: int, *, vocab_budget: int = 80_000,
 ) -> tuple[dict, dict]:
     from tokenizers import Tokenizer
 

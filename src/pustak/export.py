@@ -418,14 +418,14 @@ def _query_site(model: Path, scratch: Path) -> tuple[Path, dict]:
 
 def _t1_files(q: Writer, site: Path, meta: dict) -> None:
     """Check the packed tables and retain every byte hashed by the encoder build."""
-    from pustak.t1 import KINDS
+    from pustak.t1 import KINDS, _embedding_parts
 
     for key in ("dim", "heads", "layers", "intermediate", "vocab"):
         if type(meta.get(key)) is not int or meta[key] < 1:
             raise ValueError(f"Invalid T1 {key}")
     d, h, layers, vocab = (meta[key] for key in ("dim", "intermediate", "layers", "vocab"))
     if (
-        d % (2 * meta["heads"]) or vocab > 40_000 or meta.get("max_length") != 64
+        d % (2 * meta["heads"]) or vocab > 100_000 or meta.get("max_length") != 64
         or meta.get("pooling") != "mean" or meta.get("normalize") is not True
         or type(meta.get("first_att_norm")) is bool and "first_attn_norm" not in meta
         or type(meta.get("first_attn_norm")) is not bool
@@ -449,17 +449,22 @@ def _t1_files(q: Writer, site: Path, meta: dict) -> None:
         "dense-scale": (layers * (5 * d + 2 * h), 1),
         "norm": ((2 * layers + 1 + int(meta["first_attn_norm"])) * d, 1),
     }
+    # A large embedding table is written in row ranges: emb, emb-1, emb-2 ...
+    parts = list(_embedding_parts(meta))
+    for role, start, end in parts:
+        shapes[role] = (end - start, d)
+    kinds = KINDS | {role: "emb" for role, _, _ in parts}
     files = meta["files"]
-    if set(files) != {"tokenizer", *KINDS}:
+    if set(files) != {"tokenizer", *kinds}:
         raise ValueError("Incomplete or unexpected T1 file roles")
-    for role in ("tokenizer", *KINDS):
+    for role in ("tokenizer", *kinds):
         suffix = "json" if role == "tokenizer" else "bin"
         name = files[role]
         if not isinstance(name, str) or not re.fullmatch(rf"{role}\.[0-9a-f]{{10}}\.{suffix}", name):
             raise ValueError(f"Invalid T1 {role} file name")
         data = (site / name).read_bytes()
-        if role in KINDS:
-            kind = KINDS[role]
+        if role in kinds:
+            kind = kinds[role]
             rows, cols, payload = wire.unpack(data, kind)
             itemsize = 1 if kind == "emb" else 2
             if (rows, cols) != shapes[role] or len(payload) != rows * cols * itemsize:
