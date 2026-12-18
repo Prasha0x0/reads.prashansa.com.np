@@ -51,7 +51,9 @@ def _write_json(path: Path, data: dict) -> None:
 
 
 def query_dir(track: str, vectors: str, variant: str) -> Path:
-    """The mood encoder is one directory for both tracks. Other sources have one per track."""
+    """Keep the Q3 candidate separate because its training exclusions depend on the track."""
+    if vectors == MOOD and variant == "q3":
+        return paths.ART / "query" / f"{MOOD}-{track}-{variant}"
     return paths.ART / "query" / f"{MOOD if vectors == MOOD else track}-{variant}"
 
 
@@ -723,8 +725,8 @@ def _memo(encode: Encoder) -> Encoder:
 
 def cli_query(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="pustak query")
-    parser.add_argument("--track", choices=("open", "goodreads"), required=True)
-    parser.add_argument("--variant", choices=("q1-40k", "q1-50k", "q2"), required=True)
+    parser.add_argument("--track", choices=("open", "goodreads"))
+    parser.add_argument("--variant", choices=("q1-40k", "q1-50k", "q2", "q3"), required=True)
     parser.add_argument("--vectors", choices=QUERY_SOURCES)
     parser.add_argument("--build", action="store_true")
     parser.add_argument("--eval", action="store_true")
@@ -734,8 +736,13 @@ def cli_query(argv: list[str]) -> int:
         help=f"PCA width of the mood space (default {PCA_DIMS} for mood; 0 means no PCA)",
     )
     args = parser.parse_args(argv)
-    track, variant = args.track, args.variant
-    vectors = args.vectors or hybrid_vectors(track)
+    variant = args.variant
+    if args.track is None and variant != "q3":
+        parser.error("--track is required")
+    track = args.track or "open"
+    vectors = args.vectors or (MOOD if variant == "q3" else hybrid_vectors(track))
+    if variant == "q3" and vectors != MOOD:
+        parser.error("Q3 requires --vectors mood")
     pca_dims = args.pca_dims if args.pca_dims is not None else (
         PCA_DIMS if vectors == MOOD else 0
     )
@@ -758,7 +765,7 @@ def cli_query(argv: list[str]) -> int:
     out = query_dir(track, vectors, variant)
     cat = pl.read_parquet(paths.PROC / "catalogue.parquet")
     build_stats = {}
-    if args.build:
+    if args.build and variant != "q3":
         if variant == "q2":
             from pustak.encoder import make_pairs
 
@@ -780,23 +787,57 @@ def cli_query(argv: list[str]) -> int:
             size = 40000 if variant == "q1-40k" else 50000
             build_stats = distil_static(encoder, size, vecs.shape[1], out)
         _write_json(out / "teacher.json", source)
-    elif not _same_teacher(out, source):
+    elif not args.build and not _same_teacher(out, source):
         raise ValueError(f"Rebuild {variant} with --build --vectors {vectors} before evaluation")
 
     projection = None
     pca_metrics = {}
+    run_source = source.copy()
     if vectors == MOOD:
         if len(vecs) != cat.height:
             raise ValueError("Mood vectors and catalogue rows disagree")
-        source.update(vector_sha256=vector_digest(vecs), quantization=QUANTIZATION)
+        run_source.update(vector_sha256=vector_digest(vecs), quantization=QUANTIZATION)
     if pca_dims:
         mean, components, kept = fit_pca(vecs, pca_dims)
         projection = (mean, components)
         pca_metrics = {"pca_variance_kept": kept}
+
+    def judgements() -> tuple[pl.DataFrame, pl.DataFrame]:
+        labels = pl.read_parquet(args.labels) if args.labels else None
+        return make_subject_queries(cat, split, labels=labels), resolve_rules(cat)
+
+    teacher = None
+    frames = None
+    if variant == "q3":
+        from pustak.q3 import build_q3, judgement_digest
+
+        frames = judgements()
+        identity = {
+            "judgements": judgement_digest(*frames),
+            "split": sha,
+            "pca_dims": pca_dims,
+            "source": source,
+            "vector_sha256": run_source["vector_sha256"],
+            "quantization": QUANTIZATION,
+        }
+        if args.build:
+            from pustak.encoder import _load_model
+
+            teacher = _load_model(encoder)
+            subjects, resolved = frames
+            build_stats = build_q3(
+                cat, vecs, subjects, resolved, projection,
+                lambda texts: _teacher_encode(teacher, texts, vecs.shape[1]), out, identity,
+            )
+        else:
+            record = out / "training.json"
+            if not record.is_file() or json.loads(record.read_bytes()) != identity:
+                raise ValueError("Rebuild Q3 for the current judgements, split and mood vectors")
+
     if vectors == MOOD:
         save_pca(out, projection, dims=pca_dims, seed=PCA_SEED, sample=PCA_SAMPLE,
                  rows=int(vecs.shape[0]), width=int(vecs.shape[1]),
-                 vector_sha256=source["vector_sha256"])
+                 vector_sha256=run_source["vector_sha256"])
     site = out / "site"
     meta = export_query_files(out, site)
     sizes = {key: (site / name).stat().st_size for key, name in meta["files"].items()}
@@ -804,7 +845,7 @@ def cli_query(argv: list[str]) -> int:
     size_metrics = {"size_bytes": sum(sizes.values()), "file_bytes": sizes, "vocab": meta["vocab"]}
     if args.build:
         config = _run_config(
-            source, track, variant, SHIPPED_VECTORS, stage="build", pca_dims=pca_dims
+            run_source, track, variant, SHIPPED_VECTORS, stage="build", pca_dims=pca_dims
         )
         with start_run("query", track, variant, "candidate", config,
                        split_sha256=sha, seeds=[0]) as run:
@@ -813,9 +854,10 @@ def cli_query(argv: list[str]) -> int:
         if not args.eval:
             return 0
 
-    from pustak.encoder import _load_model
+    if teacher is None:
+        from pustak.encoder import _load_model
 
-    teacher = _load_model(encoder)
+        teacher = _load_model(encoder)
     local = Path(encoder)
     teacher_size = sum(p.stat().st_size for p in local.rglob("*") if p.is_file()) \
         if local.is_dir() else None
@@ -824,9 +866,7 @@ def cli_query(argv: list[str]) -> int:
     def reference(texts: list[str]) -> np.ndarray:
         return _teacher_encode(teacher, texts, vecs.shape[1])
 
-    labels = pl.read_parquet(args.labels) if args.labels else None
-    subjects = make_subject_queries(cat, split, labels=labels)
-    resolved = resolve_rules(cat)
+    subjects, resolved = judgements() if frames is None else frames
     handwritten = resolved.with_columns(
         pl.col("relevant").list.set_intersection(pl.lit(split.candidates.tolist())).cast(
             pl.List(pl.Int32)
@@ -869,7 +909,7 @@ def cli_query(argv: list[str]) -> int:
                 }
             for model, role in ((variant, "candidate"), ("teacher", "baseline")):
                 config = _run_config(
-                    source, track, model, SHIPPED_VECTORS, queries=f"{name}-{lang}",
+                    run_source, track, model, SHIPPED_VECTORS, queries=f"{name}-{lang}",
                     candidate_count=len(vecs) if candidates is None else len(candidates),
                     pca_dims=pca_dims,
                 )
