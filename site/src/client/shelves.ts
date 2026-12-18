@@ -8,12 +8,13 @@ class Shelves extends HTMLElement {
     this.listeners?.abort();
     this.listeners = new AbortController();
     const { signal } = this.listeners;
-    // The page policy blocks inline style attributes; set the fallback jacket colour from here.
+    // The page policy blocks inline style attributes.
     for (const jacket of this.querySelectorAll<HTMLElement>('[data-ground]')) {
       jacket.style.setProperty('--cover-ground', jacket.dataset.ground ?? '');
     }
     const links = [...this.querySelectorAll<HTMLAnchorElement>('a[data-shelf-id]')];
     if (!links.length) return;
+    const firstShelf = this.querySelector('.shelf');
 
     const hydrate = async () => {
       for (const name of ['pointerdown', 'keydown', 'click', 'change']) {
@@ -29,7 +30,8 @@ class Shelves extends HTMLElement {
           if (!row || !frame) continue;
           const img = frame.querySelector('img') ?? document.createElement('img');
           img.alt = '';
-          img.loading = 'lazy';
+          img.loading = 'eager';
+          img.fetchPriority = link.closest('.shelf') === firstShelf ? 'auto' : 'low';
           img.dataset.title = row.title || 'Untitled book';
           img.dataset.author = row.authors || 'Author unknown';
           const cover = String(row.coverId ?? '');
@@ -89,13 +91,17 @@ class StartingShelves extends HTMLElement {
         const rows = await lookup({ kind: 'rows', ids });
         if (signal.aborted) return;
         const fragment = document.createDocumentFragment();
-        for (const shelf of result.shelves) {
+        for (const [index, shelf] of result.shelves.entries()) {
           const section = document.createElement('section');
           section.className = 'shelf';
           const heading = document.createElement('h3');
           heading.textContent = shelf.title;
-          const rule = document.createElement('p');
-          rule.textContent = shelf.rule;
+          const rule = document.createElement('details');
+          const summary = document.createElement('summary');
+          summary.textContent = 'How these are chosen';
+          const description = document.createElement('p');
+          description.textContent = shelf.rule;
+          rule.append(summary, description);
           const grid = document.createElement('ul');
           grid.className = 'cover-grid';
           for (const book of shelf.books) {
@@ -105,7 +111,8 @@ class StartingShelves extends HTMLElement {
             if (row) {
               const image = document.createElement('img');
               image.alt = '';
-              image.loading = 'lazy';
+              image.loading = 'eager';
+              image.fetchPriority = index ? 'low' : 'auto';
               image.dataset.cover = String(row.coverId ?? '');
               image.dataset.title = row.title;
               image.dataset.author = row.authors;
@@ -120,7 +127,7 @@ class StartingShelves extends HTMLElement {
             } else item.append(link);
             grid.append(item);
           }
-          section.append(heading, rule, grid);
+          section.append(heading, grid, rule);
           fragment.append(section);
         }
         this.append(fragment);

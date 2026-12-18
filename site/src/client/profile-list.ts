@@ -10,32 +10,34 @@ class ProfileList extends HTMLElement {
   connectedCallback() {
     this.listeners = new AbortController();
     const { signal } = this.listeners;
-    const details = this.querySelector('details')!;
     const message = this.querySelector<HTMLElement>('[data-summary]')!;
     const unmatched = this.querySelector<HTMLElement>('[data-unmatched]')!;
     const list = this.querySelector<HTMLElement>('[data-books]')!;
-    const count = this.querySelector('summary')!;
+    const details = list.closest('details')!;
+    const count = details.querySelector('summary')!;
     const render = async () => {
       const revision = ++this.revision;
       count.textContent = `Your books (${profile.books.length})`;
       message.textContent = summary
         ? `matched ${summary.matched} of ${summary.matched + summary.unmatched.length} books` : '';
-      unmatched.replaceChildren();
       if (summary?.unmatched.length) {
-        const group = document.createElement('details');
-        const heading = document.createElement('summary');
-        heading.textContent = `Unmatched books (${summary.unmatched.length})`;
-        group.append(heading);
-        const items = document.createElement('ul');
+        let group = unmatched.querySelector('details');
+        if (!group) {
+          group = document.createElement('details');
+          group.open = Boolean(this.closest('[data-managing]'));
+          group.append(document.createElement('summary'), document.createElement('ul'));
+          unmatched.append(group);
+        }
+        group.querySelector('summary')!.textContent = `Unmatched books (${summary.unmatched.length})`;
+        const items = document.createDocumentFragment();
         for (const row of summary.unmatched) {
           const item = document.createElement('li');
           item.dir = 'auto';
           item.textContent = [row.title, row.author, row.reason].filter(Boolean).join(' / ');
           items.append(item);
         }
-        group.append(items);
-        unmatched.append(group);
-      }
+        group.querySelector('ul')!.replaceChildren(items);
+      } else unmatched.replaceChildren();
       if (!details.open || !this.interacted || !profile.books.length) {
         list.replaceChildren();
         return;

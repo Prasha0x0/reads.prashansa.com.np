@@ -238,13 +238,13 @@ export async function updateSettings(patch: Partial<Settings>) {
   emit('storage-mode', data.storageMode);
 }
 
-export async function restore(text: string) {
+export async function restore(text: string, { keepSummary = false } = {}) {
   await ready;
   const restored = await data.importJSON(text);
   const restoredSettings = await data.loadSettings();
   settings = restoredSettings;
   profile = restored;
-  summary = null;
+  if (!keepSummary) summary = null;
   resetScorer();
   try { localStorage.setItem('pustak-theme', settings.theme); } catch {}
   applyTheme();

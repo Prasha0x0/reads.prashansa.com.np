@@ -540,6 +540,8 @@ def cli_export_site(argv: list[str]) -> int:
     parser.add_argument("--lock-only", action="store_true")
     parser.add_argument("--release")
     parser.add_argument("--keep-previous", action="store_true")
+    # The person chose the goodreads version as the default (ledger 2026-12-18).
+    parser.add_argument("--default", choices=TRACKS, default="goodreads")
     args = parser.parse_args(argv)
     out = paths.ART / "site-models"
     if args.lock_only != bool(args.release):
@@ -555,5 +557,8 @@ def cli_export_site(argv: list[str]) -> int:
         write_lock(manifest, args.release, paths.ROOT / "site/models.lock.json")
     else:
         versions = tuple(t.strip() for t in args.versions.split(","))
-        export_site(versions, out=out, into=args.into, keep_previous=args.keep_previous)
+        export_site(
+            versions, runs={"default": args.default}, out=out, into=args.into,
+            keep_previous=args.keep_previous,
+        )
     return 0

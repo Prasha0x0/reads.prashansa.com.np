@@ -10,8 +10,9 @@ type Kind = 'cf' | 'text';
 const generic = /^(fiction|literature|books|general|non[- ]?fiction)$/i;
 const genre = /\b(fiction|romance|fantasy|mystery|thriller|poetry|drama|biography|autobiography|memoir|horror|satire|comedy|folklore|essays|short stories|nonfiction)\b/i;
 
-function byline(row: CatalogueRow): string {
-  return [row.authors, row.year].filter(value => value != null && value !== '').join(' · ');
+function byline(row: CatalogueRow, labelWorkYear = false): string {
+  const year = labelWorkYear && row.year ? `First published ${row.year}` : row.year;
+  return [row.authors, year].filter(value => value != null && value !== '').join(' · ');
 }
 
 function sharedSubject(subjects: string[], others: string[]): string | undefined {
@@ -63,7 +64,7 @@ class PustakBook extends HTMLElement {
     const work = params.get('w');
     const rawId = params.get('id');
     const status = this.field('status');
-    for (const field of ['details', 'actions', 'jacket', 'description', 'search-link', 'genre', 'why']) {
+    for (const field of ['details', 'actions', 'jacket', 'description', 'search-link', 'subject-group', 'why']) {
       this.field(field).hidden = true;
     }
     this.field('title').textContent = 'Book details';
@@ -95,7 +96,7 @@ class PustakBook extends HTMLElement {
       this.built = built;
       this.field('title').textContent = row.title;
       document.title = `${row.title} | Pustak`;
-      this.field('byline').textContent = byline(row);
+      this.field('byline').textContent = byline(row, true);
       const why = Array.from((params.get('why') ?? '').replace(/\s+/g, ' ').trim()).slice(0, 80).join('');
       this.field('why').textContent = why;
       this.field('why').hidden = !why;
@@ -109,6 +110,9 @@ class PustakBook extends HTMLElement {
         chip.dir = 'auto';
         return chip;
       }));
+      const group = this.field('subject-group');
+      group.querySelector('details')!.open = false;
+      group.hidden = !row.subjects.length;
       this.showCover(row, true, signal);
       this.field('details').hidden = this.field('actions').hidden = this.field('jacket').hidden = false;
       status.textContent = '';

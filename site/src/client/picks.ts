@@ -182,7 +182,7 @@ class Picks extends HTMLElement {
         && book.rating === (entry.reward ? 5 : 1));
       if (index >= 0) {
         books.splice(index, 1);
-        await restore(JSON.stringify(backup));
+        await restore(JSON.stringify(backup), { keepSummary: true });
       }
       this.history = this.history.filter(item => item !== entry);
       this.status.textContent = 'Vote undone.';

@@ -36,7 +36,7 @@ const current = (href: string) => Astro.url.pathname === href ? 'page' : undefin
     <a class="skip" href="#main">Skip to content</a>
     <svg xmlns="http://www.w3.org/2000/svg" class="icon-library" aria-hidden="true" focusable="false">
       <defs>
-        <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5.5 5.5"/></symbol>
+        <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5.5 5.5M0 0" /></symbol>
         <symbol id="icon-upload" viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M4 15v5h16v-5"/></symbol>
         <symbol id="icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.5"/></symbol>
         <symbol id="icon-external" viewBox="0 0 24 24"><path d="M13 4h7v7m0-7L10 14m0-9H5v14h14v-5"/></symbol>
@@ -104,6 +104,7 @@ const current = (href: string) => Astro.url.pathname === href ? 'page' : undefin
     </footer>
     <script>
       import '../client/covers.ts';
+      import '../client/shelf-grid.ts';
       import '../client/register-sw.ts';
       import '../client/version-switch.ts';
       import { ready, settings, updateSettings } from '../client/store.ts';
@@ -143,3 +144,25 @@ const current = (href: string) => Astro.url.pathname === href ? 'page' : undefin
     </script>
   </body>
 </html>
+<style is:global>
+  .shelf-toggle { display: none; }
+  summary { list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before, .picks-grid [data-action='why']::before {
+    content: ''; display: inline-block; width: .48em; height: .48em;
+    border-block-start: 2px solid; border-inline-end: 2px solid;
+    color: var(--accent); transform: rotate(45deg);
+  }
+  summary::before { margin-inline: .12em .65em; vertical-align: .12em; }
+  details[open] > summary::before, .picks-grid [data-action='why'][aria-expanded='true']::before {
+    transform: rotate(135deg);
+  }
+  @media (max-width: 41.99rem) {
+    main .cover-grid {
+      grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-auto-columns: auto; overflow: visible; scroll-snap-type: none;
+    }
+    .cover-grid[data-shelf-expanded='false'] > :nth-child(n+3) { display: none; }
+    .shelf-toggle { display: inline-flex; }
+  }
+</style>

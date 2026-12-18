@@ -13,6 +13,26 @@ declare global {
   }
 }
 
+function representatives(points: Uint16Array, clusters: Map<number, Cluster>) {
+  const nearest = new Map<number, { id: number; distance: number }[]>();
+  for (let offset = 0; offset < points.length; offset += 3) {
+    const cluster = clusters.get(points[offset + 2]);
+    if (!cluster) continue;
+    let books = nearest.get(cluster.id);
+    if (!books) {
+      books = [];
+      nearest.set(cluster.id, books);
+    }
+    const distance = (points[offset] - cluster.center[0]) ** 2 +
+      (points[offset + 1] - cluster.center[1]) ** 2;
+    if (books.length === 3 && distance >= books[2].distance) continue;
+    const index = books.findIndex(book => book.distance > distance);
+    books.splice(index < 0 ? books.length : index, 0, { id: offset / 3, distance });
+    if (books.length > 3) books.pop();
+  }
+  return nearest;
+}
+
 class PustakMap extends HTMLElement {
   private lifetime?: AbortController;
   private session?: AbortController;
@@ -77,6 +97,7 @@ class PustakMap extends HTMLElement {
     layer.replaceChildren();
     results.replaceChildren();
     list.replaceChildren();
+    detail.removeAttribute('data-cluster-detail');
     input.value = detail.textContent = '';
     status.textContent = 'Loading the taste map.';
     const gl = canvas.getContext('webgl2', { depth: true, alpha: true });
@@ -159,6 +180,7 @@ class PustakMap extends HTMLElement {
       clearTimeout(timer);
       const request = ++token;
       positionMarker();
+      detail.removeAttribute('data-cluster-detail');
       detail.textContent = 'Looking up the selected book.';
       try {
         const { built } = await loadManifest();
@@ -171,8 +193,48 @@ class PustakMap extends HTMLElement {
         if (!session.signal.aborted && request === token) detail.textContent = 'Book details could not load.';
       }
     };
+    const selectCluster = async (cluster: Cluster, ids: number[]) => {
+      clearTimeout(timer);
+      const request = ++token;
+      selected = ids[0] ?? -1;
+      detail.setAttribute('data-cluster-detail', '');
+      const subject = document.createElement('strong');
+      subject.dir = 'auto';
+      subject.textContent = cluster.label;
+      const count = document.createElement('p');
+      count.textContent = `${cluster.count.toLocaleString()} ${cluster.count === 1 ? 'book' : 'books'}`;
+      detail.replaceChildren(subject, count);
+      positionMarker();
+      if (!ids.length) return;
+      this.renderer?.fly(selected);
+      try {
+        const { built } = await loadManifest();
+        const rows = await lookup({ kind: 'rows', ids }, built);
+        if (session.signal.aborted || request !== token) return;
+        const titles = document.createElement('ul');
+        titles.setAttribute('aria-label', 'Representative titles');
+        for (const id of ids) {
+          const row = rows.get(id);
+          if (!row?.title) continue;
+          const item = document.createElement('li');
+          const link = document.createElement('a');
+          link.dir = 'auto';
+          link.href = `/book/?id=${id}`;
+          link.textContent = row.title;
+          item.append(link);
+          titles.append(item);
+        }
+        if (titles.childElementCount) detail.append(titles);
+      } catch {
+        if (!session.signal.aborted && request === token) {
+          const notice = document.createElement('p');
+          notice.textContent = 'Representative titles could not load.';
+          detail.append(notice);
+        }
+      }
+    };
     const inspect = (id: number) => {
-      if (selected >= 0) return;
+      if (selected >= 0 || detail.hasAttribute('data-cluster-detail')) return;
       clearTimeout(timer);
       const request = ++token;
       detail.textContent = '';
@@ -231,22 +293,10 @@ class PustakMap extends HTMLElement {
       } else if (message.type !== 'fallback') {
         points = message.points;
         for (const cluster of message.clusters) clusters.set(cluster.id, cluster);
-        const nearest = new Map<number, { id: number; distance: number }>();
-        for (let offset = 0; offset < points.length; offset += 3) {
-          const cluster = clusters.get(points[offset + 2]);
-          if (!cluster) continue;
-          const distance = (points[offset] - cluster.center[0]) ** 2 +
-            (points[offset + 1] - cluster.center[1]) ** 2;
-          if (distance < (nearest.get(cluster.id)?.distance ?? Infinity)) {
-            nearest.set(cluster.id, { id: offset / 3, distance });
-          }
-        }
-        const zoomTo = (cluster: number) => {
-          const book = nearest.get(cluster);
-          if (!book) return;
-          this.renderer?.fly(book.id);
-          void selectBook(book.id);
-          canvas.focus({ preventScroll: true });
+        const nearest = representatives(points, clusters);
+        const zoomTo = (id: number) => {
+          const cluster = clusters.get(id);
+          if (cluster) void selectCluster(cluster, nearest.get(id)?.map(book => book.id) ?? []);
         };
         for (const cluster of message.clusters) {
           const item = document.createElement('li');
@@ -290,6 +340,7 @@ class PustakMap extends HTMLElement {
             ++token;
             ++searchToken;
             input.value = detail.textContent = '';
+            detail.removeAttribute('data-cluster-detail');
             results.replaceChildren();
             marker.hidden = true;
             drawMap();

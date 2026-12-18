@@ -9,27 +9,32 @@ layout(location=0) in vec3 point;
 layout(location=1) in float reader;
 uniform vec2 center, scale;
 uniform float size, ratio;
-uniform vec3 palette[6], accent;
-out vec3 color;
-flat out int outlined;
+uniform vec3 palette[6];
+out mediump vec3 color;
+flat out mediump int outlined;
 void main() {
   vec2 position = (point.xy / 65535.0 - center) * scale;
   gl_Position = vec4(position, -0.5 * reader, 1.0);
-  gl_PointSize = (size + reader * 5.0) * ratio;
-  color = reader > 0.0 ? accent : palette[int(point.z) % 6];
+  gl_PointSize = (size + reader * 12.0) * ratio;
+  color = palette[int(point.z) % 6];
   outlined = int(reader);
 }`;
 
 const fragment = `#version 300 es
 precision mediump float;
-in vec3 color;
+in mediump vec3 color;
 flat in mediump int outlined;
 out vec4 pixel;
 void main() {
   vec2 p = gl_PointCoord - 0.5;
-  float radius2 = dot(p,p);
-  if (radius2 > 0.25) discard;
-  pixel = vec4(outlined != 0 && radius2 > 0.12 ? vec3(0.08,0.11,0.09) : color, 1.0);
+  if (outlined != 0) {
+    float distanceToCenter = abs(p.x) + abs(p.y);
+    if (distanceToCenter > 0.5) discard;
+    pixel = vec4(distanceToCenter > 0.32 ? vec3(0.1) : vec3(1.0), 1.0);
+  } else {
+    if (dot(p, p) > 0.25) discard;
+    pixel = vec4(color, 1.0);
+  }
 }`;
 
 function makeProgram(gl: WebGL2RenderingContext) {
@@ -85,7 +90,7 @@ export function renderMap(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext,
   const uniform = (name: string) => gl.getUniformLocation(program, name);
   const loc = {
     center: uniform('center'), scale: uniform('scale'), size: uniform('size'),
-    ratio: uniform('ratio'), palette: uniform('palette[0]'), accent: uniform('accent'),
+    ratio: uniform('ratio'), palette: uniform('palette[0]'),
   };
   const controller = new AbortController();
   const options = { signal: controller.signal };
@@ -139,7 +144,6 @@ export function renderMap(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext,
     gl.uniform1f(loc.size, Math.min(8, 2 + Math.log2(view.zoom)));
     gl.uniform1f(loc.ratio, ratio);
     gl.uniform3fv(loc.palette, (dark ? inkColors : paperColors).flatMap(rgb));
-    gl.uniform3fv(loc.accent, rgb('#a3dec1'));
     gl.drawArrays(gl.POINTS, 0, flags.length);
     callbacks.draw(view, flags.length, highlighted);
   }

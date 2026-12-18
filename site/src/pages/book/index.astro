@@ -16,7 +16,13 @@ const available = existsSync(resolve('public/models/manifest.json'));
           <h1 data-title dir="auto">Book details</h1>
           <p data-byline dir="auto"></p>
           <p data-why dir="auto" hidden></p>
-          <p data-genre hidden></p>
+          <div class="work-subjects" data-subject-group hidden>
+            <p data-genre hidden></p>
+            <details class="subjects">
+              <summary>All subjects</summary>
+              <p data-subjects class="muted"></p>
+            </details>
+          </div>
         </div>
         <div class="actions" data-actions hidden>
           <button class="primary" type="button" data-shelf="to_read">Want to read</button>
@@ -35,10 +41,6 @@ const available = existsSync(resolve('public/models/manifest.json'));
       <a class="button" data-search-link href="/#book-search">Search books</a>
       <div data-details hidden>
         <div class="work-notes">
-          <details class="subjects">
-            <summary>Subjects</summary>
-            <p data-subjects class="muted"></p>
-          </details>
           <section data-wiki hidden><h2>From Wikipedia</h2><p></p></section>
         </div>
         <section data-cf>

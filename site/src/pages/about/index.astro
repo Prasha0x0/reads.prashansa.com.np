@@ -15,10 +15,17 @@ const repo = 'https://github.com/Prasha0x0/reads.prashansa.com.np';
       <p>Your browser reads your import and makes your picks. It sends no library file, profile,
         rating, vote or search text to any server. Pustak has no account, analytics or cookies.</p>
       <div class="privacy-setting">
-        <h3>Allow external cover and summary requests</h3>
-        <p id="request-explanation">Open Library can see which cover images your browser requests and can
-          redirect those requests to the Internet Archive. A book page can also request a Wikipedia
-          summary using the article title. You can turn both features off in library settings.</p>
+        <h3>External covers and summaries</h3>
+        <div id="request-explanation">
+          <p>Open Library can see which cover images your browser requests from covers.openlibrary.org
+            and can redirect those requests to the Internet Archive.</p>
+          <p>For summaries, book pages send the article title to Wikipedia.</p>
+        </div>
+        <label class="request-control">
+          <input id="about-external-requests" type="checkbox" disabled aria-describedby="request-explanation" />
+          Allow external cover and summary requests
+        </label>
+        <p id="request-state" role="status"></p>
         <a href="/#external-requests" aria-describedby="request-explanation">Change external request settings</a>
       </div>
       <div class="privacy-setting">
@@ -76,3 +83,37 @@ const repo = 'https://github.com/Prasha0x0/reads.prashansa.com.np';
     </section>
   </article>
 </Base>
+<script>
+  import { ready, settings, storageMode, updateSettings } from '../../client/store.ts';
+
+  const external = document.querySelector<HTMLInputElement>('#about-external-requests')!;
+  const state = document.querySelector<HTMLElement>('#request-state')!;
+  function sync() {
+    external.checked = !settings.noExternal;
+    const duration = storageMode === 'memory' ? ' for this visit' : '';
+    state.textContent = `Requests are ${external.checked ? 'on' : 'off'}${duration}.`;
+  }
+
+  void ready.then(() => {
+    sync();
+    external.disabled = false;
+    document.addEventListener('pustak:settings-changed', sync);
+    document.addEventListener('pustak:storage-mode', sync);
+    window.addEventListener('pageshow', sync);
+  }).catch(() => {
+    state.textContent = 'Your request setting could not be loaded.';
+  });
+
+  external.addEventListener('change', async () => {
+    external.disabled = true;
+    try {
+      await updateSettings({ noExternal: !external.checked });
+      sync();
+    } catch {
+      sync();
+      state.append(' The change could not be saved. Try again.');
+    } finally {
+      external.disabled = false;
+    }
+  });
+</script>

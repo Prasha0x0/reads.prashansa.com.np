@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type FileChooser, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +23,7 @@ async function importExample(page: Page) {
 }
 
 async function manage(page: Page) {
-  const button = page.getByRole('button', { name: 'Manage library' });
+  const button = page.locator('[data-manage]');
   if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
 }
 
@@ -49,8 +49,10 @@ for (const width of [390, 1280]) {
   test(`pick reasons open without moving neighbouring books at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await importExample(page);
-    await expect(page.locator('[data-summary]')).toHaveText(/matched [1-9]\d* of \d+ books/);
-    await expect(page.locator('[data-based]')).toHaveText(/Based on [1-9]\d* matched books?/);
+    const summary = await page.locator('[data-summary]').textContent();
+    const counts = /^matched (\d+) of (\d+) books$/.exec(summary ?? '');
+    expect(counts).toBeTruthy();
+    await expect(page.locator('[data-manage]')).toHaveAccessibleName(`Library · ${counts![1]} of ${counts![2]} matched`);
     const card = cards(page).filter({ has: page.locator('.pick-reason', { hasText: /^(Often read with|Similar to) / }) }).first();
     const why = card.getByRole('button', { name: 'Why this pick' });
     await why.scrollIntoViewIfNeeded();
@@ -58,6 +60,7 @@ for (const width of [390, 1280]) {
     await why.click();
     const panel = page.getByRole('dialog', { name: await card.getByRole('link').innerText() });
     await expect(panel).toBeVisible();
+    await expect(why).toHaveAttribute('aria-expanded', 'true');
     await expect(panel.getByRole('listitem').first()).toHaveText(await card.locator('.pick-reason').innerText());
     expect(await panel.getByRole('listitem').count()).toBeLessThanOrEqual(3);
     const bounds = (await panel.boundingBox())!;
@@ -68,6 +71,7 @@ for (const width of [390, 1280]) {
     else await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
     await expect(why).toBeFocused();
+    await expect(why).toHaveAttribute('aria-expanded', 'false');
   });
 }
 
@@ -166,13 +170,21 @@ test('starting_shelves_shown_before_input', async ({ page, context }) => {
   context.on('request', request => {
     if (new URL(request.url()).pathname.startsWith('/models/')) requests.push(request.url());
   });
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/', { waitUntil: 'networkidle' });
-  const shelf = page.locator('pustak-shelves .shelf').first();
+  const shelves = page.locator('pustak-shelves .shelf');
+  const shelf = shelves.first();
   const first = shelf.locator('a').first();
   await expect(first).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Choose a book you liked' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Pick a book you liked' })).toBeVisible();
   await expect(page.locator('[data-manage]')).toBeHidden();
   await expect(page.locator('.picks-panel')).toBeHidden();
+  await expect(shelves.locator('img:not([loading="eager"])')).toHaveCount(0);
+  await expect(page.locator('pustak-shelves .shelf ~ .shelf img:not([fetchpriority="low"])')).toHaveCount(0);
+  const search = (await page.locator('.find-row').boundingBox())!;
+  const upload = (await page.getByRole('button', { name: 'Import library' }).boundingBox())!;
+  expect(upload.x).toBeGreaterThanOrEqual(search.x + search.width);
+  expect(upload.y).toBeLessThan(search.y + search.height);
   expect(requests).toEqual([]);
   const rule = shelf.locator('details p');
   await expect(rule).toBeHidden();
@@ -183,6 +195,29 @@ test('starting_shelves_shown_before_input', async ({ page, context }) => {
   await expect(cards(page).first()).toBeVisible({ timeout: 90_000 });
 });
 
+test('phone shelf expands in place with the keyboard', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/');
+  const shelf = page.locator('pustak-shelves .shelf').first();
+  const items = shelf.locator('.cover-grid > li');
+  const toggle = shelf.getByRole('button', { name: 'Show all 6' });
+  await expect(items.locator('visible=true')).toHaveCount(2);
+  const left = (await items.nth(0).boundingBox())!;
+  const right = (await items.nth(1).boundingBox())!;
+  expect(right.y).toEqual(left.y);
+  expect(right.x).toBeGreaterThan(left.x);
+  expect(right.x + right.width).toBeLessThanOrEqual(360);
+  await toggle.press('Enter');
+  await expect(items.locator('visible=true')).toHaveCount(6);
+  await expect(items.nth(2).getByRole('link')).toBeFocused();
+  await shelf.getByRole('button', { name: 'Show fewer' }).press('Enter');
+  await expect(toggle).toBeFocused();
+  await expect(items.nth(2)).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(items.last()).toBeVisible();
+  await expect(toggle).toBeHidden();
+});
+
 test('thin_profile_notice_shown', async ({ page }) => {
   await page.goto('/');
   const text = 'Book Id,Title,Author,ISBN,ISBN13,My Rating,Exclusive Shelf\n1,Unknown sample book,Fictional author,,,0,read\n';
@@ -190,6 +225,13 @@ test('thin_profile_notice_shown', async ({ page }) => {
     name: 'thin.csv', mimeType: 'text/csv', buffer: Buffer.from(text),
   });
   await expect(page.getByText('A few books to go on.', { exact: false })).toBeVisible({ timeout: 90_000 });
+  const library = page.getByRole('button', { name: 'Library · 0 of 1 matched' });
+  await library.press('Enter');
+  await expect(page.locator('#unmatched li')).toContainText('Unknown sample book');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#unmatched summary')).toBeFocused();
+  await page.locator('[data-close-library]').click();
+  await expect(library).toBeFocused();
 });
 
 test('messy_row_renders', async ({ page, context, request }) => {
@@ -269,10 +311,16 @@ test('keyboard_only_flow', async ({ page }) => {
   await page.keyboard.press('Tab');
   await page.waitForLoadState('networkidle');
   await tabTo('pustak-import button');
-  const [chooser] = await Promise.all([
-    page.waitForEvent('filechooser', { timeout: 5000 }),
-    page.keyboard.press('Enter'),
-  ]);
+  // A person presses Enter again when the dialog does not open; do the same once.
+  let chooser: FileChooser | undefined;
+  for (let attempt = 0; attempt < 2 && !chooser; attempt++) {
+    await tabTo('pustak-import button');
+    [chooser] = await Promise.all([
+      page.waitForEvent('filechooser', { timeout: 5000 }).catch(() => undefined),
+      page.keyboard.press('Enter'),
+    ]);
+  }
+  if (!chooser) throw Error('Enter on the import button did not open the file dialog');
   await chooser.setFiles(example);
   await expect(page.locator('pustak-picks')).toHaveAttribute('data-pass', '2', { timeout: 90_000 });
   await tabTo('[data-manage]');

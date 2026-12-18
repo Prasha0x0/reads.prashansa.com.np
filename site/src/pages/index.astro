@@ -32,7 +32,7 @@ for (const file of files) {
   <div class="home">
     <header class="home-head">
       <div class="reader-line">
-        <h1 id="home-title" tabindex="-1">What will you read next?</h1>
+        <h1 id="home-title" tabindex="-1">Pick a book you liked</h1>
         <button class="adjust" type="button" aria-controls="pick-adjustments" aria-expanded="false">Adjust picks</button>
       </div>
       <pustak-search data-available={String(available)} data-mood>
@@ -46,11 +46,14 @@ for (const file of files) {
         <p role="status"></p><ul hidden></ul>
       </pustak-search>
       <div class="library-line">
-        <span class="hint" data-based hidden></span>
-        <a href="#unmatched" data-review hidden></a>
-        <button type="button" data-manage aria-expanded="false" aria-controls="library" hidden>Manage library</button>
+        <button type="button" data-manage data-based aria-expanded="false" aria-controls="library" hidden>Library</button>
       </div>
       <div class="library-tools" id="library">
+        <pustak-profile aria-label="Your library">
+          <div data-unmatched id="unmatched"></div>
+          <p data-summary role="status" class="sr-only"></p>
+          <details><summary>Your books</summary><ul data-books></ul></details>
+        </pustak-profile>
         <div class="actions">
           <pustak-import>
             <button class="primary" type="button" aria-describedby="import-help"><svg class="icon" aria-hidden="true"><use href="#icon-upload"/></svg>Import library</button>
@@ -62,11 +65,6 @@ for (const file of files) {
         </div>
         <div class="library-extra" id="library-extra">
           <pustak-pick-few><button type="button" aria-pressed="false">Pick a few books</button></pustak-pick-few>
-          <pustak-profile aria-label="Your library">
-            <p data-summary role="status"></p>
-            <details><summary>Your books</summary><ul data-books></ul></details>
-            <div data-unmatched id="unmatched"></div>
-          </pustak-profile>
           <pustak-settings id="settings" aria-label="Settings" tabindex="-1">
             <label><input id="external-requests" type="checkbox" aria-describedby="external-help" /> No external requests</label>
             <p id="external-help" class="hint">Open Library can see which covers your browser requests. This setting also turns off Wikipedia requests on book pages.</p>
@@ -110,13 +108,10 @@ for (const file of files) {
       </pustak-vibe>
     </section>
     <section class="shelves-panel" aria-labelledby="shelves-heading">
-      <h2 id="shelves-heading">Choose a book you liked</h2>
+      <h2 class="sr-only" id="shelves-heading">Starting shelves</h2>
       <pustak-shelves>
-        {shelves.map(shelf => <section class="shelf">
-          <div class="shelf-head">
-            <h3>{/before 1950/i.test(shelf.title) ? 'Popular books published before 1950' : shelf.title}</h3>
-            <details><summary>How these are chosen</summary><p>{shelf.rule}</p></details>
-          </div>
+        {shelves.map((shelf, index) => <section class="shelf">
+          <h3>{/before 1950/i.test(shelf.title) ? 'Popular books published before 1950' : shelf.title}</h3>
           <ul class="cover-grid">{shelf.ids.slice(0, 6).map(id => {
             const book = books.get(id);
             if (!book) return null;
@@ -125,7 +120,7 @@ for (const file of files) {
             return <li>
               <a dir="auto" aria-label={title} data-shelf-id={id} href={`/book/?w=${encodeURIComponent(book.work)}`}>
                 <span class="jacket" aria-hidden="true" data-title={title} data-ground={coverColour(title)}>
-                  <img alt="" width="160" height="240" loading="lazy" decoding="async"
+                  <img alt="" width="160" height="240" loading="eager" fetchpriority={index ? 'low' : 'auto'} decoding="async"
                     data-cover={String(book.coverId ?? '')} data-title={title} data-author={author} />
                 </span>
                 <span class="cover-caption">{title}</span>
@@ -134,6 +129,7 @@ for (const file of files) {
               {shelf.fact?.[id] && <small>{shelf.fact[id]}</small>}
             </li>;
           })}</ul>
+          <details><summary>How these are chosen</summary><p>{shelf.rule}</p></details>
         </section>)}
         {!shelves.length && <p>Shelves will appear with the first catalogue.</p>}
         <p role="status"></p>
@@ -141,6 +137,31 @@ for (const file of files) {
     </section>
   </div>
 </Base>
+<style is:global>
+  .home:not([data-personal]) { gap: 1rem; }
+  .home-head { border-bottom: 0; padding-bottom: 0; }
+  .home:not([data-managing]) .library-tools > pustak-profile,
+  [data-unmatched]:empty { display: none; }
+  .home:not([data-personal]) pustak-shelves > .shelf:first-child {
+    margin-top: 0; border-top: 0; padding-top: 0;
+  }
+  pustak-shelves .shelf > details { color: var(--muted); font-size: var(--small); }
+  @media (min-width: 42rem) {
+    .home:not([data-personal]) .home-head {
+      grid-template-columns: minmax(0, 1fr) auto;
+      column-gap: var(--gap);
+    }
+    .home-head > pustak-search { width: 100%; }
+    .home:not([data-personal]) .reader-line, .home-head noscript,
+    .home[data-managing] .library-tools { grid-column: 1 / -1; }
+    pustak-shelves .shelf {
+      display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline;
+      column-gap: 1rem;
+    }
+    pustak-shelves .shelf > details { grid-column: 2; grid-row: 1; max-width: 40ch; }
+    pustak-shelves .cover-grid { grid-column: 1 / -1; grid-row: 2; margin-top: 0; }
+  }
+</style>
 <script>
   import '../client/search-box.ts';
   import '../client/import-button.ts';
@@ -155,8 +176,6 @@ for (const file of files) {
   const home = document.querySelector<HTMLElement>('.home')!;
   const heading = document.getElementById('home-title')!;
   const shelvesHeading = document.getElementById('shelves-heading')!;
-  const based = home.querySelector<HTMLElement>('[data-based]')!;
-  const review = home.querySelector<HTMLAnchorElement>('[data-review]')!;
   const manage = home.querySelector<HTMLButtonElement>('[data-manage]')!;
   const adjust = home.querySelector<HTMLButtonElement>('.adjust')!;
   adjust.onclick = () => {
@@ -166,6 +185,8 @@ for (const file of files) {
   function openLibrary(open: boolean) {
     home.toggleAttribute('data-managing', open);
     manage.setAttribute('aria-expanded', String(open));
+    const unmatched = home.querySelector<HTMLDetailsElement>('#unmatched details');
+    if (open && unmatched) unmatched.open = true;
   }
   manage.onclick = () => openLibrary(!home.hasAttribute('data-managing'));
   home.querySelector<HTMLButtonElement>('[data-close-library]')!.onclick = () => {
@@ -178,20 +199,10 @@ for (const file of files) {
     const target = document.getElementById(id);
     if (!target?.closest('#library')) return;
     openLibrary(true);
-    if (id === 'unmatched') {
-      const group = target.querySelector('details');
-      if (group) {
-        group.open = true;
-        group.querySelector('summary')?.focus();
-      }
-    } else if (id === 'settings') target.focus();
+    if (id === 'unmatched') target.querySelector('summary')?.focus();
+    else if (id === 'settings') target.focus();
     target.scrollIntoView({ block: 'nearest' });
   }
-  review.onclick = event => {
-    event.preventDefault();
-    history.replaceState(null, '', '#unmatched');
-    followLibraryLink();
-  };
   window.addEventListener('hashchange', followLibraryLink);
   document.querySelector('a[href="/#settings"]')?.addEventListener('click', () => {
     if (location.hash === '#settings') followLibraryLink();
@@ -202,14 +213,12 @@ for (const file of files) {
     const focusPicks = entering && Boolean(document.activeElement?.closest('.library-tools,pustak-shelves'));
     home.toggleAttribute('data-personal', personal);
     manage.hidden = !personal;
-    heading.textContent = personal ? 'Your picks' : 'What will you read next?';
-    shelvesHeading.textContent = personal ? 'Starting shelves' : 'Choose a book you liked';
-    based.hidden = !personal;
+    heading.textContent = personal ? 'Your picks' : 'Pick a book you liked';
+    shelvesHeading.classList.toggle('sr-only', !personal);
     const count = profile.books.length;
-    based.textContent = `Based on ${count} matched ${count === 1 ? 'book' : 'books'}`;
-    const missing = summary?.unmatched.length ?? 0;
-    review.hidden = !missing;
-    review.textContent = `Review ${missing} unmatched`;
+    manage.textContent = summary
+      ? `Library · ${summary.matched} of ${summary.matched + summary.unmatched.length} matched`
+      : `Library · ${count} ${count === 1 ? 'book' : 'books'}`;
     if (entering) openLibrary(false);
     if (!personal) {
       home.removeAttribute('data-adjusting');
