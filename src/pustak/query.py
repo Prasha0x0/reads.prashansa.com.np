@@ -46,15 +46,15 @@ Encoder = Callable[[list[str]], np.ndarray]
 Projection = tuple[np.ndarray, np.ndarray]
 
 
-def _write_json(path: Path, data: dict) -> None:
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
-
 def query_dir(track: str, vectors: str, variant: str) -> Path:
-    """Keep the Q3 candidate separate because its training exclusions depend on the track."""
-    if vectors == MOOD and variant == "q3":
+    """Keep candidates with track-specific training exclusions in separate directories."""
+    if vectors == MOOD and variant in ("q3", "q4"):
         return paths.ART / "query" / f"{MOOD}-{track}-{variant}"
     return paths.ART / "query" / f"{MOOD if vectors == MOOD else track}-{variant}"
+
+
+def _write_json(path: Path, data: dict) -> None:
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def _teacher_source(track: str, vectors: str) -> Path | str:
@@ -726,7 +726,9 @@ def _memo(encode: Encoder) -> Encoder:
 def cli_query(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="pustak query")
     parser.add_argument("--track", choices=("open", "goodreads"))
-    parser.add_argument("--variant", choices=("q1-40k", "q1-50k", "q2", "q3"), required=True)
+    parser.add_argument(
+        "--variant", choices=("q1-40k", "q1-50k", "q2", "q3", "q4"), required=True,
+    )
     parser.add_argument("--vectors", choices=QUERY_SOURCES)
     parser.add_argument("--build", action="store_true")
     parser.add_argument("--eval", action="store_true")
@@ -737,12 +739,13 @@ def cli_query(argv: list[str]) -> int:
     )
     args = parser.parse_args(argv)
     variant = args.variant
-    if args.track is None and variant != "q3":
+    mood_student = variant in ("q3", "q4")
+    if args.track is None and not mood_student:
         parser.error("--track is required")
     track = args.track or "open"
-    vectors = args.vectors or (MOOD if variant == "q3" else hybrid_vectors(track))
-    if variant == "q3" and vectors != MOOD:
-        parser.error("Q3 requires --vectors mood")
+    vectors = args.vectors or (MOOD if mood_student else hybrid_vectors(track))
+    if mood_student and vectors != MOOD:
+        parser.error(f"{variant.upper()} requires --vectors mood")
     pca_dims = args.pca_dims if args.pca_dims is not None else (
         PCA_DIMS if vectors == MOOD else 0
     )
@@ -765,7 +768,7 @@ def cli_query(argv: list[str]) -> int:
     out = query_dir(track, vectors, variant)
     cat = pl.read_parquet(paths.PROC / "catalogue.parquet")
     build_stats = {}
-    if args.build and variant != "q3":
+    if args.build and not mood_student:
         if variant == "q2":
             from pustak.encoder import make_pairs
 
@@ -808,7 +811,7 @@ def cli_query(argv: list[str]) -> int:
 
     teacher = None
     frames = None
-    if variant == "q3":
+    if mood_student:
         from pustak.q3 import build_q3, judgement_digest
 
         frames = judgements()
@@ -820,19 +823,30 @@ def cli_query(argv: list[str]) -> int:
             "vector_sha256": run_source["vector_sha256"],
             "quantization": QUANTIZATION,
         }
+        if variant == "q4":
+            identity["variant"] = "q4"
         if args.build:
             from pustak.encoder import _load_model
 
             teacher = _load_model(encoder)
             subjects, resolved = frames
-            build_stats = build_q3(
-                cat, vecs, subjects, resolved, projection,
-                lambda texts: _teacher_encode(teacher, texts, vecs.shape[1]), out, identity,
-            )
+            if variant == "q4":
+                from pustak.q4 import build_q4
+
+                build_stats = build_q4(
+                    cat, vecs, subjects, resolved, projection, teacher, out, identity,
+                )
+            else:
+                build_stats = build_q3(
+                    cat, vecs, subjects, resolved, projection,
+                    lambda texts: _teacher_encode(teacher, texts, vecs.shape[1]), out, identity,
+                )
         else:
             record = out / "training.json"
             if not record.is_file() or json.loads(record.read_bytes()) != identity:
-                raise ValueError("Rebuild Q3 for the current judgements, split and mood vectors")
+                raise ValueError(
+                    f"Rebuild {variant.upper()} for the current judgements, split and mood vectors"
+                )
 
     if vectors == MOOD:
         save_pca(out, projection, dims=pca_dims, seed=PCA_SEED, sample=PCA_SAMPLE,
