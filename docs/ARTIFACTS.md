@@ -40,11 +40,11 @@ which retains its source bytes.
 | `versions[t].params.prior_prec` | Optional positive precision of the zero-mean session prior. Defaults to 1. |
 | `versions[t].params.noise` | Optional positive observation standard deviation for session feedback. Defaults to 1. |
 | `versions[t].pop_max` | Maximum unscaled log popularity for this version |
-| `versions[t].files` | Object mapping group names to arrays of file records. Groups are `vec64`, `vec`, `vecscale`, `cf`, `pop`, `pca64`, `map`, optional `map_png`, and `clusters`. A version has `query` only when the manifest has no `mood`. |
+| `versions[t].files` | Object mapping group names to arrays of file records. Groups are `vec64`, `vec`, `vecscale`, `cf`, `pop`, `map`, optional `map_png`, `pca64`, and `clusters`. A version has `query` only when the manifest has no `mood`. |
 | `versions[t].runs` | Array of source run id strings |
 | `versions[t].card` | Model card URL string |
 | `mood` | Optional object for the shared mood search space. Both versions use it when present. |
-| `mood.dim` | Integer width of the stored mood rows. It equals `mood.pca_dims`, or the query encoder width when `pca_dims` is zero. |
+| `mood.dim` | Integer width of the stored mood rows. It equals `mood.pca_dims`, or the query encoder width when `mood.pca_dims` is zero. |
 | `mood.pca_dims` | Integer number of PCA components. Zero selects rows in the original space. |
 | `mood.variant` | Static query encoder variant string, such as `q1-40k` or `q3`. |
 | `mood.quantization` | `int8-float16` for int8 book rows with one float16 scale per row. |
@@ -202,15 +202,18 @@ neighbour weights. A negative weight causes an export error.
 order. Part `k` starts at id `5000*k`. Each row has nine entries in this order.
 
 ```json
-[[0,"OL1W","River","A. Rai, B. Shah",1932,123,"nep",["Rivers"],"River"]]
+[[0,"OL1W","River","A. Rai",1932,123,"nep",["Rivers"],null]]
 ```
 
-`id` is an integer. `work`, `title` and the joined author names are strings.
-Join nonempty names with comma and space. Missing authors give an empty string.
+`id` is an integer. `work`, `title` and `byline` are strings. The byline gives
+the first named catalogue author or the reviewed `author_en` credit. A missing
+credit gives an empty string.
 `year` and `cover_id` are integers or null. `cover_id` identifies the selected
 cover for the work. See the [cover selection rule](DATA.md#select-the-catalogue).
 `lang` is the first catalogue language code or null. `subjects` has up to five
-strings in catalogue order. The last field is the English Wikipedia title string or null.
+strings in catalogue order. The last field is the English display title. It is
+null when absent or identical to `title`. For example, *The Outsiders (novel)*
+gives a null display title when `title` is *The Outsiders*.
 
 `desc.<hash>.<k>.json` maps decimal id strings to cleaned description strings.
 Part `k` covers ids `2000*k` through `2000*k + 1999`. An absent key means
@@ -228,16 +231,18 @@ file. A large bucket has an extra numeric part after the bucket number.
 Select its file with `bucket`, `first` and `last`. Compare bounds as integers.
 
 `titlekey.<hash>.json` maps `norm_title(title)|norm_author(first named author)`
-to the integer work id. Use `pustak.text` normalisation. The writer omits keys
-with a missing term and keys that identify several works. For example,
-`{"river|a rai":0}` maps the title and author to id zero.
+to the integer work id. Use `pustak.text` normalisation. The writer also indexes
+English title and byline aliases. It omits keys with a missing term and keys
+that identify several works. For example, `{"river|a rai":0}` maps the title
+and author to id zero.
 
 `search-top5k.<hash>.json` and `search-full.<hash>.<k>.json` contain source
-documents for MiniSearch. Each document is `[id,title,authors_joined]`, as in
-`[[0,"River","A. Rai, B. Shah"]]`. The top file has up to 5,000 works in
-descending public popularity order. Lower ids win ties. The full files
-follow catalogue part boundaries. Create the search index in the search worker.
-When adding full documents, use the id to avoid duplicate search results.
+documents for MiniSearch. Each document is `[id,title,byline]`, as in
+`[[0,"River","A. Rai"]]`. Search title text includes distinct catalogue and
+display titles. The top file has up to 5,000 works in descending public
+popularity order. Lower ids win ties. The full files follow catalogue part
+boundaries. Create the search index in the search worker. When adding full
+documents, use the id to avoid duplicate search results.
 
 `shelves.<hash>.json` contains an array of objects with display strings `title`
 and `rule`. `ids` holds up to 24 integer work ids in display order. The optional
@@ -289,7 +294,7 @@ example, a WordLevel model can contain
 its `model` field. The binary payloads retain the bytes from
 `export_query_files`. Skip the 32-byte site header. Encode without added
 special tokens. Drop the unknown token id. For each remaining token, multiply
-its signed row by its scale and by its optional weight. Take the arithmetic
+its signed row by its scale and its optional weight. Take the arithmetic
 mean over tokens. An empty token sequence gives a zero vector. Apply L2
 normalisation to a nonzero vector when `normalize` is true. The mood
 `query.<hash>.json` also has `"vectors":"mood"`.
@@ -307,8 +312,8 @@ only apply L2 normalisation.
 
 `moodvec.<hash>.<k>.bin` holds consecutive projected book rows. Each row is
 `mood.dim` wide. Use `start` and `rows` from the file record, as for `vec`.
-`moodscale.<hash>.bin` has one float16 scale for each catalogue id. The
-writer projects each unit book vector, then quantises it as for `vec`.
+The writer projects each unit book vector, then quantises it as for `vec`.
+`moodscale.<hash>.bin` has one float16 scale for each catalogue id.
 
 To search, encode the query with the mood `query` group. Project the vector.
 If the result is zero, there is no match. Otherwise take the dot product of

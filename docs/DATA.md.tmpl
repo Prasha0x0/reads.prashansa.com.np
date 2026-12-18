@@ -55,6 +55,8 @@ The build selects extra works before it merges duplicates. To merge works, it re
 
 For site covers, `pustak.catalogue.choose_covers()` selects one cover per work. It prefers a positive cover ID from any English-tagged edition. Within each language priority, it prefers the cover that the most distinct editions use. The newest known publication year among those editions breaks a tie. Further ties favour the catalogue cover, then the smaller cover ID. Work and catalogue covers provide fallbacks. The function writes `id`, `cover_id` and `source` to `data/proc/covers-choice.parquet`. A work without a cover has a null `cover_id`. Rebuilding `catalogue.parquet` clears this cache.
 
+`pustak export-site` applies reviewed corrections after selecting the cover and cleaning the English display title. Each table in [`config/display-overrides.toml`](../config/display-overrides.toml) uses an Open Library work key, such as `[OL239940W]`. Set `title_en` for an English display title, `author_en` for a byline, or `cover_id` for a jacket. A positive integer selects that cover. Zero gives the exported row a null cover ID so the site uses its typographic jacket. Include a short `why` note explaining the correction. An unknown field or a work key absent from the catalogue stops the export.
+
 ## Enrich works from Wikidata
 
 The staged Wikidata records include Open Library links, ISBNs, Goodreads work IDs, genres, series, awards, languages and English Wikipedia titles. During selection, Pustak joins staged records to selected work keys after redirects. The identifiers also support source matching.
@@ -94,7 +96,7 @@ The split applies the cut before it combines repeated reader-work pairs. Within 
 `pustak splits` runs the leakage audit before it saves a split. The audit checks the following conditions on the split itself.
 
 - Training readers and evaluation readers must be disjoint. Validation and test readers must also be disjoint.
-- For a dated split, stored times must match the number of matrix entries. Training times cover the reader rows. List basket rows have no times. Training and fold-in entries must precede the cut. Holdout entries must be at or after it.
+- For a dated split, stored times must match the number of matrix entries. Training times cover the reader rows. List basket rows have no times. Training and fold-in entries must precede the cut. Holdout entries must be disjoint from the early period.
 - Cold works must be absent from training, including basket rows, and from fold-in.
 - Every retained holdout work must belong to the track's candidate set.
 
@@ -113,7 +115,7 @@ uv run pustak fetch ol-works ol-editions ol-authors ol-redirects ol-ratings ol-r
 For a Goodreads build, read the UCSD terms first. If you accept them, run this command on the build host before catalogue selection. Skip it for a public-only build. The UCSD source filenames have no version pins. Keep the download digests with the build.
 
 ```sh
-uv run pustak fetch ucsd-interactions-dated ucsd-books ucsd-book-works ucsd-book-id-map --i-accept-the-ucsd-terms
+uv run pustak fetch ucsd-interactions-dated ucsd-books ucsd-work-records ucsd-book-works ucsd-book-id-map --i-accept-the-ucsd-terms
 ```
 
 Build and enrich the shared catalogue. Then build the open interactions, freeze the open split and run diagnostics.

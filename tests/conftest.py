@@ -26,7 +26,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 @pytest.fixture
 def inputs(tmp_path, monkeypatch):
     """Small export inputs for both versions: 72 works, 128-wide vectors, one query encoder each."""
-    for attr in ("ART", "PROC", "RUNS"):
+    for attr in ("ART", "PROC", "RUNS", "CONFIG"):
         folder = tmp_path / attr.lower()
         folder.mkdir()
         monkeypatch.setattr(paths, attr, folder)

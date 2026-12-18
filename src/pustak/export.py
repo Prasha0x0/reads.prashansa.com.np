@@ -7,6 +7,7 @@ import gzip
 import hashlib
 import json
 import re
+import tomllib
 import warnings
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
@@ -33,6 +34,20 @@ TRACKS = ("open", "goodreads")
 RELEASES = "https://github.com/Prasha0x0/reads.prashansa.com.np/releases/download"
 HASHED = re.compile(r"[\w-]+\.[0-9a-f]{10}(?:\.[0-9]+)*\.(?:bin|json)|map\.[0-9a-f]{10}\.png")
 LATIN_LETTER = r"[\p{Latin}&&\p{L}]"
+
+# Polars uses Unicode character classes. Keep the name pattern case-sensitive
+# so a phrase such as "(notes on a novel)" survives.
+_NAME_WORD = r"\p{Lu}[\p{L}\p{M}.'’\-]*"
+_AUTHOR = rf"{_NAME_WORD}(?:\s+(?:(?:de|van|von|du|da)\s+)?{_NAME_WORD})*"
+_FORM = (
+    r"(?i:novel|book|novella|memoir|play|poem|short story|story collection|collection|"
+    r"series|comics?|manga|novel series|book series|short story collection|poetry collection|"
+    r"graphic novel|comic book|light novel|picture book|anthology|audiobook|film)"
+)
+_FORM_SUFFIX = (
+    rf"\s*\((?:[0-9]{{4}}\s+)?(?:{_AUTHOR}\s+)?{_FORM}"
+    rf"(?: by {_AUTHOR})?(?:,?\s+[0-9]{{4}})?\)$"
+)
 
 
 def json_bytes(value: object) -> bytes:
@@ -189,9 +204,9 @@ def _display_titles(cat: pl.DataFrame) -> dict[int, str]:
     if candidates.is_empty():
         return {}
     books = _goodbooks_titles() if any(candidates["goodreads_ids"].to_list()) else {}
-    wiki = pl.col("wikipedia_en").cast(pl.String).str.strip_chars()
-    wiki = wiki.str.replace(r"(?:\s*\([^()]*\))+$", "")
-    rows = candidates.select("id", "goodreads_ids", _title_candidate(wiki).alias("wiki"))
+    rows = candidates.select(
+        "id", "goodreads_ids", _title_candidate(pl.col("wikipedia_en")).alias("wiki")
+    )
     result = {}
     for i, ids, wikipedia in rows.iter_rows():
         title = next((books[key] for key in ids or [] if key in books), wikipedia)
@@ -200,9 +215,45 @@ def _display_titles(cat: pl.DataFrame) -> dict[int, str]:
     return result
 
 
-def _shared(writer: Writer, cat: pl.DataFrame) -> None:
+def _display_overrides(path: Path, cat: pl.DataFrame) -> dict[str, dict]:
+    try:
+        with path.open("rb") as stream:
+            overrides = tomllib.load(stream)
+    except tomllib.TOMLDecodeError as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+
+    works = set(cat["work"])
+    allowed = {"title_en", "author_en", "cover_id", "why"}
+    for work, entry in overrides.items():
+        if work not in works:
+            raise ValueError(f"{path}: unknown catalogue work {work!r}")
+        where = f"{path} [{work}]"
+        if not isinstance(entry, dict):
+            raise ValueError(f"{where}: expected a table")
+        unknown = entry.keys() - allowed
+        if unknown:
+            raise ValueError(f"{where}: unknown fields: {', '.join(sorted(unknown))}")
+        if not isinstance(entry.get("why"), str) or not entry["why"].strip():
+            raise ValueError(f"{where}: expected a nonempty why note")
+        if entry.keys() == {"why"}:
+            raise ValueError(f"{where}: expected title_en, author_en or cover_id")
+        for field in ("title_en", "author_en"):
+            if field in entry:
+                if not isinstance(entry[field], str) or not entry[field].strip():
+                    raise ValueError(f"{where}: {field} must be a nonempty string")
+                entry[field] = entry[field].strip()
+        if "cover_id" in entry and (type(entry["cover_id"]) is not int or entry["cover_id"] < 0):
+            raise ValueError(f"{where}: cover_id must be a nonnegative integer")
+    return overrides
+
+
+def _shared(writer: Writer, cat: pl.DataFrame, overrides_path: Path | None = None) -> None:
+    overrides = _display_overrides(overrides_path, cat) if overrides_path is not None else {}
     popularity = log_popularity(cat, "open")
     finished = _finished(cat)
+    cat = cat.with_columns(
+        pl.col("wikipedia_en").cast(pl.String).str.strip_chars().str.replace(_FORM_SUFFIX, "")
+    )
     display_titles = _display_titles(cat)
     rows, search, descriptions = [], [], {}
     maps = {"isbn": defaultdict(dict), "gr": defaultdict(dict)}
@@ -213,23 +264,28 @@ def _shared(writer: Writer, cat: pl.DataFrame) -> None:
         i, title = r["id"], r["title"]
         display = display_titles.get(i, title)
         authors = [a for a in r["authors"] or [] if a]
-        byline = ", ".join(authors)
+        primary = authors[0] if authors else ""
+        override = overrides.get(r["work"], {})
+        byline = override.get("author_en", primary)
+        english = override.get("title_en", r["wikipedia_en"])
+        cover = override.get("cover_id", r["cover_id"])
         year = r["year"]
         rows.append([
-            i, r["work"], display, byline, year, r["cover_id"], next(iter(r["langs"] or []), None),
-            (r["subjects"] or [])[:5], r["wikipedia_en"],
+            i, r["work"], display, byline, year, cover or None, next(iter(r["langs"] or []), None),
+            (r["subjects"] or [])[:5], english if english and english != display else None,
         ])
-        search_title = display if display == title else f"{display} {title}"
-        search.append([i, search_title, byline])
+        names = dict.fromkeys(name for name in (display, title, english) if name)
+        search.append([i, " ".join(names), byline])
         if r["description"]:
             descriptions[str(i)] = r["description"]
-        a = norm_author(authors[0] if authors else "")
-        for name in dict.fromkeys((title, display)):
-            t = norm_title(name)
-            if t and a:
-                key = f"{t}|{a}"
-                if titles.setdefault(key, i) != i:
-                    titles[key] = None
+        for author in dict.fromkeys((primary, byline)):
+            a = norm_author(author)
+            for name in names:
+                t = norm_title(name)
+                if t and a:
+                    key = f"{t}|{a}"
+                    if titles.setdefault(key, i) != i:
+                        titles[key] = None
         for group, values in (("isbn", r["isbn13"]), ("gr", r["goodreads_ids"])):
             for value in values or []:
                 key = int(value)
@@ -247,7 +303,7 @@ def _shared(writer: Writer, cat: pl.DataFrame) -> None:
         if year is not None and year < 1950:
             fact = f"{finished[i]:,} already read entries · {year}"
             shelves[0].append((finished[i], i, credits, fact))
-        regional = _regional_fact(title, authors[0] if authors else "", r["subjects"] or [])
+        regional = _regional_fact(title, primary, r["subjects"] or [])
         if regional:
             shelves[1].append((float(popularity[i]), i, credits, regional))
         if year is not None and year >= 2016:
@@ -470,10 +526,10 @@ def _version(
     writer.put("vecscale", wire.pack("vecscale", len(v), 1, scales.tobytes()), "bin")
     prefix, scale = quantize_int8(v[:, :64])
     writer.put("vec64", wire.vector_bytes(prefix, scale), "bin")
+    pop = log_popularity(cat, track)
     for j, (start, data) in enumerate(wire.csr_parts(matrix)):
         rows = wire.HEADER.unpack_from(data)[3]
         writer.put("cf", data, "bin", f".{j}", start=start, rows=rows)
-    pop = log_popularity(cat, track)
     maximum = float(pop.max(initial=0))
     values = np.rint(pop.astype(np.float64) * (65535 / maximum if maximum else 0)).astype("<u2")
     shared = Writer(root, "shared")
@@ -491,7 +547,7 @@ def _version(
     folder = paths.ART / "map"
     with np.load(folder / f"{track}.npz") as archive:
         coords, clusters = archive["coords"], archive["cluster"]
-    if coords.shape != (len(v), 2) or clusters.shape != (len(v),):
+    if coords.shape != (len(v), 2) or clusters.shape != (v.shape[0],):
         raise ValueError("Map rows and catalogue ids differ")
     triples = np.column_stack((coords, clusters)).astype("<u2")
     writer.put("map", wire.pack("map", len(v), 3, triples.tobytes()), "bin")
@@ -612,7 +668,8 @@ def export_site(
             raise ValueError("Empty catalogue")
         stage = Path(tmp) / "stage"
         shared = Writer(stage, "shared")
-        _shared(shared, cat)
+        overrides = paths.CONFIG / "display-overrides.toml"
+        _shared(shared, cat, overrides if overrides.exists() else None)
         mood = _mood(stage, cat.height, options.get("mood", {}), Path(tmp), records)
         built = {}
         for track in versions:

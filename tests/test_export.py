@@ -28,6 +28,14 @@ from pustak.fusion import FusionWeights, Profile, fused_scores, ranked_ids
 ISBN = 9780385353311  # The `inputs` fixture in conftest.py gives this ISBN to work 0.
 
 
+@pytest.fixture(autouse=True)
+def display_config(tmp_path, monkeypatch):
+    folder = tmp_path / "display-config"
+    folder.mkdir()
+    monkeypatch.setattr(paths, "CONFIG", folder)
+    return folder / "display-overrides.toml"
+
+
 def test_csr_roundtrip(tmp_path):
     path = tmp_path / "cf.bin"
     matrix = csr_matrix(([1.0, 0.5, 0.25], ([0, 0, 2], [0, 300, 128])), shape=(3, 301))
@@ -90,6 +98,7 @@ def test_catalogue_display_and_search_titles(tmp_path, inputs, monkeypatch, csv_
         None, "Summer", "Book A",
     ]
     display = ["Anna Karenina", "Demons", *originals[2:]]
+    english = ["Anna Karenin", None, *wiki[2:]]
     cat = pl.read_parquet(paths.PROC / "catalogue.parquet").sort("id").head(len(originals))
     cat = cat.with_columns(
         pl.Series("title", originals),
@@ -107,15 +116,93 @@ def test_catalogue_display_and_search_titles(tmp_path, inputs, monkeypatch, csv_
         [i, f"OL{i}W", title] for i, title in enumerate(display)
     ]
     assert all(len(row) == 9 for row in rows)
-    assert [row[8] for row in rows] == wiki
+    assert [row[8] for row in rows] == english
     for group in ("search-full", "search-top5k"):
         docs = sorted(read_group(group))
         assert len(docs) == len(rows)
-        for row, (i, title, authors) in zip(rows, docs, strict=True):
-            assert (i, authors) == (row[0], row[3])
+        for row, (i, title, author) in zip(rows, docs, strict=True):
+            assert (i, author) == (row[0], row[3])
             assert display[i] in title and originals[i] in title
-            if display[i] == originals[i]:
-                assert title == originals[i]
+            if english[i]:
+                assert english[i] in title
+
+
+def test_english_titles_and_primary_author(tmp_path, inputs):
+    suffixes = [
+        "book", "novel", "memoir", "novella", "play", "poem", "short story", "story collection",
+        "collection", "series", "comics", "manga", "novel series", "Dumas novel", "1844 novel",
+    ]
+    wiki = [f"River ({suffix})" for suffix in suffixes] + [
+        "River (Part One)", "River (Part One) (novel)", "River (notes on a novel)",
+        "River (novel) Revisited", "River",
+    ]
+    cat = pl.read_parquet(paths.PROC / "catalogue.parquet").sort("id").head(len(wiki))
+    cat = cat.with_columns(
+        pl.lit("River").alias("title"),
+        pl.Series("wikipedia_en", wiki),
+        pl.Series("authors", [["S. E. Hinton", "Jim Fyfe", "Jodi Picoult"]] * (len(wiki) - 1)
+                  + [[]]),
+    )
+    writer = Writer(tmp_path, "shared")
+    _shared(writer, cat)
+    rows = json.loads((tmp_path / writer.groups["catalogue"][0]["path"]).read_bytes())
+    assert [row[8] for row in rows] == [None] * len(suffixes) + [
+        "River (Part One)", "River (Part One)", "River (notes on a novel)",
+        "River (novel) Revisited", None,
+    ]
+    assert [row[3] for row in rows] == ["S. E. Hinton"] * (len(wiki) - 1) + [""]
+
+
+def test_reviewed_overrides_in_export(tmp_path, inputs, monkeypatch, display_config):
+    monkeypatch.setattr(paths, "CONFIG", display_config.parent)
+    display_config.write_text(
+        '[OL1W]\ntitle_en = "The Namesake"\nauthor_en = "Jhumpa Lahiri"\n'
+        'cover_id = 0\nwhy = "Reviewed title, author and rejected image."\n'
+        '[OL0W]\ncover_id = 4967658\nwhy = "Use the previous jacket."\n',
+        encoding="utf-8",
+    )
+    source = paths.PROC / "catalogue.parquet"
+    cat = pl.read_parquet(source).sort("id").with_columns(
+        pl.when(pl.col("id") == 1).then(pl.lit("El Buen Nombre"))
+        .otherwise(pl.col("title")).alias("title"),
+        pl.lit("Another title (novel)").alias("wikipedia_en"),
+    )
+    cat.write_parquet(source)
+    cache = paths.PROC / "covers-choice.parquet"
+    cat.head(2).select("id", pl.lit(15118881).alias("cover_id")).write_parquet(cache)
+    out = tmp_path / "export"
+    manifest = export_site(("open",), inputs, out)
+    part = next(e for e in manifest["catalogue"]["files"] if "/catalogue." in e["path"])
+    rows = json.loads((out / part["path"]).read_bytes())
+    assert rows[0][5] == 4967658
+    assert rows[1][2:4] == ["El Buen Nombre", "Jhumpa Lahiri"]
+    assert rows[1][5] is None
+    assert rows[1][8] == "The Namesake"
+    assert rows[2][8] == "Another title"
+    assert pl.read_parquet(source).equals(cat)
+    assert pl.read_parquet(cache)["cover_id"].to_list() == [15118881, 15118881]
+
+
+@pytest.mark.parametrize(("table", "fields", "error"), [
+    ("OL999999W", 'title_en = "Alias"\nwhy = "Reviewed."', "unknown catalogue work"),
+    ("OL1W", 'title = "Alias"\nwhy = "Reviewed."', "unknown fields: title"),
+    ("OL1W", 'author_en = "Author"', "why"),
+    ("OL1W", 'cover_id = 0\nwhy = " "', "why"),
+    ("OL1W", 'author_en = 2\nwhy = "Reviewed."', "author_en"),
+    ("OL1W", 'title_en = ""\nwhy = "Reviewed."', "title_en"),
+    ("OL1W", 'cover_id = true\nwhy = "Reviewed."', "cover_id"),
+    ("OL1W", 'cover_id = -1\nwhy = "Reviewed."', "cover_id"),
+])
+def test_invalid_overrides_stop_export(tmp_path, inputs, monkeypatch, display_config,
+                                       table, fields, error):
+    monkeypatch.setattr(paths, "CONFIG", display_config.parent)
+    display_config.write_text(f"[{table}]\n{fields}\n", encoding="utf-8")
+    out = tmp_path / "export"
+    with pytest.raises(ValueError, match=error) as caught:
+        export_site(("open",), inputs, out)
+    assert table in str(caught.value)
+    assert display_config.name in str(caught.value)
+    assert not (out / "manifest.json").exists()
 
 
 def test_manifest_hashes_match_files(tmp_path, inputs):
@@ -231,6 +318,8 @@ def test_shard_never_over_20mib():
     parts = list(wire.csr_parts(matrix, limit))
     assert len(parts) > 1
     end = 0
+    for start, data in enumerate([]):
+        raise AssertionError((start, data))
     for start, data in parts:
         rows = wire.unpack(data, "cf")[0]
         assert start == end and len(data) <= limit
@@ -268,7 +357,9 @@ def test_parity_fixtures_written(tmp_path, inputs):
         profiles = []
         ids = np.arange(len(q))
         for i in range(20):
-            profile = Profile(np.array([i, i + 1]), np.array([1.0 if i else -1.0, -0.5]))
+            profile = Profile(np.array([i, i + 1]), np.array([1.0 if i else -1]), np.array([])) if False else Profile(
+                np.array([i, i + 1]), np.array([1.0 if i else -1.0, -0.5])
+            )
             scores = fused_scores(profile, matrix, q, scale, pop, full)
             initial = fused_scores(profile, matrix, q, scale, pop, first)
             profiles.append({
