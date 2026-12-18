@@ -1,6 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
-import { coverColour } from '../lib/cover.ts';
+import { coverColour, typographicCover } from '../lib/cover.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -27,6 +27,7 @@ for (const file of files) {
     if (wanted.delete(id)) books.set(id, { work, title, authors, year, coverId });
   }
 }
+const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.has(id)));
 ---
 <Base title="Book picks" description="Find your next book through your own reading or a starting shelf. Your library stays in your browser.">
   <div class="home">
@@ -112,23 +113,27 @@ for (const file of files) {
       <pustak-shelves>
         {shelves.map((shelf, index) => <section class="shelf">
           <h3>{/before 1950/i.test(shelf.title) ? 'Popular books published before 1950' : shelf.title}</h3>
-          <ul class="cover-grid">{shelf.ids.slice(0, 6).map(id => {
-            const book = books.get(id);
-            if (!book) return null;
-            const title = book.title?.trim() || 'Untitled book';
-            const author = book.authors?.trim() || 'Author unknown';
-            return <li>
-              <a dir="auto" aria-label={title} data-shelf-id={id} href={`/book/?w=${encodeURIComponent(book.work)}`}>
-                <span class="jacket" aria-hidden="true" data-title={title} data-ground={coverColour(title)}>
-                  <img alt="" width="160" height="240" loading="eager" fetchpriority={index ? 'low' : 'auto'} decoding="async"
-                    data-cover={String(book.coverId ?? '')} data-title={title} data-author={author} />
-                </span>
-                <span class="cover-caption">{title}</span>
-              </a>
-              <span class="pick-meta" dir="auto">{author}{book.year != null && ` · ${book.year}`}</span>
-              {shelf.fact?.[id] && <small>{shelf.fact[id]}</small>}
-            </li>;
-          })}</ul>
+          <ul class="cover-grid" id={`home-shelf-${index}`} data-shelf-expanded={openings[index].length > 2 ? 'false' : undefined}>
+            {openings[index].map(id => {
+              const book = books.get(id)!;
+              const title = book.title?.trim() || 'Untitled book';
+              const author = book.authors?.trim() || 'Author unknown';
+              return <li>
+                <a dir="auto" aria-label={title} data-shelf-id={id} href={`/book/?w=${encodeURIComponent(book.work)}`}>
+                  <span class="jacket" aria-hidden="true" data-title={title} data-ground={coverColour(title)}>
+                    <img alt="" width="160" height="240" loading="eager" fetchpriority="low"
+                      src={typographicCover(title, author)}
+                      data-cover={String(book.coverId ?? '')} data-title={title} data-author={author} />
+                  </span>
+                  <span class="cover-caption">{title}</span>
+                </a>
+                <span class="pick-meta" dir="auto">{author}{book.year != null && ` · ${book.year}`}</span>
+                {shelf.fact?.[id] && <small>{shelf.fact[id]}</small>}
+              </li>;
+            })}
+          </ul>
+          {openings[index].length > 2 && <button class="shelf-toggle" type="button"
+            aria-controls={`home-shelf-${index}`} aria-expanded="false">Show all {openings[index].length}</button>}
           <details><summary>How these are chosen</summary><p>{shelf.rule}</p></details>
         </section>)}
         {!shelves.length && <p>Shelves will appear with the first catalogue.</p>}
@@ -140,12 +145,22 @@ for (const file of files) {
 <style is:global>
   .home:not([data-personal]) { gap: 1rem; }
   .home-head { border-bottom: 0; padding-bottom: 0; }
+  .home-head .library-tools, .home-head .library-line { min-block-size: 44px; }
+  .home pustak-search > [role=status], .home pustak-shelves > [role=status] {
+    display: block; min-block-size: 1lh; margin-block: .4rem 0;
+  }
+  .home pustak-import > [role=status] { display: block; min-block-size: 1lh; margin-block: .4rem 0; }
+  .home pustak-shelves .jacket img { opacity: 1; width: 100%; height: 100%; }
   .home:not([data-managing]) .library-tools > pustak-profile,
   [data-unmatched]:empty { display: none; }
   .home:not([data-personal]) pustak-shelves > .shelf:first-child {
     margin-top: 0; border-top: 0; padding-top: 0;
   }
   pustak-shelves .shelf > details { color: var(--muted); font-size: var(--small); }
+  @media (scripting: none) {
+    .home pustak-shelves .cover-grid[data-shelf-expanded] > li { display: block; }
+    .home pustak-shelves .shelf-toggle { display: none; }
+  }
   @media (min-width: 42rem) {
     .home:not([data-personal]) .home-head {
       grid-template-columns: minmax(0, 1fr) auto;

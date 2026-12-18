@@ -3,7 +3,7 @@ import { loadManifest } from '../lib/manifest.ts';
 import { loadProfile } from '../lib/profile.ts';
 import type { CatalogueRow, Profile, Settings, Shelf } from '../lib/types.ts';
 import { bookLink, lookup } from './catalogue.ts';
-import { score, getSettings, setBookShelf } from './store.ts';
+import { getSettings, setBookShelf } from './store.ts';
 
 type Kind = 'cf' | 'text';
 
@@ -42,8 +42,8 @@ class PustakBook extends HTMLElement {
       const next = (event as CustomEvent<Settings>).detail;
       const old = this.settings;
       this.settings = next;
-      if (this.row && next.noExternal !== old?.noExternal) {
-        this.showExternal(this.row, next);
+      if (this.row && next.noExternal !== old?.noExternal) this.showExternal(this.row, next);
+      if (this.row && (next.noExternal !== old?.noExternal || next.version !== old?.version)) {
         void this.showRelated(this.row);
       }
     }, { signal: life.signal });
@@ -64,24 +64,31 @@ class PustakBook extends HTMLElement {
     const work = params.get('w');
     const rawId = params.get('id');
     const status = this.field('status');
-    for (const field of ['details', 'actions', 'jacket', 'description', 'search-link', 'subject-group', 'why']) {
+    this.dataset.state = 'lookup';
+    for (const field of ['actions', 'jacket', 'description', 'search-link', 'subject-group', 'wiki', 'why']) {
       this.field(field).hidden = true;
+    }
+    this.field('description').parentElement!.toggleAttribute('data-pending', true);
+    for (const kind of ['cf', 'text']) {
+      const list = this.field(kind).querySelector('ul')!;
+      list.replaceChildren();
+      list.toggleAttribute('data-pending', true);
     }
     this.field('title').textContent = 'Book details';
     this.field('byline').textContent = '';
-    const missing = () => {
-      status.textContent = 'This book could not be found in the catalogue.';
+    const empty = (message: string) => {
+      this.dataset.state = 'empty';
+      status.textContent = message;
       this.field('search-link').hidden = false;
     };
     if (work === null && rawId === null) {
-      status.textContent = 'Choose a title from a shelf or search for a book.';
-      this.field('search-link').hidden = false;
+      empty('Choose a title from a shelf or search for a book.');
       return;
     }
     if (this.dataset.available === 'false' ||
         (work !== null ? !/^OL\d+W$/.test(work) :
           !/^\d+$/.test(rawId ?? '') || !Number.isSafeInteger(Number(rawId)))) {
-      missing();
+      empty('This book could not be found in the catalogue.');
       return;
     }
 
@@ -92,7 +99,7 @@ class PustakBook extends HTMLElement {
       const row = work !== null ? await lookup({ kind: 'work', work }, built) :
         (await lookup({ kind: 'rows', ids: [id] }, built)).get(id);
       if (signal.aborted) return;
-      if (!row) { missing(); return; }
+      if (!row) { empty('This book could not be found in the catalogue.'); return; }
       this.built = built;
       this.field('title').textContent = row.title;
       document.title = `${row.title} | Pustak`;
@@ -114,7 +121,8 @@ class PustakBook extends HTMLElement {
       group.querySelector('details')!.open = false;
       group.hidden = !row.subjects.length;
       this.showCover(row, true, signal);
-      this.field('details').hidden = this.field('actions').hidden = this.field('jacket').hidden = false;
+      this.field('actions').hidden = this.field('jacket').hidden = false;
+      this.dataset.state = 'ready';
       status.textContent = '';
       this.bindShelves(row, signal);
       void this.description(row.id, signal);
@@ -127,8 +135,11 @@ class PustakBook extends HTMLElement {
     } catch (error) {
       console.error(error);
       if (!signal.aborted) {
-        status.textContent = 'Book details could not load. Reload to try again.';
-        this.field('search-link').hidden = false;
+        if (this.dataset.state === 'ready') {
+          status.textContent = 'Book details could not load. Reload to try again.';
+          this.field('search-link').hidden = false;
+          this.querySelectorAll('[data-pending]').forEach(node => node.removeAttribute('data-pending'));
+        } else empty('Book details could not load. Reload to try again.');
       }
     }
   }
@@ -192,6 +203,7 @@ class PustakBook extends HTMLElement {
       preview.textContent = text.replace(/\s+/g, ' ').trim();
       disclosure.querySelector('p')!.textContent = text;
       disclosure.open = false;
+      section.parentElement!.removeAttribute('data-pending');
       section.hidden = false;
       const measure = () => {
         if (!disclosure.open) disclosure.hidden = preview.scrollHeight <= preview.clientHeight + 1;
@@ -208,6 +220,8 @@ class PustakBook extends HTMLElement {
         disclosure.open = false;
         section.hidden = false;
       }
+    } finally {
+      if (!signal.aborted) section.parentElement!.removeAttribute('data-pending');
     }
   }
 
@@ -222,7 +236,7 @@ class PustakBook extends HTMLElement {
     rendition.addEventListener('load', () => {
       if (!signal.aborted && rendition.naturalWidth > 1) image.src = rendition.src;
     }, { once: true, signal });
-    rendition.src = coverUrl(row.coverId, 'M').replace(/-M(?=\.)/, '-L');
+    rendition.src = coverUrl(row.coverId, 'L');
   }
 
   private showExternal(row: CatalogueRow, settings: Settings) {
@@ -271,17 +285,13 @@ class PustakBook extends HTMLElement {
     const list = section.querySelector('ul')!;
     const status = section.querySelector('[role="status"]')!;
     list.replaceChildren();
+    list.toggleAttribute('data-pending', true);
     status.textContent = 'Looking for related books.';
     try {
-      const reply = await score({ type: 'similar', id: row.id, kind, k: 6, built: this.built });
+      const books = await lookup({
+        kind: 'related', shelf: kind, id: row.id, limit: 6, version: this.settings?.version ?? null,
+      }, this.built);
       if (signal.aborted) return;
-      if (reply.type !== 'similar' || reply.built !== this.built) throw new Error('Catalogue changed.');
-      const rows = await lookup({ kind: 'rows', ids: reply.picks.map(p => p.id) }, reply.built);
-      if (signal.aborted) return;
-      const books = reply.picks.flatMap(pick => {
-        const other = rows.get(pick.id);
-        return other && other.id !== row.id ? [other] : [];
-      });
       const allowArt = this.settings?.noExternal === false;
       let remaining = books.filter(book => allowArt && book.coverId && book.coverId > 0).length;
       let loaded = 0;
@@ -334,6 +344,8 @@ class PustakBook extends HTMLElement {
       status.textContent = books.length ? '' : 'No related books found.';
     } catch {
       if (!signal.aborted) status.textContent = 'Related books could not load. Reload to try again.';
+    } finally {
+      if (!signal.aborted) list.removeAttribute('data-pending');
     }
   }
 }

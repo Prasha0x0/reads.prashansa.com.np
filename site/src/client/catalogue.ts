@@ -1,5 +1,6 @@
-import type { Lookup, LookupReply, LookupResults } from '../workers/search.ts';
+import type { Lookup, LookupResults } from '../workers/search.ts';
 import type { PinnedLookup } from '../workers/catalogue.ts';
+import type { CatalogueRow } from '../lib/types.ts';
 import { ManifestChanged } from '../lib/manifest.ts';
 
 let worker: Worker | undefined;
@@ -30,9 +31,19 @@ function pinnedCatalogueWorker(): Worker {
   return pinnedWorker;
 }
 
-export function lookup<R extends PinnedLookup>(request: R, built: string): Promise<LookupResults[R['kind']]>;
+type Results = LookupResults & { related: CatalogueRow[] };
+interface Reply {
+  type: string;
+  key: number;
+  built?: string;
+  changed?: boolean;
+  error?: string;
+  value?: unknown;
+}
+
+export function lookup<R extends PinnedLookup>(request: R, built: string): Promise<Results[R['kind']]>;
 export function lookup<R extends Lookup>(request: R): Promise<LookupResults[R['kind']]>;
-export function lookup<R extends Lookup>(request: R, built?: string): Promise<LookupResults[R['kind']]> {
+export function lookup<R extends Lookup | PinnedLookup>(request: R, built?: string): Promise<Results[R['kind']]> {
   return new Promise((resolve, reject) => {
     const source = built === undefined ? catalogueWorker() : pinnedCatalogueWorker();
     const key = ++nextKey;
@@ -44,12 +55,12 @@ export function lookup<R extends Lookup>(request: R, built?: string): Promise<Lo
       cleanup();
       reject(new Error('The catalogue could not open.'));
     }
-    function receive({ data }: MessageEvent<LookupReply & {built?: string; changed?: boolean}>) {
+    function receive({ data }: MessageEvent<Reply>) {
       if (data.type !== 'lookup' || data.key !== key) return;
       cleanup();
       if (data.built !== built || data.changed) reject(new ManifestChanged('Catalogue release changed.'));
       else if ('error' in data) reject(new Error(data.error));
-      else resolve(data.value as LookupResults[R['kind']]);
+      else resolve(data.value as Results[R['kind']]);
     }
     source.addEventListener('error', fail);
     source.addEventListener('message', receive);

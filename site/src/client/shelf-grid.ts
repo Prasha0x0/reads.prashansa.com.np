@@ -12,11 +12,13 @@ function updateGrid(grid: HTMLElement) {
   }
   if (!button) {
     if (!grid.id) grid.id = `shelf-grid-${++nextId}`;
-    button = document.createElement('button');
+    const sibling = grid.nextElementSibling;
+    button = sibling instanceof HTMLButtonElement && sibling.classList.contains('shelf-toggle')
+      && sibling.getAttribute('aria-controls') === grid.id ? sibling : document.createElement('button');
     button.type = 'button';
     button.className = 'shelf-toggle';
     button.setAttribute('aria-controls', grid.id);
-    grid.dataset.shelfExpanded = 'false';
+    grid.dataset.shelfExpanded ??= 'false';
     button.onclick = () => {
       const expand = grid.dataset.shelfExpanded !== 'true';
       grid.dataset.shelfExpanded = String(expand);

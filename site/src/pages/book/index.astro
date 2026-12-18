@@ -8,10 +8,13 @@ import { resolve } from 'node:path';
 const available = existsSync(resolve('public/models/manifest.json'));
 ---
 <Base title="Book details" description="Read about a work in the shared catalogue and find related books.">
-  <pustak-book data-available={String(available)}>
+  <pustak-book data-available={String(available)} data-state="lookup">
     <article class="book-page">
       <div class="work-heading">
-        <div data-jacket hidden><Cover /></div>
+        <div class="jacket-slot">
+          <div class="book-placeholder" aria-hidden="true"></div>
+          <div data-jacket hidden><Cover /></div>
+        </div>
         <div class="work-identity">
           <h1 data-title dir="auto">Book details</h1>
           <p data-byline dir="auto"></p>
@@ -23,40 +26,96 @@ const available = existsSync(resolve('public/models/manifest.json'));
               <p data-subjects class="muted"></p>
             </details>
           </div>
+          <div class="byline-placeholder book-placeholder" aria-hidden="true"></div>
         </div>
-        <div class="actions" data-actions hidden>
-          <button class="primary" type="button" data-shelf="to_read">Want to read</button>
-          <button type="button" data-shelf="read">Mark as read</button>
+        <div class="action-slot">
+          <div class="book-placeholder" aria-hidden="true"></div>
+          <div class="actions" data-actions hidden>
+            <button class="primary" type="button" data-shelf="to_read">Want to read</button>
+            <button type="button" data-shelf="read">Mark as read</button>
+          </div>
         </div>
-        <section class="work-description" data-description hidden>
-          <h2>Description</h2>
-          <p class="description-preview" dir="auto"></p>
-          <details>
-            <summary><span class="more">Read full description</span><span class="less">Read less</span></summary>
-            <p dir="auto"></p>
-          </details>
-        </section>
+        <div class="description-slot" data-pending>
+          <div class="book-placeholder" aria-hidden="true"></div>
+          <section class="work-description" data-description hidden>
+            <h2>Description</h2>
+            <p class="description-preview" dir="auto"></p>
+            <details>
+              <summary><span class="more">Read full description</span><span class="less">Read less</span></summary>
+              <p dir="auto"></p>
+            </details>
+          </section>
+        </div>
       </div>
       <p data-status role="status">Choose a title from a shelf or search for a book.</p>
       <a class="button" data-search-link href="/#book-search">Search books</a>
-      <div data-details hidden>
+      <div data-details>
         <div class="work-notes">
           <section data-wiki hidden><h2>From Wikipedia</h2><p></p></section>
         </div>
         <section data-cf>
           <h2>Readers also loved</h2>
           <p class="shelf-method">These neighbours come from patterns in readers’ shelves and ratings.</p>
-          <p role="status"></p><ul class="related-list"></ul>
+          <p role="status"></p><ul class="related-list" data-pending></ul>
         </section>
         <section data-text>
           <h2>Similar in content</h2>
           <p class="shelf-method">These books have similar catalogue descriptions or subjects.</p>
-          <p role="status"></p><ul class="related-list"></ul>
+          <p role="status"></p><ul class="related-list" data-pending></ul>
         </section>
       </div>
     </article>
   </pustak-book>
 </Base>
+<style is:global>
+  .book-page .work-heading:has(.jacket-slot) {
+    grid-template-columns: clamp(7rem, 31vw, 8rem) minmax(0, 1fr);
+    align-items: start;
+  }
+  .book-page .jacket-slot { aspect-ratio: 2 / 3; }
+  .book-page .jacket-slot > * { width: 100%; height: 100%; }
+  .book-page .jacket-slot img { width: 100%; height: 100%; aspect-ratio: 2 / 3; object-fit: contain; }
+  .book-page .action-slot, .book-page .description-slot { grid-column: 1 / -1; }
+  .book-page .action-slot { min-height: 44px; }
+  .book-page .description-slot {
+    min-height: calc(4lh + 2.5rem + 44px); max-width: 65ch; width: 100%;
+  }
+  .book-page .book-placeholder, .book-page ul[data-pending]::before {
+    display: block; border-radius: var(--jacket); background: var(--sage);
+  }
+  .book-page .byline-placeholder { width: 85%; height: 2lh; margin-top: .65rem; }
+  .book-page .action-slot .book-placeholder { width: min(18rem, 100%); height: 44px; }
+  .book-page .description-slot .book-placeholder { height: calc(4lh + 2.5rem); }
+  pustak-book:not([data-state='lookup']) :is(.jacket-slot, .work-identity, .action-slot) > .book-placeholder,
+  .book-page .description-slot:not([data-pending]) > .book-placeholder { display: none; }
+  .book-page [data-details] > section { min-height: calc(10rem + clamp(14rem, 66vw, 21rem)); }
+  .book-page ul[data-pending]::before {
+    content: ''; width: 100%; height: clamp(14rem, 66vw, 21rem);
+    background: repeating-linear-gradient(to right, var(--sage) 0 calc(50% - .5rem), transparent calc(50% - .5rem) 50%);
+  }
+  .book-page [data-details] [role=status], .book-page > [data-status] {
+    min-height: 1lh; margin-block: .4rem;
+  }
+  pustak-book[data-state='lookup'] [data-search-link] { display: none; }
+  pustak-book[data-state='empty'] :is(.jacket-slot, .action-slot, .description-slot, [data-details]) {
+    display: none;
+  }
+  pustak-book[data-state='empty'] .work-heading { display: block; }
+  @media (min-width: 45rem) {
+    .book-page .work-heading:has(.jacket-slot) {
+      grid-template-columns: clamp(11rem, 19vw, 15rem) minmax(0, 65ch);
+    }
+    .book-page .jacket-slot { grid-row: 1 / 4; }
+    .book-page .action-slot, .book-page .description-slot { grid-column: 2; }
+  }
+  @media (scripting: none) {
+    pustak-book[data-state] .work-heading { display: block; }
+    pustak-book[data-state] :is(.jacket-slot, .action-slot, .description-slot, [data-details], .book-placeholder) {
+      display: none;
+    }
+    pustak-book[data-state] [data-search-link] { display: inline-flex; }
+  }
+</style>
 <script>
   import '../../client/book-page.ts';
 </script>
