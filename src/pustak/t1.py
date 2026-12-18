@@ -218,6 +218,15 @@ def prune(backend, cat: pl.DataFrame, queries: list[str], budget: int = 40_000):
     return _prune_tokenizer(json.loads(original.to_str()), original, counts, budget, r"(?s:.+)")
 
 
+def _rope_thetas(cfg) -> tuple[float, float]:
+    """Global and local RoPE theta. Newer transformers keep them in rope_parameters."""
+    params = getattr(cfg, "rope_parameters", None)
+    if isinstance(params, dict) and "full_attention" in params:
+        local = params.get("sliding_attention", params["full_attention"])
+        return float(params["full_attention"]["rope_theta"]), float(local["rope_theta"])
+    return float(cfg.global_rope_theta), float(cfg.local_rope_theta)
+
+
 def build(teacher, cat: pl.DataFrame, site: Path, dim: int) -> tuple[dict, dict]:
     from tokenizers import Tokenizer
 
@@ -229,7 +238,8 @@ def build(teacher, cat: pl.DataFrame, site: Path, dim: int) -> tuple[dict, dict]
         raise ValueError("T1 requires ModernBERT in the catalogue vector space")
     if cfg.hidden_activation != "gelu" or cfg.local_attention < 2 * (64 - 1):
         raise ValueError("Unsupported ModernBERT activation or attention window")
-    if cfg.global_rope_theta != cfg.local_rope_theta:
+    global_theta, local_theta = _rope_thetas(cfg)
+    if global_theta != local_theta:
         raise ValueError("T1 requires matching local and global RoPE frequencies")
     if dim % (2 * cfg.num_attention_heads):
         raise ValueError("RoPE needs an even head dimension")
@@ -258,7 +268,7 @@ def build(teacher, cat: pl.DataFrame, site: Path, dim: int) -> tuple[dict, dict]
         "encoder_kind": "t1", "vectors": "mood", "dim": dim, "vocab": len(old),
         "layers": cfg.num_hidden_layers, "intermediate": cfg.intermediate_size,
         "heads": cfg.num_attention_heads, "eps": cfg.norm_eps,
-        "rope_theta": cfg.global_rope_theta, "pooling": "mean", "normalize": True,
+        "rope_theta": global_theta, "pooling": "mean", "normalize": True,
         "first_attn_norm": hasattr(model.layers[0].attn_norm, "weight"),
         "max_length": 64, "cls_id": cls, "sep_id": sep, "pad_id": tok.token_to_id(pad),
         "unk_id": None if unk is None else tok.token_to_id(unk),

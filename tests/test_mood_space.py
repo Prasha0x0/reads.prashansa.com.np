@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Barrier
 
 import numpy as np
@@ -9,7 +12,7 @@ import polars as pl
 import pytest
 
 from pustak import artifacts as wire
-from pustak import paths
+from pustak import paths, t1
 from pustak.export import entries, export_site, json_bytes
 from pustak.mood import QUANTIZATION, MoodRows, browser_encode, browser_project, vector_digest
 from pustak.query import (
@@ -113,26 +116,55 @@ def test_only_the_mood_space_is_shipped():
                            queries="subject-en")["shipped"]
 
 
-def _mood_inputs(width: int = 16, dims: int = 4, run_dims: int | None = None):
+def _tiny_transformer(site: Path, width: int) -> None:
+    from tokenizers import Tokenizer, models, pre_tokenizers, processors
+
+    vocab = {"[UNK]": 0, "[CLS]": 1, "river": 2, "[SEP]": 3, "[PAD]": 4, "quiet": 5}
+    tokenizer = Tokenizer(models.WordLevel(vocab, unk_token="[UNK]"))
+    tokenizer.pre_tokenizer = pre_tokenizers.Whitespace()
+    tokenizer.post_processor = processors.TemplateProcessing(
+        single="[CLS] $A [SEP]", special_tokens=[("[CLS]", 1), ("[SEP]", 3)]
+    )
+    meta = {
+        "vocab": len(vocab), "dim": width, "intermediate": 12, "layers": 2, "heads": 2,
+        "first_attn_norm": False, "eps": 1e-5, "rope_theta": 160000, "max_length": 64,
+        "cls_id": 1, "sep_id": 3, "pad_id": 4, "unk_id": 0,
+        "encoder_kind": "t1", "normalize": True, "pooling": "mean", "vectors": MOOD,
+    }
+    rng = np.random.default_rng(13)
+    weights = {
+        name: rng.normal(1 if len(shape) == 1 else 0, 0.18, shape).astype(np.float32)
+        for name, shape in t1.shapes(meta)
+    }
+    emb = rng.normal(size=(len(vocab), width)).astype(np.float32)
+    t1.write_model(site, meta, tokenizer, emb, weights.__getitem__)
+
+
+def _mood_inputs(
+    width: int = 16, dims: int = 4, run_dims: int | None = None, *, variant: str = "q4",
+):
     n = 72
     v = _unit_rows(n, width, 11)
     np.save(vector_path("open", MOOD), v)
-    model = query_dir("open", MOOD, SHIPPED_VARIANT)
+    model = query_dir("open", MOOD, variant)
     site = model / "site"
     site.mkdir(parents=True)
-    files = {"tokenizer": "tokenizer.json", "emb": "emb.bin", "scale": "scale.bin"}
-    (site / files["emb"]).write_bytes(np.arange(2 * width, dtype="i1").tobytes())
-    (site / files["scale"]).write_bytes(np.ones(2, "<f2").tobytes())
-    (site / files["tokenizer"]).write_bytes(json_bytes({
-        "version": "1.0", "pre_tokenizer": {"type": "Whitespace"}, "added_tokens": [],
-        "padding": None, "truncation": None, "normalizer": None, "post_processor": None,
-        "decoder": None, "model": {
-            "type": "WordLevel", "vocab": {"[UNK]": 0, "river": 1}, "unk_token": "[UNK]",
-        },
-    }))
-    (site / "query.json").write_bytes(json_bytes({
-        "vocab": 2, "dim": width, "normalize": True, "files": files, "vectors": MOOD,
-    }))
+    if variant == "t1":
+        _tiny_transformer(site, width)
+    else:
+        files = {"tokenizer": "tokenizer.json", "emb": "emb.bin", "scale": "scale.bin"}
+        (site / files["emb"]).write_bytes(np.arange(2 * width, dtype="i1").tobytes())
+        (site / files["scale"]).write_bytes(np.ones(2, "<f2").tobytes())
+        (site / files["tokenizer"]).write_bytes(json_bytes({
+            "version": "1.0", "pre_tokenizer": {"type": "Whitespace"}, "added_tokens": [],
+            "padding": None, "truncation": None, "normalizer": None, "post_processor": None,
+            "decoder": None, "model": {
+                "type": "WordLevel", "vocab": {"[UNK]": 0, "river": 1}, "unk_token": "[UNK]",
+            },
+        }))
+        (site / "query.json").write_bytes(json_bytes({
+            "vocab": 2, "dim": width, "normalize": True, "files": files, "vectors": MOOD,
+        }))
     digest = vector_digest(v)
     projection = fit_pca(v, dims)[:2] if dims else None
     save_pca(model, projection, dims=dims, vector_sha256=digest)
@@ -141,7 +173,7 @@ def _mood_inputs(width: int = 16, dims: int = 4, run_dims: int | None = None):
         "shipped": True, "pca_dims": dims if run_dims is None else run_dims,
         "vector_sha256": digest, "quantization": QUANTIZATION,
     }
-    run = start_run("query", "open", SHIPPED_VARIANT, "candidate", settings)
+    run = start_run("query", "open", variant, "candidate", settings)
     run.log(**{"recall@50": 0.5, "teacher_recall@50": 0.5})
     run.finish()
     return v, projection, run.id
@@ -152,7 +184,7 @@ def test_export_writes_one_shared_mood_group(tmp_path, inputs):
     out = tmp_path / "export"
     m = export_site(runs=inputs, out=out)
     mood = m["mood"]
-    assert (mood["dim"], mood["pca_dims"], mood["variant"]) == (4, 4, SHIPPED_VARIANT)
+    assert (mood["dim"], mood["pca_dims"], mood["variant"]) == (4, 4, "q4")
     assert mood["runs"] == [run_id]
     assert mood["vector_sha256"] == vector_digest(v)
     assert mood["quantization"] == QUANTIZATION
@@ -185,6 +217,74 @@ def test_export_writes_one_shared_mood_group(tmp_path, inputs):
         assert f"shared/query/{name}" in {entry["path"] for entry in mood["files"]["query"]}
     emb = (out / "shared/query" / meta["files"]["emb"]).read_bytes()
     assert wire.unpack(emb, "emb")[:2] == (2, 16)
+
+
+@pytest.mark.parametrize("dims", [0, 4])
+def test_worker_reads_byte_exact_t1_export(tmp_path, inputs, dims):
+    v, projection, run_id = _mood_inputs(variant="t1", dims=dims)
+    model = query_dir("goodreads", MOOD, "t1")
+    assert model == query_dir("open", MOOD, "t1") == paths.ART / "query" / "mood-t1"
+    site = model / "site"
+    raw = (site / "query.json").read_bytes()
+    meta = json.loads(raw)
+    out = tmp_path / "export"
+    manifest = export_site(("open",), inputs, out)
+    mood = manifest["mood"]
+    assert mood["variant"] == "t1" and mood["runs"] == [run_id]
+    assert set(mood["files"]) == {"query", "moodvec", "moodscale"} | ({"moodpca"} if dims else set())
+    expected_files = {"query": raw}
+    expected_files.update({role: (site / name).read_bytes() for role, name in meta["files"].items()})
+    records = mood["files"]["query"]
+    assert len(records) == len(expected_files) == 7
+    for record in records:
+        role = Path(record["path"]).name.split(".")[0]
+        data = expected_files.pop(role)
+        digest = hashlib.sha256(data).hexdigest()
+        suffix = "json" if role in {"query", "tokenizer"} else "bin"
+        assert record == {
+            "path": f"shared/query/{role}.{digest[:10]}.{suffix}",
+            "sha256": digest, "bytes": len(data),
+        }
+        assert (out / record["path"]).read_bytes() == data
+    assert not expected_files
+
+    script = Path(__file__).resolve().parents[1] / "site/tests/helpers/query-release.mjs"
+    result = subprocess.run(
+        ["node", "--experimental-strip-types", str(script), str(out), "quiet river quiet"],
+        capture_output=True, text=True, encoding="utf-8",
+    )
+    assert result.returncode == 0, result.stderr
+    response = json.loads(result.stdout)
+    assert response["built"] == manifest["built"] and not response["empty"]
+    # Five tokens exercise the four-token kernel and the one-token tail in each layer.
+    vector = t1.forward(meta, t1.read_model(site, meta), [1, 5, 2, 5, 3])
+    rows = MoodRows(v, projection)
+    ids = rows.rank(vector[None, :], np.arange(len(v)), 5)[0]
+    assert [p["id"] for p in response["picks"]] == ids.tolist()
+    projected = browser_project(vector[None, :], projection)[0]
+    scores = (rows.rows[ids].astype(np.float64) @ projected) * rows.scales[ids]
+    np.testing.assert_allclose([p["score"] for p in response["picks"]], scores, atol=2e-5)
+
+
+@pytest.mark.parametrize("corruption", ["role", "header", "payload"])
+def test_export_rejects_corrupt_t1_before_publication(tmp_path, inputs, corruption):
+    _mood_inputs(variant="t1")
+    site = query_dir("open", MOOD, "t1") / "site"
+    meta = json.loads((site / "query.json").read_bytes())
+    if corruption == "role":
+        del meta["files"]["dense-scale"]
+        (site / "query.json").write_bytes(json_bytes(meta))
+        message = "file roles"
+    else:
+        path = site / meta["files"]["dense"]
+        data = bytearray(path.read_bytes())
+        data[0 if corruption == "header" else -1] ^= 1
+        path.write_bytes(data)
+        message = "header" if corruption == "header" else "content hash"
+    out = tmp_path / "export"
+    with pytest.raises(ValueError, match=message):
+        export_site(("open",), inputs, out)
+    assert not (out / "manifest.json").exists()
 
 
 def test_export_without_projection_ships_encoder_width_rows(tmp_path, inputs):
@@ -235,9 +335,11 @@ def test_simultaneous_projection_writes_publish_one_complete_archive(tmp_path, m
     written = Barrier(2)
 
     def together(path, **arrays):
+        saved = Barrier if False else np_savez
         saved(path, **arrays)
         written.wait(timeout=5)
 
+    np_savez = saved
     monkeypatch.setattr(np, "savez", together)
 
     def publish(value):
@@ -254,7 +356,7 @@ def test_simultaneous_projection_writes_publish_one_complete_archive(tmp_path, m
 
 def test_site_tokenizer_weights_and_unknown_ids(inputs):
     _mood_inputs(width=2, dims=0)
-    site = query_dir("open", MOOD, SHIPPED_VARIANT) / "site"
+    site = query_dir("open", MOOD, "q4") / "site"
     meta = json.loads((site / "query.json").read_bytes())
     meta["normalize"] = False
     meta["files"]["weights"] = "weights.bin"
@@ -294,5 +396,5 @@ def test_browser_projection_rounding_and_zero_after_centering():
     np.testing.assert_array_equal(browser_project(x, identity), expected)
     centered = (x[0].copy(), identity[1])
     rows = MoodRows(x, centered)
-    assert rows.rank(x, np.array([0]), 1)[0].size == 0
-    assert rows.rank(x * 0, np.array([0]), 1)[0].size == 0
+    assert rows.rank(vectors := x, np.array([0]), 1)[0].size == 0
+    assert rows.rank(vectors * 0, np.array([0]), 1)[0].size == 0

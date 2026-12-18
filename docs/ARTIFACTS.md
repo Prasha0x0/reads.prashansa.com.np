@@ -22,8 +22,8 @@ Byte counts refer to file contents before HTTP transfer compression.
 
 The manifest is a UTF-8 JSON object. The exporter sorts object keys, uses `,`
 and `:` without added spaces, and writes Unicode characters directly. It writes
-no BOM or final newline. All JSON files use this encoding except the tokenizer,
-which retains its source bytes.
+no BOM or final newline. Exporter-generated JSON uses this encoding. The
+tokenizer and T1 query metadata retain the exact bytes from the encoder build.
 
 | Field | Type and meaning |
 | --- | --- |
@@ -46,7 +46,7 @@ which retains its source bytes.
 | `mood` | Optional object for the shared mood search space. Both versions use it when present. |
 | `mood.dim` | Integer width of the stored mood rows. It equals `mood.pca_dims`, or the query encoder width when `mood.pca_dims` is zero. |
 | `mood.pca_dims` | Integer number of PCA components. Zero selects rows in the original space. |
-| `mood.variant` | Static query encoder variant string, such as `q1-40k` or `q3`. |
+| `mood.variant` | Query encoder variant. `t1` selects the packed transformer. Static variants include `q1-40k`, `q3` and `q4`. |
 | `mood.quantization` | `int8-float16` for int8 book rows with one float16 scale per row. |
 | `mood.vector_sha256` | SHA-256 over the input array's shape, dtype and vector bytes in C order. |
 | `mood.runs` | Array of source run id strings |
@@ -105,8 +105,8 @@ header and payload use little-endian order. Floating point numbers use IEEE
 | 20 | 12 | Zero bytes |
 | 32 | variable | Payload |
 
-| Group | Kind | Dtype | `C` | Payload in byte order |
-| --- | ---: | ---: | --- |
+| Group or role | Kind | Dtype | `C` | Payload in byte order |
+| --- | ---: | ---: | ---: | --- |
 | `vec` | 1 | 1 | Full dimension | `R*C` signed int8 coordinates, row by row |
 | `vecscale` | 2 | 2 | 1 | `R` float16 scales in global id order |
 | `vec64` | 3 | 1 | 64 | `64*R` int8 coordinates, then `R` float16 scales |
@@ -118,7 +118,10 @@ header and payload use little-endian order. Floating point numbers use IEEE
 | `pca64` | 9 | 4 | Full dimension | `64*C` float32 components by row, then `C` float32 means |
 | `emb` | 10 | 1 | Query dimension | `R*C` int8 coordinates by tokenizer id |
 | `scale` | 11 | 2 | 1 | `R` float16 token scales |
-| `weights` | 12 | 2 | 1 | `R` float16 token weights, when present |
+| `weights` | 12 | 2 | 1 | `R` float16 static token weights, when present |
+| `dense` | 10 | 1 | Query dimension | Concatenated T1 int8 matrices in layer order |
+| `dense-scale` | 11 | 2 | 1 | One float16 scale per original dense matrix row |
+| `norm` | 12 | 2 | 1 | Concatenated float16 T1 LayerNorm gains |
 | `moodpca` | 13 | 4 | Query encoder width | `R*C` float32 components by row, then `C` float32 means. `R` is `mood.pca_dims`. |
 | `moodvec` | 1 | 1 | `mood.dim` | Same layout as `vec` |
 | `moodscale` | 2 | 2 | 1 | Same layout as `vecscale` |
@@ -269,35 +272,82 @@ ranking and skip works already displayed. Read the exported `ids` array for
 the books and order on a particular shelf.
 
 ```json
-[{"title":"Nepali and South Asian books","rule":"The title or first author contains Devanagari, or a subject contains Nepal, Kathmandu, Nepali literature, Hindi literature, Indian or Indic literature, or India together with fiction. Subject matches ignore case and can occur within a longer subject. Books are ranked by public popularity.","ids":[4],"facts":["Subject: Kathmandu Valley"],"ranked_ids":[4]}]
+[{"title":"Nepali and South Asian books","rule":"Books with a Devanagari title or author, or with Nepal, Kathmandu, Nepali, Hindi, Indian literature, Indic literature or India together with fiction. Subject matches ignore case and can occur within a longer subject. Books are ranked by public popularity.","ids":[4],"facts":["Subject: Kathmandu Valley"],"ranked_ids":[4]}]
 ```
 
-## Static query encoder
+## Query encoders
 
 A manifest with `mood` keeps one query encoder for both versions under
 `shared/query/`. If `mood` is absent, read the selected version's encoder
-under `<version>/query/`. The `query` group contains the metadata and each
-file it names. All files are in the same folder. Locate `query.<hash>.json`
-by its base name. Its integer fields `vocab` and `dim` give the token table
-shape. `normalize` is a boolean. `files` maps each role to a hashed sibling
-file name. The `weights` role is optional.
+under `<version>/query/`. The `query` group contains the metadata and every
+file it names. Locate `query.<hash>.json` by its base name. `vocab` and `dim`
+give the token table shape. `files` maps each role to a hashed sibling file
+name. Resolve each name against a verified record in the same group.
+
+The tokenizer JSON defines the normaliser, pre-tokenizer, token model,
+special tokens and token ids. Pass its document unchanged to the tokenizer
+loader. The shared encoder metadata has `"vectors":"mood"`.
+
+### Static query encoder
+
+An absent `encoder_kind` selects the static encoder. For example:
 
 ```json
 {"vocab":2,"dim":64,"normalize":true,"files":{"tokenizer":"tokenizer.h.json","emb":"emb.h.bin","scale":"scale.h.bin","weights":"weights.h.bin"}}
 ```
 
-The tokenizer is the complete `tokenizer.json` document from the selected
-query encoder. Pass it unchanged to the tokenizer loader. It defines the
-normaliser, pre-tokenizer, token model, special tokens and token ids. For
-example, a WordLevel model can contain
-`{"type":"WordLevel","vocab":{"[UNK]":0,"river":1},"unk_token":"[UNK]"}` in
-its `model` field. The binary payloads retain the bytes from
-`export_query_files`. Skip the 32-byte site header. Encode without added
-special tokens. Drop the unknown token id. For each remaining token, multiply
-its signed row by its scale and its optional weight. Take the arithmetic
-mean over tokens. An empty token sequence gives a zero vector. Apply L2
-normalisation to a nonzero vector when `normalize` is true. The mood
-`query.<hash>.json` also has `"vectors":"mood"`.
+The binary payloads retain the bytes from `export_query_files`. Skip the
+32-byte site header. Encode without added special tokens and drop the
+unknown token id. For each remaining token, multiply its signed row by its
+scale and optional weight. Take the arithmetic mean over tokens. An empty
+sequence gives a zero vector. Apply L2 normalisation to a nonzero vector
+when `normalize` is true.
+
+### T1 transformer query encoder
+
+`mood.variant` and `query.encoder_kind` both equal `t1`. `mood.files.query`
+contains exactly seven records, all under `shared/query/`. They are
+`query.<hash>.json`, `tokenizer.<hash>.json` and the five binary roles
+`emb`, `scale`, `dense`, `dense-scale` and `norm`, each named
+`<role>.<hash>.bin`. The build writes one wire header in each binary.
+Release export checks the files and copies all seven byte for byte.
+
+Let `D = dim`, `H = intermediate` and `L = layers`. `emb` has `vocab`
+rows of width `D`. `scale` has one entry per token id. Each layer contributes
+four consecutive matrices to `dense`, in the following order.
+
+| Matrix | Original rows | Original columns |
+| --- | ---: | ---: |
+| Attention `Wqkv` | `3*D` | `D` |
+| Attention `Wo` | `D` | `D` |
+| MLP `Wi` | `2*H` | `D` |
+| MLP `Wo` | `D` | `H` |
+
+Each matrix uses C row order. The `dense` header describes the concatenation
+as `L*(4*D + 3*H)` rows of width `D`. Decode each matrix using its original
+shape. The `dense-scale` header has `L*(5*D + 2*H)` rows of width one.
+Multiply each original matrix row by its corresponding decoded scale.
+
+Read `norm` in this order. First read the embedding LayerNorm gain. For each
+layer, read its attention gain if the layer has one, followed by its MLP gain.
+Read the final LayerNorm gain last. Each gain contains `D` numbers.
+`first_attn_norm` indicates whether layer zero has an attention gain.
+Every subsequent layer has one. LayerNorm uses the metadata's `eps`.
+
+Tokenize the content, retain unknown ids, and truncate to `max_length - 2`
+tokens. Prepend `cls_id` and append `sep_id`. `max_length` is 64 and includes
+both boundary tokens. Metadata also gives `pad_id` and a nullable `unk_id`.
+A single query needs no padding. Include the two boundary tokens in attention
+and pooling, including for an empty input.
+
+Apply embedding LayerNorm. In each pre-norm layer, divide Q, K and V into
+`heads` heads and rotate the two halves of each Q and K head with
+`rope_theta`. Apply scaled dot-product attention across the active sequence.
+Add its projected output to the residual stream. For the MLP, multiply GELU
+of the first `H` outputs of `Wi` by the remaining `H` outputs, project with
+`Wo`, and add the residual. Apply final LayerNorm, mean pooling
+(`pooling = "mean"`) and L2 normalisation (`normalize = true`).
+The encoder output is `D` floats before mood projection.
 
 ## Mood search space
 
@@ -353,20 +403,21 @@ All four fields are optional. With no `params`, the exporter reads the latest
 completed hybrid tune. To select the shared query encoder, set `variant` in
 the top-level `mood` object.
 
-The shared export uses `artifacts/vectors/mood.npy` and
-`artifacts/query/mood-<variant>/`. The `q3` build writes `tokenizer.json`,
-`model.safetensors`, `config.json`, `training.json` and `teacher.json` in its
-model directory. `training.json` identifies the training inputs, including
-the digest of the evaluation judgements. With PCA, `pca.npz` stores the mean,
-components and metadata. Its `vector_sha256` must match the input vectors.
-Refit the projection if the hash is absent or differs.
+The shared export uses `artifacts/vectors/mood.npy`. T1 uses the same
+`artifacts/query/mood-t1/site/` build for either track. The `q3` and `q4`
+variants use `artifacts/query/mood-<track>-<variant>/` for the track of the
+selected run. Their `training.json` identifies the training inputs, including
+the digest of the evaluation judgements. With PCA, `pca.npz` in the model
+directory stores the mean, components and metadata. Its `vector_sha256` must
+match the input vectors. Refit the projection if the hash is absent or differs.
 
 Without an explicit mood variant, the exporter uses the latest marked mood
-query run with the shipped quantisation, or `q1-40k` as the fallback. A cited
-evaluation must match the vector hash and stored PCA width. A shared export
-omits `query` from the version groups. Without a shared mood space, each
-version uses a marked shipped query run, or its only query directory. Set
-the version's `variant` to select among several candidates.
+query run with the shipped quantisation, or `SHIPPED_VARIANT` (currently
+`t1`) as the fallback. A cited evaluation must match the vector hash and
+stored PCA width. A shared export omits `query` from the version groups.
+Without a shared mood space, each version uses a marked shipped query run,
+or its only query directory. Set the version's `variant` to select among
+several candidates.
 
 Set the top-level `default` in the export inputs to choose the version the
 site opens. The fallback is `open` when available. In the deployed manifest,

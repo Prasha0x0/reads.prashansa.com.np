@@ -377,8 +377,69 @@ def _query_site(model: Path, scratch: Path) -> tuple[Path, dict]:
     return scratch, export_query_files(model, scratch)
 
 
+def _t1_files(q: Writer, site: Path, meta: dict) -> None:
+    """Check the packed tables and retain every byte hashed by the encoder build."""
+    from pustak.t1 import KINDS
+
+    for key in ("dim", "heads", "layers", "intermediate", "vocab"):
+        if type(meta.get(key)) is not int or meta[key] < 1:
+            raise ValueError(f"Invalid T1 {key}")
+    d, h, layers, vocab = (meta[key] for key in ("dim", "intermediate", "layers", "vocab"))
+    if (
+        d % (2 * meta["heads"]) or vocab > 40_000 or meta.get("max_length") != 64
+        or meta.get("pooling") != "mean" or meta.get("normalize") is not True
+        or type(meta.get("first_attn_norm")) is not bool
+    ):
+        raise ValueError("Invalid T1 architecture")
+    for key in ("rope_theta", "eps"):
+        value = meta.get(key)
+        if type(value) not in (float, int) or not np.isfinite(value) or value <= 0:
+            raise ValueError(f"Invalid T1 {key}")
+    for key in ("cls_id", "sep_id", "pad_id", "unk_id"):
+        value = meta[key]
+        if key == "unk_id" and value is None:
+            continue
+        if type(value) is not int or not 0 <= value < vocab:
+            raise ValueError(f"Invalid T1 {key}")
+
+    shapes = {
+        "emb": (vocab, d),
+        "scale": (vocab, 1),
+        "dense": (layers * (4 * d + 3 * h), d),
+        "dense-scale": (layers * (5 * d + 2 * h), 1),
+        "norm": ((2 * layers + 1 + int(meta["first_attn_norm"])) * d, 1),
+    }
+    files = meta["files"]
+    if set(files) != {"tokenizer", *KINDS}:
+        raise ValueError("Incomplete or unexpected T1 file roles")
+    for role in ("tokenizer", *KINDS):
+        suffix = "json" if role == "tokenizer" else "bin"
+        name = files[role]
+        if not isinstance(name, str) or not re.fullmatch(rf"{role}\.[0-9a-f]{{10}}\.{suffix}", name):
+            raise ValueError(f"Invalid T1 {role} file name")
+        data = (site / name).read_bytes()
+        if role in KINDS:
+            kind = KINDS[role]
+            rows, cols, payload = wire.unpack(data, kind)
+            itemsize = 1 if kind == "emb" else 2
+            if (rows, cols) != shapes[role] or len(payload) != rows * cols * itemsize:
+                raise ValueError(f"Invalid T1 {role} dimensions")
+            if itemsize == 2 and not np.isfinite(np.frombuffer(payload, "<f2")).all():
+                raise ValueError(f"Nonfinite T1 {role} value")
+        ref = q.put(role, data, suffix)
+        if PurePosixPath(ref["path"]).name != name:
+            raise ValueError(f"T1 {role} content hash differs from its build")
+    raw = (site / "query.json").read_bytes()
+    if json.loads(raw) != meta:
+        raise ValueError("T1 metadata changed during export")
+    q.put("query", raw, "json")
+
+
 def _query_files(q: Writer, site: Path, meta: dict) -> None:
     """Write the tokenizer, the tables and the metadata that names them."""
+    if meta.get("encoder_kind") == "t1":
+        _t1_files(q, site, meta)
+        return
     vocab, dim = meta["vocab"], meta["dim"]
     names = {}
     for key in ("tokenizer", "emb", "scale", "weights"):
@@ -418,8 +479,7 @@ def _mood(root: Path, n: int, options: dict, scratch: Path, records: list[dict])
     variant, run = _mood_variant(records, options)
     if variant not in VARIANTS:
         raise ValueError(f"Unknown query variant {variant}")
-    # q3 and q4 hold out the evaluation subjects of one track, so each track has its own encoder.
-    # Ship the encoder of the track that the shipped run measured (the default site version).
+    # query_dir uses the track for q3 and q4. Both tracks share the T1 build.
     track = options.get("track") or (run["config"].get("track") if run else None) or "goodreads"
     model = query_dir(track, MOOD, variant)
     source = vector_path("", MOOD)
@@ -429,6 +489,8 @@ def _mood(root: Path, n: int, options: dict, scratch: Path, records: list[dict])
     if not source.is_file():
         raise FileNotFoundError(source)
     site, meta = _query_site(model, scratch / "query-mood")
+    if (variant == "t1") != (meta.get("encoder_kind") == "t1"):
+        raise ValueError("Mood variant and query encoder kind disagree")
     if meta.get("vectors", MOOD) != MOOD:
         raise ValueError(f"Rebuild the mood query encoder with --vectors {MOOD}")
     v = np.load(source, mmap_mode="r")
@@ -449,6 +511,8 @@ def _mood(root: Path, n: int, options: dict, scratch: Path, records: list[dict])
         raise ValueError("Mood projection and mood vector widths differ")
     q = Writer(root, "shared/query")
     _query_files(q, site, meta)
+    encoder_files = [entry for group in q.groups.values() for entry in group]
+    q.groups.clear()
     width = dims or v.shape[1]
     if projection is not None:
         mean, components = projection
@@ -459,12 +523,10 @@ def _mood(root: Path, n: int, options: dict, scratch: Path, records: list[dict])
         scales[a:b] = part_scales
         q.put("moodvec", wire.vector_bytes(quantized), "bin", f".{j}", start=a, rows=b - a)
     q.put("moodscale", wire.pack("vecscale", n, 1, scales.tobytes()), "bin")
-    groups = dict(q.groups)
-    encoder = ("tokenizer", "emb", "scale", "weights", "query")
-    files = {"query": [entry for key in encoder for entry in groups.pop(key, [])], **groups}
     return {
         "dim": width, "pca_dims": dims, "variant": variant, "vector_sha256": digest,
-        "quantization": QUANTIZATION, "runs": [run["id"]] if run else [], "files": files,
+        "quantization": QUANTIZATION, "runs": [run["id"]] if run else [],
+        "files": {"query": encoder_files, **q.groups},
     }
 
 
@@ -545,7 +607,7 @@ def _version(
     projection, mean = _projection(np.asarray(v, dtype=np.float32), 64, pca_seed)
     if projection.shape != (64, v.shape[1]) or mean.shape != (v.shape[1],):
         raise ValueError("PCA and item vector widths differ")
-    data = np.vstack((projection, mean)).astype("<f4").tobytes()
+    data = np.vstack((projection, mean[None, :])).astype("<f4").tobytes()
     writer.put("pca64", wire.pack("pca64", 64, v.shape[1], data), "bin")
     folder = paths.ART / "map"
     with np.load(folder / f"{track}.npz") as archive:

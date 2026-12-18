@@ -32,7 +32,7 @@ function fixture() {
   const ones = length => new Uint16Array(length).fill(0x3c00);
   table('scale', 11, 5, 1, ones(5));
   const dense = Int8Array.from({ length: 4 * d * d + 3 * h * d }, rand);
-  // Zero the two output projections so the residual stream has a closed-form reference.
+  // Zero both output projections so the residual stream has a closed-form reference.
   dense.fill(0, 3 * d * d, 4 * d * d);
   dense.fill(0, 4 * d * d + 2 * h * d);
   table('dense', 10, dense.length / d, d, dense);
@@ -47,7 +47,7 @@ function fixture() {
   return { meta, rows, files, read: async name => files.get(name) };
 }
 
-test('pools the two boundary tokens, keeps unknowns and truncates inside the pair', async () => {
+test('pools boundary tokens, keeps unknowns and truncates inside the pair', async () => {
   const { meta, read, rows } = fixture();
   const model = await loadTransformer(meta, read);
   function norm(row) {
@@ -56,8 +56,11 @@ test('pools the two boundary tokens, keeps unknowns and truncates inside the pai
     const variance = centered.reduce((v, x) => v + x * x, 0) / row.length;
     return centered.map(x => x / Math.sqrt(variance + meta.eps));
   }
+  const previous = model.encode('rain');
+  const snapshot = previous.slice();
   for (const [text, ids] of [
-    ['', [1, 2]], ['rain unseen', [1, 4, 0, 2]], ['rain '.repeat(70), [1, ...Array(62).fill(4), 2]],
+    ['rain '.repeat(70), [1, ...Array(62).fill(4), 2]],
+    ['', [1, 2]], ['rain unseen rain', [1, 4, 0, 4, 2]],
   ]) {
     const sum = Array(meta.dim).fill(0);
     for (const id of ids) {
@@ -68,6 +71,8 @@ test('pools the two boundary tokens, keeps unknowns and truncates inside the pai
     const actual = model.encode(text);
     sum.forEach((x, j) => assert.ok(Math.abs(actual[j] - x / length) < 1e-5));
   }
+  assert.deepEqual(previous, snapshot);
+  assert.deepEqual(model.encode('rain'), snapshot);
 });
 
 test('rejects a dense table with the wrong wire type', async () => {
