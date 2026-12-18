@@ -1,10 +1,10 @@
 import { displaySubjects, neighbourShelves, pickLine, previewOrder, repeats, subjectLabel } from '../lib/book-display.ts';
 import { coverColour, coverUrl, typographicCover } from '../lib/cover.ts';
 import { loadManifest } from '../lib/manifest.ts';
-import { loadProfile } from '../lib/profile.ts';
-import type { CatalogueRow, Profile, Settings, Shelf } from '../lib/types.ts';
+import type { CatalogueRow, Settings, Shelf } from '../lib/types.ts';
 import { bookLink, lookup } from './catalogue.ts';
-import { getSettings, profile, setBookShelf } from './store.ts';
+import { bindBookShelves } from './book-shelves.ts';
+import { getSettings, profile } from './store.ts';
 
 const kinds = ['cf', 'text'] as const;
 type Kind = typeof kinds[number];
@@ -77,7 +77,6 @@ class PustakBook extends HTMLElement {
     const params = url.searchParams;
     const fragment = new URLSearchParams(url.hash.slice(1));
     if (params.has('why')) {
-      // Migrate old bookmarks so reloads and subsequent navigation use the private form.
       if (!fragment.has('why')) fragment.set('why', params.get('why')!);
       params.delete('why');
       url.hash = fragment.toString();
@@ -138,7 +137,7 @@ class PustakBook extends HTMLElement {
       this.field('actions').hidden = this.field('jacket').hidden = false;
       this.dataset.state = 'ready';
       status.textContent = '';
-      this.bindShelves(row, signal);
+      void bindBookShelves(this, row, signal);
       void this.description(row.id, signal);
       const saved = await getSettings();
       if (signal.aborted) return;
@@ -155,55 +154,6 @@ class PustakBook extends HTMLElement {
           this.querySelectorAll('[data-pending]').forEach(node => node.removeAttribute('data-pending'));
         } else empty('Book details could not load. Reload to try again.');
       }
-    }
-  }
-
-  private bindShelves(row: CatalogueRow, signal: AbortSignal) {
-    const buttons = this.querySelectorAll<HTMLButtonElement>('button[data-shelf]');
-    let saved: Shelf | undefined;
-    let pending: Shelf | undefined;
-    let revision = 0;
-    const render = () => {
-      for (const button of buttons) {
-        const active = button.dataset.shelf === (pending ?? saved);
-        const want = button.dataset.shelf === 'to_read';
-        button.setAttribute('aria-pressed', String(active));
-        button.disabled = pending !== undefined;
-        button.textContent = active ? (want ? '✓ Saved to Want to read' : '✓ Marked as read') :
-          (want ? 'Want to read' : 'Mark as read');
-      }
-    };
-    const applyProfile = (profile: Profile) => {
-      saved = profile.books.find(book => book.id === row.id)?.shelf;
-      render();
-    };
-    render();
-    document.addEventListener('pustak:profile-changed', event => {
-      ++revision;
-      applyProfile((event as CustomEvent<Profile>).detail);
-    }, { signal });
-    void loadProfile().then(profile => {
-      if (!signal.aborted && revision === 0) applyProfile(profile);
-    }).catch(() => {});
-    for (const button of buttons) {
-      button.addEventListener('click', async () => {
-        if (pending !== undefined) return;
-        ++revision;
-        const shelf = button.dataset.shelf as Shelf;
-        pending = shelf;
-        render();
-        try {
-          await setBookShelf(row.id, shelf);
-          if (signal.aborted) return;
-          saved = shelf;
-          this.field('status').textContent = shelf === 'read' ? 'Marked as read.' : 'Saved to Want to read.';
-        } catch {
-          if (!signal.aborted) this.field('status').textContent = 'Your shelf could not be saved. Try again.';
-        } finally {
-          pending = undefined;
-          if (!signal.aborted) render();
-        }
-      }, { signal });
     }
   }
 
@@ -355,7 +305,7 @@ class PustakBook extends HTMLElement {
       pending = kinds.filter(kind => !failed.has(kind) && shelves[kind].length < shelfSize &&
         ranked[kind].length === limit);
       if (!pending.length) {
-        const library = new Map(profile.books.map(book => [book.id, book.shelf]));
+        const library = new Map(profile.books.map(book => [book.id, book.shelfEdit ?? book.shelf]));
         for (const kind of kinds) this.showKind(row, kind, shelves[kind], library, failed.has(kind), signal);
         return;
       }
@@ -403,7 +353,7 @@ class PustakBook extends HTMLElement {
         const marker = document.createElement('span');
         marker.className = 'related-credit';
         marker.textContent = shelf === 'read' ? 'Read' : shelf === 'to_read' ? 'Want to read' :
-          shelf === 'dnf' ? 'Did not finish' : shelf.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
+          shelf === 'dnf' ? 'Did not finish' : 'Currently reading';
         item.append(marker);
       }
       const shared = sharedSubject(row.subjects, other.subjects);

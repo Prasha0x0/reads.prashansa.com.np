@@ -1,4 +1,4 @@
-import type { ProfileBook, Settings, Pick } from '../lib/types.ts';
+import type { CatalogueRow, ProfileBook, ReadingShelf, Settings, Pick } from '../lib/types.ts';
 import type { ScoreCommand, ScoreReply } from '../lib/scorer-protocol.ts';
 import * as data from '../lib/profile.ts';
 
@@ -173,24 +173,33 @@ function changed() {
   else void recommend();
 }
 
+let mutations = ready;
+function mutate<T>(operation: () => Promise<T>): Promise<T> {
+  const next = mutations.then(operation);
+  mutations = next.then(() => {}, () => {});
+  return next;
+}
+
 let persistenceRequested = false;
+function requestPersistence() {
+  if (persistenceRequested) return;
+  persistenceRequested = true;
+  void navigator.storage?.persist?.().catch(() => {});
+}
+
 async function saveBooks(books: ProfileBook[], imported?: data.ImportSummary) {
   profile = data.mergeBooks(profile, books);
   if (imported !== undefined) summary = imported;
   const saved = data.saveProfile(profile, imported);
   active = true;
   changed();
-  if (!persistenceRequested) {
-    persistenceRequested = true;
-    void navigator.storage?.persist?.().catch(() => {});
-  }
+  requestPersistence();
   await saved;
   emit('storage-mode', data.storageMode);
 }
 
-export async function addBooks(books: ProfileBook[]) {
-  await ready;
-  await saveBooks(books);
+export function addBooks(books: ProfileBook[]) {
+  return mutate(() => saveBooks(books));
 }
 
 export const addBook = (book: ProfileBook) => addBooks([book]);
@@ -200,28 +209,95 @@ export async function getSettings(): Promise<Settings> {
   return settings;
 }
 
+type BookDetails = Partial<PickDetails>;
+type PickDetails = globalThis.Pick<CatalogueRow, 'title' | 'authors' | 'year' | 'coverId' | 'isbn' | 'isbn13'>;
+
+export function shelfDetails(row: BookDetails): BookDetails {
+  return {
+    title: row.title, authors: row.authors, year: row.year, coverId: row.coverId,
+    ...(row.isbn ? { isbn: row.isbn } : {}), ...(row.isbn13 ? { isbn13: row.isbn13 } : {}),
+  };
+}
+
+export type UndoShelf = () => Promise<void>;
+
+async function commitBook(id: number, book: ProfileBook | undefined) {
+  const previous = profile;
+  const books = previous.books.filter(entry => entry.id !== id);
+  const index = previous.books.findIndex(entry => entry.id === id);
+  if (book) books.splice(index < 0 ? books.length : index, 0, book);
+  profile = { books, updated: new Date().toISOString() };
+  emit('profile-changed', profile);
+  try {
+    await data.saveProfile(profile, undefined, true);
+  } catch (error) {
+    profile = previous;
+    emit('profile-changed', profile);
+    throw error;
+  }
+  invalidate();
+  void recommend();
+  requestPersistence();
+  emit('storage-mode', data.storageMode);
+}
+
+function editBook(id: number, update: (book?: ProfileBook) => ProfileBook | undefined): Promise<UndoShelf> {
+  return mutate(async () => {
+    const previous = profile.books.find(book => book.id === id);
+    const next = update(previous);
+    await commitBook(id, next);
+    return () => mutate(async () => {
+      if (profile.books.find(book => book.id === id) !== next) {
+        throw new Error('This book has changed since the edit.');
+      }
+      await commitBook(id, previous);
+    });
+  });
+}
+
+export function moveToShelf(id: number, shelf: ReadingShelf, details?: BookDetails) {
+  return editBook(id, previous => ({
+    id, source: 'pick', date: new Date().toISOString(), rating: 0, ...previous, ...details,
+    shelf: previous?.shelf === 'dnf' ? 'dnf' : shelf, shelfEdit: shelf,
+  }));
+}
+
 export async function setBookShelf(id: number, shelf: ProfileBook['shelf'], _fromSearch = false) {
-  await addBook({ id, rating: 0, shelf, source: 'pick', date: new Date().toISOString() });
+  if (shelf === 'dnf') await addBook({ id, rating: 0, shelf, source: 'pick' });
+  else await moveToShelf(id, shelf);
 }
 
-export async function finishImport(books: ProfileBook[], unmatched: data.Unmatched[]) {
-  await ready;
-  await saveBooks(books, { matched: books.length, unmatched });
+export function removeFromShelf(id: number) {
+  return editBook(id, previous => previous && previous.source !== 'pick'
+    ? { ...previous, shelfEdit: null } : undefined);
 }
 
-export async function removeBook(id: number) {
-  await ready;
-  profile = { books: profile.books.filter(book => book.id !== id), updated: new Date().toISOString() };
-  const empty = profile.books.length === 0;
-  if (empty) summary = null;
-  const saved = data.saveProfile(profile, empty ? null : undefined);
-  changed();
-  await saved;
+export function rateBook(id: number, rating: number, details?: BookDetails) {
+  return editBook(id, previous => {
+    if (!previous || !Number.isInteger(rating) || rating < 0 || rating > 5) {
+      throw new Error('Choose a rating from 1 to 5, or Unrated.');
+    }
+    return { ...previous, ...details, rating, ratingEdited: true };
+  });
+}
+
+export function finishImport(books: ProfileBook[], unmatched: data.Unmatched[]) {
+  return mutate(() => saveBooks(books, { matched: books.length, unmatched }));
+}
+
+export function removeBook(id: number) {
+  return mutate(async () => {
+    profile = { books: profile.books.filter(book => book.id !== id), updated: new Date().toISOString() };
+    const empty = profile.books.length === 0;
+    if (empty) summary = null;
+    const saved = data.saveProfile(profile, empty ? null : undefined);
+    changed();
+    await saved;
+  });
 }
 
 export async function vote(id: number, reward: 0 | 1) {
   await ready;
-  // Schedule feedback before the recommendation triggered by the profile change.
   const feedback = score({ type: 'feedback', id, reward });
   await Promise.all([feedback, addBook(data.thumbBook(id, reward))]);
 }
@@ -245,36 +321,36 @@ export async function updateSettings(patch: Partial<Settings>) {
   emit('storage-mode', data.storageMode);
 }
 
-export async function restore(text: string, { keepSummary = false } = {}) {
-  await ready;
-  const restored = await data.importJSON(text, { keepSummary });
-  const restoredSettings = await data.loadSettings();
-  settings = restoredSettings;
-  profile = restored;
-  if (!keepSummary) summary = null;
-  resetScorer();
-  try { localStorage.setItem('pustak-theme', settings.theme); } catch {}
-  applyTheme();
-  emit('settings-changed', settings);
-  active = true;
-  changed();
+export function restore(text: string, { keepSummary = false } = {}) {
+  return mutate(async () => {
+    profile = await data.importJSON(text, { keepSummary });
+    settings = await data.loadSettings();
+    if (!keepSummary) summary = null;
+    resetScorer();
+    try { localStorage.setItem('pustak-theme', settings.theme); } catch {}
+    applyTheme();
+    emit('settings-changed', settings);
+    active = true;
+    changed();
+  });
 }
 
-export async function clearAll() {
-  await ready;
-  emit('clearing');
-  await data.clearAll();
-  active = false;
-  summary = null;
-  profile = data.emptyProfile();
-  settings = { ...data.defaultSettings };
-  resetScorer();
-  try { localStorage.removeItem('pustak-theme'); } catch {}
-  try { sessionStorage.removeItem('pustak-bandit'); } catch {}
-  seed = undefined;
-  applyTheme();
-  emit('settings-changed', settings);
-  emit('profile-changed', profile);
+export function clearAll() {
+  return mutate(async () => {
+    emit('clearing');
+    await data.clearAll();
+    active = false;
+    summary = null;
+    profile = data.emptyProfile();
+    settings = { ...data.defaultSettings };
+    resetScorer();
+    try { localStorage.removeItem('pustak-theme'); } catch {}
+    try { sessionStorage.removeItem('pustak-bandit'); } catch {}
+    seed = undefined;
+    applyTheme();
+    emit('settings-changed', settings);
+    emit('profile-changed', profile);
+  });
 }
 
 document.addEventListener('change', event => {

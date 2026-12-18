@@ -1,4 +1,5 @@
 import type { Profile, ProfileBook, Settings } from './types.ts';
+import { shelfKeys } from './shelves.ts';
 
 export interface Unmatched { title: string; author: string; reason: string }
 export interface ImportSummary { matched: number; unmatched: Unmatched[] }
@@ -67,12 +68,13 @@ async function read<T>(key: string, fallback: T): Promise<T> {
   return structuredClone((memory.get(key) ?? fallback) as T);
 }
 
-async function write(entries: [string, unknown][]) {
+async function write(entries: [string, unknown][], requireCommit = false) {
   if (storageMode === 'indexeddb') {
     try {
       const { api, store } = await access();
       await api.setMany(entries, store);
-    } catch {
+    } catch (error) {
+      if (requireCommit) throw error;
       storageMode = 'memory';
     }
   }
@@ -80,20 +82,48 @@ async function write(entries: [string, unknown][]) {
 }
 
 function cleanBook(book: ProfileBook): ProfileBook {
+  const rawShelf: string | undefined = book?.shelf;
+  const shelf = rawShelf === 'to-read' ? 'to_read' :
+    rawShelf === 'currently-reading' ? 'current' : book?.shelf;
+  const rating = book?.rating ?? 0;
   if (!book || !Number.isSafeInteger(book.id) || book.id < 0 ||
-      !Number.isInteger(book.rating) || book.rating < 0 || book.rating > 5 ||
-      !['read', 'to_read', 'current', 'dnf'].includes(book.shelf) ||
+      !Number.isInteger(rating) || rating < 0 || rating > 5 ||
+      !['read', 'to_read', 'current', 'dnf'].includes(shelf) ||
       !['import', 'pick', 'thumb'].includes(book.source) ||
-      (book.date != null && typeof book.date !== 'string')) {
+      (book.date != null && typeof book.date !== 'string') ||
+      (book.shelfEdit != null && !shelfKeys.includes(book.shelfEdit)) ||
+      (book.ratingEdited !== undefined && typeof book.ratingEdited !== 'boolean')) {
     throw new Error('A book has an invalid id, shelf or rating.');
   }
-  const { id, rating, shelf, source } = book;
-  return { id, rating, shelf, source, ...(book.date ? { date: book.date } : {}) };
+  const result: ProfileBook = { id: book.id, rating, shelf, source: book.source };
+  if (book.date) result.date = book.date;
+  if (book.shelfEdit !== undefined) result.shelfEdit = book.shelfEdit;
+  if (book.ratingEdited) result.ratingEdited = true;
+  for (const key of ['title', 'authors', 'isbn', 'isbn13'] as const) {
+    if (typeof book[key] === 'string') result[key] = book[key];
+  }
+  for (const key of ['year', 'coverId'] as const) {
+    if (book[key] === null || Number.isSafeInteger(book[key])) result[key] = book[key];
+  }
+  return result;
 }
 
 export function mergeBooks(profile: Profile, additions: ProfileBook[]): Profile {
   const books = new Map(profile.books.map(book => [book.id, book]));
-  for (const book of additions) books.set(book.id, cleanBook(book));
+  for (const addition of additions) {
+    const book = cleanBook(addition);
+    const old = books.get(book.id);
+    if (old && book.source === 'import') {
+      const merged = { ...old, ...book };
+      if (old.shelfEdit !== undefined) {
+        merged.shelfEdit = old.shelfEdit;
+        if (old.shelfEdit && book.shelf !== 'dnf') merged.shelf = old.shelfEdit;
+      }
+      if (old.ratingEdited || !book.rating) merged.rating = old.rating;
+      if (old.shelf === 'dnf') merged.shelf = 'dnf';
+      books.set(book.id, merged);
+    } else books.set(book.id, old ? { ...old, ...book } : book);
+  }
   return { books: [...books.values()], updated: new Date().toISOString() };
 }
 
@@ -112,14 +142,18 @@ function cleanSettings(value: Partial<Settings>): Settings {
   return { gems, varied, version, noExternal, theme };
 }
 
-export const loadProfile = () => ordered(() => read('profile', emptyProfile()));
+function normalize(profile: Profile): Profile {
+  return { ...mergeBooks(emptyProfile(), profile.books), updated: profile.updated };
+}
+
+export const loadProfile = () => ordered(async () => normalize(await read('profile', emptyProfile())));
 export const loadSettings = () => ordered(() => read<Settings>('settings', { ...defaultSettings }));
 export const loadImportSummary = () => ordered(() => read<ImportSummary | null>('importSummary', null));
 
-export function saveProfile(value: Profile, summary?: ImportSummary | null) {
+export function saveProfile(value: Profile, summary?: ImportSummary | null, requireCommit = false) {
   const entries: [string, unknown][] = [['profile', value]];
   if (summary !== undefined) entries.push(['importSummary', summary]);
-  return ordered(() => write(entries));
+  return ordered(() => write(entries, requireCommit));
 }
 
 export const saveSettings = (value: Settings) => ordered(() => write([['settings', cleanSettings(value)]]));
@@ -127,7 +161,7 @@ export const saveSettings = (value: Settings) => ordered(() => write([['settings
 export function exportJSON(): Promise<string> {
   return ordered(async () => JSON.stringify({
     schema: 1,
-    profile: await read('profile', emptyProfile()),
+    profile: normalize(await read('profile', emptyProfile())),
     settings: await read('settings', { ...defaultSettings }),
   }, null, 2));
 }
@@ -139,8 +173,7 @@ export function importJSON(text: string, { keepSummary = false } = {}): Promise<
         typeof data.profile.updated !== 'string' || !data.settings) {
       throw new Error('Choose a Pustak data export.');
     }
-    const profile = mergeBooks(emptyProfile(), data.profile.books);
-    profile.updated = data.profile.updated;
+    const profile = normalize(data.profile);
     const settings = cleanSettings(data.settings);
     const entries: [string, unknown][] = [['profile', profile], ['settings', settings]];
     if (!keepSummary) entries.push(['importSummary', null]);

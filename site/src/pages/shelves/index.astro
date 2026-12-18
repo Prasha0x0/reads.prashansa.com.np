@@ -1,0 +1,57 @@
+---
+import Base from '../../layouts/Base.astro';
+import { shelfKeys, shelfNames } from '../../lib/shelves.ts';
+---
+<Base title="My shelves" description="Find, move and rate books saved in this browser." noindex>
+  <div class="my-shelves">
+    <h1>My shelves</h1>
+    <noscript>Turn on JavaScript to open the shelves saved in this browser.</noscript>
+    <div class="shelf-tools">
+      <button type="button" data-download disabled>Download Goodreads CSV</button>
+      <span data-identifiers></span>
+      <button type="button" data-retry hidden>Retry loading titles</button>
+    </div>
+    <div class="shelf-feedback">
+      <span role="status" data-status></span>
+      <button type="button" data-undo hidden>Undo</button>
+    </div>
+    {shelfKeys.map(key => (
+      <section data-list={key} aria-labelledby={`heading-${key}`}>
+        <h2 id={`heading-${key}`}>{shelfNames[key]} <span data-count></span></h2>
+        <p data-empty hidden>No books on this shelf.</p>
+        <ul></ul>
+      </section>
+    ))}
+    <a href="/#book-search">Find a book</a>
+  </div>
+</Base>
+<style is:global>
+  .my-shelves { max-width: 68rem; margin-block: var(--section); }
+  .my-shelves h1 { font-size: clamp(2rem, 4vw, 3.25rem); line-height: 1.05; }
+  .my-shelves section { border-block-start: 1px solid var(--line); padding-block: 1rem; }
+  .my-shelves h2 { margin: 0; }
+  .my-shelves [data-count], .my-shelves small, .my-shelves [data-identifiers] { color: var(--muted); }
+  .my-shelves small { display: block; font-size: var(--small); }
+  .my-shelves ul { list-style: none; padding: 0; margin: 0; }
+  .my-shelves li {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center; gap: .65rem 1rem; padding-block: .85rem;
+  }
+  .my-shelves li + li { border-top: 1px solid var(--line); }
+  .my-shelves img { width: 4rem; height: 6rem; object-fit: contain; border-radius: var(--jacket); }
+  .my-shelves li a { font-weight: 700; overflow-wrap: anywhere; }
+  .my-shelves li div { min-width: 0; overflow-wrap: anywhere; }
+  .my-shelves :is(select,button) { min-height: 44px; max-width: 100%; font-size: 1rem; }
+  .my-shelves [hidden] { display: none !important; }
+  .shelf-tools, .shelf-controls, .shelf-feedback {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .5rem;
+  }
+  .shelf-feedback { min-height: 44px; margin-block: .4rem; }
+  @media (max-width: 48rem) {
+    .my-shelves li { grid-template-columns: auto minmax(0, 1fr); }
+    .shelf-controls { grid-column: 1 / -1; }
+  }
+</style>
+<script>
+  import '../../client/my-shelves.ts';
+</script>

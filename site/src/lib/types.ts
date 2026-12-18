@@ -1,5 +1,6 @@
 export type Version = "open" | "goodreads";
 export type Shelf = "read" | "to_read" | "current" | "dnf";
+export type ReadingShelf = Exclude<Shelf, "dnf">;
 
 export interface ProfileBook {
   id: number;
@@ -7,6 +8,15 @@ export interface ProfileBook {
   shelf: Shelf;
   date?: string;
   source: "import" | "pick" | "thumb";
+  // An explicit choice survives another import. Null removes the work from My shelves.
+  shelfEdit?: ReadingShelf | null;
+  ratingEdited?: boolean;
+  title?: string;
+  authors?: string;
+  year?: number | null;
+  coverId?: number | null;
+  isbn?: string;
+  isbn13?: string;
 }
 
 export interface Profile {
@@ -44,6 +54,8 @@ export interface CatalogueRow {
   lang: string | null;
   subjects: string[];
   wikipedia: string | null;
+  isbn?: string;
+  isbn13?: string;
 }
 
 export interface FusionParams {
@@ -88,7 +100,9 @@ export interface MoodSpace {
   /** Number of PCA components. Zero means no projection. */
   pca_dims: number;
   variant: string;
+  /** Ids of the evaluation runs of the shipped encoder. */
   runs: string[];
+  quantization?: string;
   /** Groups `query` (encoder files), `moodpca` (optional), `moodvec` and `moodscale`. */
   files: Record<string, FileRecord[]>;
 }

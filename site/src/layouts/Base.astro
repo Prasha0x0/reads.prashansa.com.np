@@ -36,7 +36,7 @@ const current = (href: string) => Astro.url.pathname === href ? 'page' : undefin
     <a class="skip" href="#main">Skip to content</a>
     <svg xmlns="http://www.w3.org/2000/svg" class="icon-library" aria-hidden="true" focusable="false">
       <defs>
-        <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5.5 5.5M0 0" /></symbol>
+        <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5-5M0 0"/></symbol>
         <symbol id="icon-upload" viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M4 15v5h16v-5"/></symbol>
         <symbol id="icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.5"/></symbol>
         <symbol id="icon-external" viewBox="0 0 24 24"><path d="M13 4h7v7m0-7L10 14m0-9H5v14h14v-5"/></symbol>
@@ -56,6 +56,7 @@ const current = (href: string) => Astro.url.pathname === href ? 'page' : undefin
           <summary>Menu</summary>
           <div class="menu-body">
             <nav aria-label="More destinations">
+              <a href="/shelves/" aria-current={current('/shelves/')}>Shelves</a>
               <a href="/how/" aria-current={current('/how/')}>How it works</a>
               <a href="/about/" aria-current={current('/about/')}>About</a>
             </nav>
@@ -73,7 +74,7 @@ const current = (href: string) => Astro.url.pathname === href ? 'page' : undefin
                 <a href="/about/#versions">Terms</a>
                 <label hidden id="theme-label" for="theme">Theme
                   <select id="theme">
-                    <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+                    <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option><option value="light" hidden disabled>Light</option>
                   </select>
                 </label>
                 <a href="/#settings">Library and privacy settings</a>
