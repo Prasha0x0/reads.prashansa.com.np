@@ -340,9 +340,8 @@ async function siteRun(browser, baseURL, file, add) {
   });
 
   await withPage(browser, baseURL, async ({ page, context, hosts }) => {
-    checkResponse(await page.goto('/'));
-    const manage = page.getByRole('button', { name: 'Manage library' });
-    if (await manage.getAttribute('aria-expanded') !== 'true') await manage.click();
+    // The setting link opens the library settings, also on a first visit.
+    checkResponse(await page.goto('/#external-requests'));
     await page.locator('#external-requests').check();
     await importLibrary(page, file);
     await visitBookAndMap(page);
