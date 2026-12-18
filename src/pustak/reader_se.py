@@ -37,7 +37,15 @@ EPUB = "{http://www.idpf.org/2007/ops}type"
 XHTML = "{http://www.w3.org/1999/xhtml}"
 SHA = re.compile(r"[0-9a-f]{40}")
 REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-SKIP = {"cover", "titlepage", "imprint", "loi", "toc"}
+SKIP = {"cover", "loi", "toc"}
+FRONT = {
+    "frontmatter", "titlepage", "halftitlepage", "epigraph", "dedication",
+    "preface", "introduction", "foreword", "imprint", "toc",
+}
+HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
+SECTIONS = {"article", "section"}
+CONTENTS = {"contents", "table of contents"}
+FRONT_ID = "front-matter-"
 SCHEMA = {
     "repo": pl.String, "commit": pl.String, "work": pl.String, "title": pl.String,
     "authors": pl.List(pl.String), "wikipedia": pl.String, "words": pl.Int64,
@@ -200,6 +208,7 @@ def match_editions(editions: Iterable[dict], catalogue: pl.DataFrame) -> pl.Data
     rows = []
     claims = Counter()
     edges = []
+    repos_by_edition: dict[str, set[str]] = defaultdict(set)
     for edition in editions:
         pages = sorted({url for p in edition.get("pages", []) if (url := wikipedia(p))})
         row = {
@@ -210,12 +219,16 @@ def match_editions(editions: Iterable[dict], catalogue: pl.DataFrame) -> pl.Data
             "decision": "rejected", "reason": edition.get("error", ""),
         }
         matches = set()
+        edition_url = ""
         langs = edition.get("languages", [])
         if row["reason"]:
             pass
         elif not langs or any(lang.lower().split("-")[0] != "en" for lang in langs):
             row["reason"] = "non-English or missing language"
         else:
+            edition_url = edition.get("url", "")
+            if edition_url:
+                repos_by_edition[edition_url].add(row["repo"])
             title = normalized(row["title"])
             names = surnames(row["authors"])
             for page in pages:
@@ -239,21 +252,23 @@ def match_editions(editions: Iterable[dict], catalogue: pl.DataFrame) -> pl.Data
                     row["reason"] = "no Wikipedia or exact title-author match"
         claims.update(matches)
         rows.append(row)
-        edges.append(matches)
+        edges.append((matches, edition_url))
 
-    for row, works in zip(rows, edges, strict=True):
+    for row, (works, edition_url) in zip(rows, edges, strict=True):
+        if len(works) == 1:
+            row["work"], = works
         if len(works) > 1:
             row["reason"] = "several catalogue works"
+        elif (edition_url and len(repos_by_edition[edition_url]) > 1) or (
+            works and claims[row["work"]] > 1
+        ):
+            row["reason"] = "several repositories"
         elif works:
-            row["work"], = works
-            if claims[row["work"]] > 1:
-                row["reason"] = "several repositories"
-            else:
-                reason = (
-                    "Wikipedia, title and author" if row["match_method"] == "wikipedia"
-                    else "exact title and full author name"
-                )
-                row.update(decision="admitted", reason=reason)
+            reason = (
+                "Wikipedia, title and author" if row["match_method"] == "wikipedia"
+                else "exact title and full author name"
+            )
+            row.update(decision="admitted", reason=reason)
     rows.sort(key=lambda r: (
         r["decision"] != "admitted", -popularity.get(r["work"], 0), r["work"] or "", r["repo"]
     ))
@@ -334,7 +349,6 @@ def discover() -> Iterable[dict]:
                 atomic_write(cache, data)
             details = metadata(xml(cache.read_bytes()))
         except FileNotFoundError:
-            # Infrastructure repositories have no ebook package.
             continue
         except InvalidEdition as exc:
             details = {"error": str(exc)}
@@ -391,9 +405,12 @@ def terms(node: etree._Element) -> set[str]:
 def hidden(node: etree._Element) -> bool:
     return tag(node) in {
         "img", "image", "picture", "svg", "table", "script", "style", "form", "audio", "video",
-    } or (tag(node) == "a" and (
-        "noteref" in terms(node) or re.search(r"(?:^|/)endnotes\.xhtml#", node.get("href", ""))
-    ))
+        "nav",
+    } or bool(terms(node) & {"toc", "landmarks", "page-list", "loi"}) or (
+        tag(node) == "a" and (
+            "noteref" in terms(node) or re.search(r"(?:^|/)endnotes\.xhtml#", node.get("href", ""))
+        )
+    )
 
 
 def lines(node: etree._Element) -> list[list[dict]]:
@@ -440,39 +457,56 @@ def lines(node: etree._Element) -> list[list[dict]]:
     return result
 
 
-def blocks(body: etree._Element) -> list[dict]:
-    output = []
+def section_blocks(body: etree._Element, default: str) -> Iterable[tuple]:
     containers = {
         "body", "article", "aside", "section", "main", "div", "blockquote", "header", "footer",
-        "hgroup", "figure", "ol", "ul", "dl", "address", "nav",
+        "hgroup", "figure", "ol", "ul", "dl", "address",
     }
+    block_tags = containers | HEADINGS | {"li", "dt", "dd", "figcaption", "p", "hr", "nav"}
 
-    def visit(node: etree._Element, quoted: bool, verse: bool) -> None:
+    def visit(node: etree._Element, owner: etree._Element, matter: str, quoted: bool, verse: bool):
         kind = tag(node)
         if hidden(node):
             return
+        flags = terms(node)
+        if kind in SECTIONS | {"body", "main", "div", "aside"}:
+            if flags & FRONT:
+                matter = "front"
+            elif "backmatter" in flags:
+                matter = "back"
+            elif "bodymatter" in flags:
+                matter = "body"
+        if kind in SECTIONS:
+            # A wrapper without its own heading belongs to the enclosing chapter.
+            if flags & (FRONT | {"chapter", "z3998:fiction", "part", "backmatter"}) or any(
+                tag(child) in HEADINGS | {"header", "hgroup"} for child in node
+            ):
+                owner = node
         quoted |= kind == "blockquote"
-        verse |= bool(terms(node) & {"verse", "z3998:verse", "z3998:poem", "z3998:song", "poem"})
+        verse |= bool(flags & {"verse", "z3998:verse", "z3998:poem", "z3998:song", "poem"})
         if kind == "hr":
-            output.append({"t": "hr", "runs": []})
+            yield owner, matter, {"t": "hr", "runs": []}
             return
-        if kind in containers and len(node) and any(
-            tag(child) in containers | {
-                "li", "dt", "dd", "figcaption", "p", "h1", "h2", "h3", "h4", "h5", "h6", "hr",
-            } for child in node
-        ):
+        if kind in containers and any(tag(child) in block_tags for child in node):
             if clean(node.text or "") or any(clean(child.tail or "") for child in node):
                 raise InvalidEdition("mixed block content")
+            contents = False
             for child in node:
-                visit(child, quoted, verse)
+                child_kind = tag(child)
+                if child_kind in HEADINGS:
+                    contents = normalized("".join(child.itertext())) in CONTENTS
+                elif child_kind in SECTIONS:
+                    contents = False
+                if not contents:
+                    yield from visit(child, owner, matter, quoted, verse)
             return
         content = lines(node)
         if not any(content):
             return
-        if kind in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+        if kind in HEADINGS:
             typ = "h2" if kind in {"h1", "h2"} else "h3"
         elif verse or (kind == "p" and len(content) > 1 and node.find(XHTML + "span") is not None):
-            output.append({"t": "verse", "runs": content})
+            yield owner, matter, {"t": "verse", "runs": content}
             return
         else:
             typ = "quote" if quoted else "p"
@@ -482,10 +516,13 @@ def blocks(body: etree._Element) -> list[dict]:
                 if runs:
                     runs.append({"s": " "})
                 runs.extend(line)
-        output.append({"t": typ, "runs": runs})
+        yield owner, matter, {"t": typ, "runs": runs}
 
-    visit(body, False, False)
-    return output
+    yield from visit(body, body, default, False, False)
+
+
+def blocks(body: etree._Element) -> list[dict]:
+    return [block for _, _, block in section_blocks(body, "body")]
 
 
 def convert(read: Callable[[str], bytes], row: dict) -> bytes:
@@ -501,10 +538,11 @@ def convert(read: Callable[[str], bytes], row: dict) -> bytes:
         items[key] = item
         if Path(unquote(item.get("href", ""))).stem == "endnotes":
             raise InvalidEdition("endnotes")
-    chapters = []
+    groups = {"body": [], "back": [], "front": []}
     end = {}
     images = 0
     seen = set()
+    used_ids = set()
     for ref in package.findall(f"{OPF}spine/{OPF}itemref"):
         key = ref.get("idref")
         if key not in items or key in seen:
@@ -527,20 +565,45 @@ def convert(read: Callable[[str], bytes], row: dict) -> bytes:
         if name in {"colophon", "uncopyright"}:
             end[name] = blocks(body)
             continue
-        tags = Counter(tag(node) for node in body.iter())
-        images += tags["img"] + tags["svg"] + tags["object"]
-        if tags["table"] or images > 3:
-            raise InvalidEdition("body table" if tags["table"] else "body image limit")
-        content = blocks(body)
-        if not content:
-            raise InvalidEdition("empty body chapter")
-        heading = next((
-            "".join(r["s"] for r in b["runs"]) for b in content if b["t"] in {"h2", "h3"}
-        ), "")
-        label = clean(doc.findtext(f"{XHTML}head/{XHTML}title") or "") or heading or name
-        chapters.append({"id": key, "title": label, "blocks": content})
-    if not chapters or not all(end.get(name) for name in ("colophon", "uncopyright")):
+        default = "front" if name in FRONT else "body"
+        if default == "body" and not terms(body) & FRONT:
+            tags = Counter(
+                tag(node) for node in body.iter()
+                if not any(hidden(parent) for parent in node.iterancestors() if parent is not body)
+                and not any(terms(parent) & FRONT for parent in (node, *node.iterancestors()))
+            )
+            images += tags["img"] + tags["svg"] + tags["object"]
+            if tags["table"] or images > 3:
+                raise InvalidEdition("body table" if tags["table"] else "body image limit")
+
+        from itertools import groupby
+
+        chunks = groupby(section_blocks(body, default), key=lambda entry: entry[:2])
+        for number, ((owner, matter), entries) in enumerate(chunks, 1):
+            content = [block for _, _, block in entries]
+            if matter == "body" and all(b["t"] in {"h2", "h3", "hr"} for b in content):
+                continue
+            heading = next((
+                clean("".join(r["s"] for r in b["runs"])) for b in content if b["t"] in {"h2", "h3"}
+            ), "")
+            chapter_id = key if number == 1 else f"{key}-{owner.get('id') or number}"
+            if matter == "front":
+                chapter_id = FRONT_ID + chapter_id
+            elif chapter_id.startswith(FRONT_ID):
+                chapter_id = "body-" + chapter_id
+            base = chapter_id
+            suffix = 2
+            while chapter_id in used_ids or (chapter_id != key and chapter_id in items):
+                chapter_id = f"{base}-{suffix}"
+                suffix += 1
+            used_ids.add(chapter_id)
+            groups[matter].append({"id": chapter_id, "title": heading, "blocks": content})
+    if not groups["body"] or not all(end.get(name) for name in ("colophon", "uncopyright")):
         raise InvalidEdition("incomplete edition or end matter")
+    chapters = groups["body"] + groups["back"] + groups["front"]
+    for index, chapter in enumerate(chapters, 1):
+        if not chapter["title"]:
+            chapter["title"] = f"Part {index}"
     book = {
         "schema": 1, "work": row["work"], "title": meta["title"], "authors": meta["authors"],
         "language": meta["languages"][0], "chapters": chapters, "end": end,
@@ -566,7 +629,7 @@ def build(rows: Iterable[dict], root: Path, dest: Path, run_id: str, pins: str) 
         directory = root / repo
         if git(directory, "rev-parse", "HEAD").decode("ascii").strip() != commit:
             raise ValueError(f"Run reader fetch for {repo}")
-        # Read committed blobs. Modified working files and symlinks cannot redirect these reads.
+
         def read(path: str, directory: Path = directory, commit: str = commit) -> bytes:
             try:
                 return git(directory, "cat-file", "blob", f"{commit}:{path}")
@@ -582,8 +645,7 @@ def build(rows: Iterable[dict], root: Path, dest: Path, run_id: str, pins: str) 
         if total + len(data) > BUDGET or len(books) >= BOOKS:
             break
         sha = digest(data)
-        path = dest / f"{sha}.json"
-        atomic_write(path, data)
+        atomic_write(dest / f"{sha}.json", data)
         books[row["work"]] = {"sha256": sha, "words": row["words"], "title": row["title"]}
         total += len(data)
     atomic_write(dest / "index.json", compact({"books": books, "runs": [run_id], "pins": pins}))

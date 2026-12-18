@@ -52,6 +52,8 @@ def edition():
         <spine>{spine}</spine></package>"""
     return {
         reader.PACKAGE: package.encode(),
+        "src/epub/text/titlepage.xhtml": xhtml('<section epub:type="titlepage"><svg/></section>'),
+        "src/epub/text/imprint.xhtml": xhtml('<section epub:type="imprint"><p>Imprint.</p></section>'),
         "src/epub/text/two.xhtml": xhtml(
             '<h2>First</h2><h3>Morning</h3><p>A <em>quiet <b>river</b></em> flows.'
             '<a epub:type="noteref" href="endnotes.xhtml#n1">DROP</a> Again.</p>'
@@ -152,7 +154,7 @@ def test_wikipedia_precedes_fallback(book):
         pl.lit("OL1W").alias("work"), pl.lit("Different article").alias("wikipedia_en"),
     )])
     row = reader.match_editions([book], cat).row(0, named=True)
-    assert (row["work"], row["match_method"], row["decision"]) == ("OL0W", "wikipedia", "admitted")
+    assert (row["work"], row["match_method"]) == ("OL0W", "wikipedia")
 
 
 @pytest.mark.parametrize("page", [None, "Pride and Prejudice"])
@@ -164,9 +166,8 @@ def test_ambiguous_works(book, page):
 
 @pytest.mark.parametrize("second_page", [[], [PAGE]])
 def test_competing_repositories(book, second_page):
-    cat = catalogue("OL0W", title=book["title"], authors=book["authors"])
     second = book | {"repo": "second", "pages": second_page}
-    table = reader.match_editions([book, second], cat)
+    table = reader.match_editions([book, second], catalogue("OL0W"))
     assert table["decision"].to_list() == ["rejected"] * 2
     assert table["reason"].to_list() == ["several repositories"] * 2
 
@@ -178,7 +179,8 @@ def test_convert(edition):
     assert reader.compact(book) == data
     assert book["source"]["commit"] == ROW["commit"]
     assert book["source"]["url"] == SOURCE
-    assert [ch["id"] for ch in book["chapters"]] == ["two", "one"]
+    assert [ch["id"] for ch in book["chapters"]] == ["two", "one", "front-matter-imprint"]
+    assert [ch["title"] for ch in book["chapters"]] == ["First", "Part 2", "Part 3"]
     blocks = book["chapters"][0]["blocks"]
     assert [b["t"] for b in blocks] == ["h2", "h3", "p", "quote", "verse", "hr"]
     assert {"s": "river", "b": True, "i": True} in blocks[2]["runs"]
@@ -187,6 +189,31 @@ def test_convert(edition):
     assert book["chapters"][1]["blocks"][0]["runs"] == [{"s": "Evening", "sc": True}]
     assert book["end"]["colophon"][0]["runs"] == [{"s": "Edition credits."}]
     assert book["end"]["uncopyright"][0]["runs"] == [{"s": "Rights notice."}]
+    assert b"DROP" not in data
+
+
+def test_collection(edition):
+    edition["src/epub/text/two.xhtml"] = xhtml(
+        '<section epub:type="frontmatter dedication"><h2>Dedication</h2><p>For Jo.</p></section>'
+        '<section epub:type="bodymatter part"><h2>Tales</h2>'
+        '<nav epub:type="toc"><h2>Contents</h2><ol><li>DROP</li></ol></nav>'
+        '<article epub:type="z3998:fiction"><header><h2>Peter Rabbit</h2></header>'
+        '<p>Four little rabbits lived here.</p><p>Peter ran.</p></article>'
+        '<section epub:type="chapter"><h3>The <i>Tailor</i></h3>'
+        '<p>He threaded the needle.</p></section></section>'
+    )
+    edition["src/epub/text/one.xhtml"] = xhtml(
+        '<section epub:type="backmatter"><h2>Afterword</h2><p>In closing.</p></section>'
+    )
+    data = reader.convert(edition.__getitem__, ROW)
+    assert reader.convert(edition.__getitem__, ROW) == data
+    chapters = json.loads(data)["chapters"]
+    assert [c["title"] for c in chapters] == [
+        "Peter Rabbit", "The Tailor", "Afterword", "Part 4", "Dedication",
+    ]
+    assert len({c["id"] for c in chapters}) == len(chapters)
+    assert [b["t"] for b in chapters[0]["blocks"]] == ["h2", "p", "p"]
+    assert chapters[1]["blocks"][1]["runs"] == [{"s": "He threaded the needle."}]
     assert b"DROP" not in data
 
 

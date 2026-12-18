@@ -45,6 +45,9 @@ HEADING = re.compile(
     r"(?:[.: -]+.{0,64})?|[ivxlcdm]+[.)]?)", re.I,
 )
 ITALIC = re.compile(r"(?<!\w)_([^\n_]+?)_(?!\w)")
+NUMBERED = re.compile(r"^(chapter|part|book)\s+(\d+|[ivxlcdm]+|[a-z]+(?:-[a-z]+)?)\b", re.I)
+PAGE_NUMBER = re.compile(r"(?:(?:[ \t]*\.){2,}[ \t]*|[ \t]{2,})\d+$")
+CONTENTS = {"contents", "table of contents"}
 
 
 def author_name(value: str) -> str:
@@ -52,7 +55,7 @@ def author_name(value: str) -> str:
     if "," in name:
         last, first = name.split(",", 1)
         return se.clean(f"{first} {last}")
-    return se.clean(name)
+    return name
 
 
 def english(value: str) -> bool:
@@ -309,7 +312,6 @@ def body(data: bytes) -> str:
 
 
 def clean_lines(lines: list[str]) -> list[str]:
-    # Match across a hard wrap as well. Only remove the physical lines touched by a credit.
     text = "\n".join(lines)
     if not REFERENCE.search(text):
         return lines
@@ -320,39 +322,134 @@ def clean_lines(lines: list[str]) -> list[str]:
     return [line for i, line in enumerate(lines) if i not in removed]
 
 
+def entry_key(line: str) -> str:
+    label = PAGE_NUMBER.sub("", line.strip()).strip()
+    numbered = NUMBERED.match(label)
+    if numbered:
+        return f"{numbered[1].casefold()} {numbered[2].casefold()}"
+    return se.normalized(label)
+
+
+def reading_lines(text: str, row: dict) -> tuple[list[str], set[str]]:
+    """Find the opening heading and retain listed titles for chapter splitting."""
+    lines = text.splitlines()
+    title_page = {se.normalized(row["title"]), "by"}
+    for author in row["authors"]:
+        title_page.update((se.normalized(author), se.normalized("by " + author)))
+
+    entries: set[str] = set()
+    listed = False
+    start = 0
+    first_heading = None
+    last_label = None
+    first_prose = len(lines)
+    for index, raw in enumerate(lines):
+        label = raw.strip()
+        if not label:
+            continue
+        if len(label) > 160:
+            first_prose = index
+            break
+        name = se.normalized(label)
+        if name in CONTENTS:
+            listed = True
+            entries.clear()
+            first_heading = None
+            last_label = None
+            start = index + 1
+            continue
+        if name in title_page:
+            if not listed and first_heading is None:
+                start = index + 1
+            continue
+        if CREDIT.match(label) and not listed and first_heading is None:
+            continue
+
+        key = entry_key(label)
+        paginated = PAGE_NUMBER.search(label) is not None
+        if not paginated and key in entries and (listed or len(entries) >= 2):
+            return lines[index:], entries
+
+        heading = HEADING.fullmatch(label) is not None or label.isupper()
+        if not (paginated or heading or (label[:1].isupper() and label[-1] not in '.!?"”')):
+            first_prose = index
+            break
+        if key:
+            entries.add(key)
+        last_label = None if paginated else index
+        if heading and not paginated and first_heading is None:
+            first_heading = index
+
+    if listed:
+        # A table can abbreviate titles. The final unpaginated heading immediately
+        # before prose can still introduce the body when its spelling differs.
+        if last_label is not None and first_prose < len(lines):
+            return lines[last_label:], entries
+        for candidate_index in range(first_prose, len(lines)):
+            label = lines[candidate_index].strip()
+            if 0 < len(label) <= 100 and (
+                entry_key(label) in entries or HEADING.fullmatch(label)
+            ):
+                return lines[candidate_index:], entries
+        raise se.InvalidEdition("missing body after contents")
+
+    if first_heading is not None:
+        start = first_heading
+    elif start:
+        for candidate_index in range(start, len(lines)):
+            label = lines[candidate_index].strip()
+            if re.fullmatch(r"(?:chapter|book|part)\s+(?:1|i|one)\b.*", label, re.I):
+                start = candidate_index
+                break
+    return lines[start:], set()
+
+
 def convert(data: bytes, row: dict) -> tuple[bytes, int]:
-    parts = re.split(r"\n[ \t]*\n(?:[ \t]*\n)*", body(data).strip("\n"))
+    physical, contents_titles = reading_lines(body(data), row)
     blocks = []
+    paragraph: list[str] = []
     words = 0
-    front = True
-    for part in parts:
-        lines = [line.rstrip() for line in part.splitlines() if line.strip()]
-        if front:
-            credit = next((i for i, line in enumerate(lines) if CREDIT.match(line)), None)
-            if credit is not None:
-                lines = lines[:credit]
-        lines = clean_lines(lines)
-        if not lines:
-            continue
-        label = lines[0].strip()
-        heading = len(label) <= 80 and (
-            HEADING.fullmatch(label) is not None or (len(lines) == 1 and label.isupper())
-        )
-        if heading:
-            blocks.append(("h2", label))
-            lines = lines[1:]
-        if not lines:
-            continue
-        if not heading and len(lines) == 1 and len(blocks) == 0:
-            front = se.exact_key(label) == se.exact_key(row["title"])
-        else:
-            front = False
-        text = se.clean(" ".join(lines))
+
+    def flush() -> None:
+        nonlocal paragraph, words
+        if not paragraph:
+            return
+        cleaned = clean_lines(paragraph)
+        paragraph = []
+        if not cleaned:
+            return
+        text = se.clean(" ".join(cleaned))
         words += len(text.split())
-        if len(lines) > 1 and all(line[:1].isspace() and len(line.strip()) <= 65 for line in lines):
-            blocks.append(("verse", [line.strip() for line in lines]))
+        if len(cleaned) > 1 and all(
+            line[:1].isspace() and len(line.strip()) <= 65 for line in cleaned
+        ):
+            blocks.append(("verse", [line.strip() for line in cleaned]))
         else:
             blocks.append(("p", text))
+
+    credit = False
+    for i, raw in enumerate(physical):
+        label = raw.strip()
+        if not label:
+            flush()
+            credit = False
+            continue
+        if not blocks and not paragraph and CREDIT.match(label):
+            credit = True
+        if credit:
+            continue
+        standalone = not paragraph and (i + 1 == len(physical) or not physical[i + 1].strip())
+        heading = len(label) <= 100 and (
+            entry_key(label) in contents_titles
+            or (not paragraph and HEADING.fullmatch(label) is not None)
+            or (standalone and label.isupper())
+        )
+        if heading and not REFERENCE.search(label):
+            flush()
+            blocks.append(("h2", label))
+        else:
+            paragraph.append(raw.rstrip())
+    flush()
     if not words:
         raise se.InvalidEdition("empty book body")
 
@@ -369,7 +466,7 @@ def convert(data: bytes, row: dict) -> tuple[bytes, int]:
         if kind == "h2":
             chapter(value)
         elif not chapters:
-            chapter(row["title"] if structured else "Part 1")
+            chapter("Part 1")
         if kind == "verse":
             count = sum(len(line.split()) for line in value)
             content = [runs(line) for line in value]
