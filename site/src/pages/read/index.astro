@@ -1,0 +1,79 @@
+---
+import Base from '../../layouts/Base.astro';
+---
+<Base title="Reader" description="Read a Standard Ebooks edition and resume where you left off." noindex>
+  <article class="edition-reader" id="edition-reader">
+    <a id="reader-back" href="/book/" data-astro-prefetch="false">Back to book details</a>
+    <h1 id="reader-title">Reader</h1>
+    <p id="reader-status" role="status" aria-live="polite"></p>
+    <noscript>Enable JavaScript to open this edition.</noscript>
+    <div id="reader-pages" hidden>
+      <div class="edition-tools">
+        <details id="reader-contents">
+          <summary>Contents</summary>
+          <nav aria-label="Contents"><ol id="reader-list"></ol></nav>
+        </details>
+        <label>Text size
+          <select id="reader-size">
+            <option value="standard">Standard</option>
+            <option value="large">Large</option>
+            <option value="largest">Largest</option>
+          </select>
+        </label>
+      </div>
+      <section aria-labelledby="reader-heading" class="edition-prose">
+        <h2 id="reader-heading" tabindex="-1"></h2>
+        <div id="reader-text"></div>
+        <section id="reader-credits" aria-label="Edition credits" hidden></section>
+      </section>
+      <nav class="chapter-nav" aria-label="Chapter navigation">
+        <button type="button" id="reader-prev">Previous chapter</button>
+        <button type="button" id="reader-next">Next chapter</button>
+      </nav>
+    </div>
+  </article>
+</Base>
+<style is:global>
+  .edition-reader {
+    max-width: 46rem; margin: 0 auto; padding-block: 1rem var(--section);
+    color: var(--ink); overflow-wrap: anywhere;
+  }
+  .edition-reader [hidden] { display: none !important; }
+  .edition-reader h1 {
+    margin: .6rem 0 1rem; font-size: clamp(2rem, 6vw, 3.25rem); line-height: 1.05;
+  }
+  .edition-reader :is(a, button, summary, select) {
+    min-block-size: 44px; min-inline-size: 44px;
+  }
+  .edition-reader :is(a, summary) { display: inline-block; align-content: center; }
+  .edition-reader :is(button, select) { font-size: 1rem; }
+  .edition-reader :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .edition-reader [aria-current="true"] { font-weight: bold; }
+  .edition-tools, .chapter-nav {
+    display: flex; flex-wrap: wrap; justify-content: space-between;
+    align-items: baseline; gap: .5rem 1rem; padding-block: .75rem;
+    border-block: 1px solid var(--line);
+  }
+  .edition-tools details { max-inline-size: 100%; }
+  .edition-tools ol { padding-inline-start: 1.75rem; }
+  .edition-tools button { text-align: start; }
+  .edition-prose {
+    max-inline-size: 62ch; margin: 2rem auto; font-size: 17px; line-height: 1.6;
+  }
+  .edition-reader[data-size="large"] .edition-prose { font-size: 20px; }
+  .edition-reader[data-size="largest"] .edition-prose { font-size: 24px; }
+  .edition-prose p, .edition-prose blockquote { font-size: inherit; line-height: inherit; }
+  .edition-prose blockquote {
+    margin-inline: 0; padding-inline-start: 1.25em; border-inline-start: 2px solid var(--line);
+  }
+  .edition-prose .small-caps { font-variant-caps: small-caps; }
+  #reader-credits { margin-block-start: 3rem; border-top: 1px solid var(--line); }
+  #reader-status:empty { display: none; }
+  @media (prefers-reduced-motion: reduce) {
+    html:has(.edition-reader) { scroll-behavior: auto; }
+    .edition-reader * { animation: none; transition: none; }
+  }
+</style>
+<script>
+  import '../../client/reader.ts';
+</script>

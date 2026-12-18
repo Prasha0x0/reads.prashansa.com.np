@@ -1,4 +1,4 @@
-import type { FileRecord, Manifest, MoodSpace, Version } from "./types.ts";
+import type { FileRecord, Manifest, MoodSpace, ReaderManifest, Version } from "./types.ts";
 export type { FileRecord, Manifest } from "./types.ts";
 
 export class IntegrityError extends Error {}
@@ -29,17 +29,35 @@ export function manifestRecords(m: Manifest): FileRecord[] {
     ...m.catalogue.files,
     ...Object.values(m.versions).flatMap(v => Object.values(v.files).flat()),
     ...Object.values(m.mood?.files ?? {}).flat(),
+    ...Object.values(m.reader?.books ?? {}),
   ];
 }
 
 const modelPath = /^(?:shared|open|goodreads)\/(?:query\/)?[\w-]+\.[a-f0-9]{10}(?:\.\d+)*\.(?:bin|json)$|^(?:open|goodreads)\/map\.[a-f0-9]{10}\.png$/;
 const moodPath = /^shared\/query\/[\w-]+\.[a-f0-9]{10}(?:\.\d+)*\.(?:bin|json)$/;
+const readerPath = /^shared\/reader\/book\.[a-f0-9]{10}\.json$/;
 
 function validRecord(record: FileRecord, path: RegExp) {
   return record && typeof record.path === "string" && path.test(record.path) &&
     typeof record.sha256 === "string" && /^[0-9a-f]{64}$/.test(record.sha256) &&
     record.path.split("/").pop()!.split(".")[1] === record.sha256.slice(0, 10) &&
     Number.isSafeInteger(record.bytes) && record.bytes >= 0 && record.bytes <= 20 * 1024 * 1024;
+}
+
+function validateReader(reader: ReaderManifest) {
+  if (!reader || reader.schema !== 1 || !Array.isArray(reader.runs) ||
+      !reader.runs.every(id => typeof id === "string" && id.trim()) ||
+      !reader.books || typeof reader.books !== "object" || Array.isArray(reader.books)) {
+    throw new Error("Invalid reader manifest");
+  }
+  for (const [work, book] of Object.entries(reader.books)) {
+    if (!/^OL\d+W$/.test(work) || !validRecord(book, readerPath) ||
+        book.bytes === 0 || book.bytes > 1048576 ||
+        typeof book.title !== "string" || !book.title.trim() ||
+        !Number.isSafeInteger(book.words) || book.words < 0) {
+      throw new Error("Invalid reader file record");
+    }
+  }
 }
 
 function validateMood(mood: MoodSpace, n: number) {
@@ -124,6 +142,7 @@ function validate(m: Manifest) {
     if (!m.mood || typeof m.mood !== "object") throw new Error("Invalid mood manifest");
     validateMood(m.mood, m.catalogue.n);
   }
+  if (m.reader !== undefined) validateReader(m.reader);
   return m;
 }
 

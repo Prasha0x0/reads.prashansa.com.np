@@ -86,6 +86,7 @@ class PustakBook extends HTMLElement {
     const rawId = params.get('id');
     const status = this.field('status');
     this.dataset.state = 'lookup';
+    this.querySelector('[data-read-edition]')?.remove();
     for (const field of ['actions', 'jacket', 'description', 'search-link', 'subject-group', 'facts', 'wiki', 'why']) {
       this.field(field).hidden = true;
     }
@@ -117,7 +118,7 @@ class PustakBook extends HTMLElement {
 
     status.textContent = 'Looking up this book.';
     try {
-      const { built } = await loadManifest();
+      const { built, reader } = await loadManifest();
       const id = Number(rawId);
       const row = work !== null ? await lookup({ kind: 'work', work }, built) :
         (await lookup({ kind: 'rows', ids: [id] }, built)).get(id);
@@ -135,6 +136,21 @@ class PustakBook extends HTMLElement {
       this.showFacts(row);
       this.showCover(row, true, signal);
       this.field('actions').hidden = this.field('jacket').hidden = false;
+      const edition = reader?.books[row.work];
+      if (edition) {
+        const group = document.createElement('div');
+        group.dataset.readEdition = '';
+        group.className = 'actions';
+        const read = document.createElement('a');
+        read.className = 'button primary';
+        read.href = `/read/#w=${encodeURIComponent(row.work)}`;
+        read.dataset.astroPrefetch = 'false';
+        read.textContent = 'Read';
+        const count = document.createElement('span');
+        count.textContent = `${edition.words.toLocaleString('en')} ${edition.words === 1 ? 'word' : 'words'}`;
+        group.append(read, count);
+        this.field('actions').before(group);
+      }
       this.dataset.state = 'ready';
       status.textContent = '';
       void bindBookShelves(this, row, signal);

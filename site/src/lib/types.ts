@@ -83,6 +83,46 @@ export interface FileRecord {
   last?: string;
 }
 
+export interface ReaderRecord extends FileRecord {
+  title: string;
+  words: number;
+}
+
+export interface ReaderManifest {
+  schema: 1;
+  books: Record<string, ReaderRecord>;
+  runs: string[];
+}
+
+export interface ReaderRun {
+  s: string;
+  i?: true;
+  b?: true;
+  sc?: true;
+}
+
+export type ReaderBlock =
+  | { t: "h2" | "h3" | "p" | "quote"; runs: ReaderRun[] }
+  | { t: "verse"; runs: ReaderRun[][] }
+  | { t: "hr"; runs: [] };
+
+export interface ReaderBook {
+  schema: 1;
+  work: string;
+  title: string;
+  authors: string[];
+  language: string;
+  source: {
+    name: "Standard Ebooks";
+    url: string;
+    repo: string;
+    commit: string;
+    license: string;
+  };
+  chapters: { id: string; title: string; blocks: ReaderBlock[] }[];
+  end: { colophon: ReaderBlock[]; uncopyright: ReaderBlock[] };
+}
+
 export interface ModelVersion {
   default: boolean;
   dim: number;
@@ -114,6 +154,7 @@ export interface Manifest {
   versions: Partial<Record<Version, ModelVersion>>;
   /** Absent in older releases. Then each version has its own `query` group. */
   mood?: MoodSpace;
+  reader?: ReaderManifest;
   previous?: FileRecord[];
 }
 

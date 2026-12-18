@@ -33,7 +33,7 @@ test('install caches only page shells and their direct styles and entry scripts'
     const name = (await caches.keys()).find(key => key.startsWith('pustak-site-'))!;
     return (await (await caches.open(name)).keys()).map(key => new URL(key.url).pathname);
   });
-  const pages = ['/', '/book/', '/how/', '/about/', '/map/', '/404.html'];
+  const pages = ['/', '/book/', '/read/', '/how/', '/about/', '/map/', '/404.html'];
   expect(paths.filter(path => !path.startsWith('/_astro/')).sort()).toEqual(pages.sort());
   const assets = paths.filter(path => path.startsWith('/_astro/'));
   expect(assets.length).toBeGreaterThan(0);
