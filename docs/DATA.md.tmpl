@@ -55,7 +55,7 @@ The build selects extra works before it merges duplicates. To merge works, it re
 
 The staged Wikidata records include Open Library links, ISBNs, Goodreads work IDs, genres, series, awards, languages and English Wikipedia titles. During selection, Pustak joins staged records to selected work keys after redirects. The identifiers also support source matching.
 
-`pustak catalogue --enrich-only` updates the existing catalogue. It looks up items using Open Library work keys and known Goodreads work IDs. It writes Wikidata item IDs, English Wikipedia titles and genre IDs. It uses English labels for genres and for the first series when a label exists. It combines Goodreads work IDs and checks added ISBNs against the work index. Wikidata coverage is {{sb:catalogue.wikidata_coverage_pct}}% of catalogue works.
+`pustak catalogue --enrich-only` updates the existing catalogue. It looks up items using Open Library work keys and known Goodreads work IDs. It writes Wikidata item IDs, English Wikipedia titles and genre IDs. It uses English labels for genres and for the first series when a label exists. It combines Goodreads work IDs and checks added ISBNs against the work index. Wikidata coverage is {{sb:catalogue.wikidata_coverage_pct}} percent of catalogue works.
 
 For the publication year, enrichment prefers the earliest valid original publication year among mapped goodbooks records. Next it tries the Wikidata year, then the existing Open Library year. The Open Library build uses the work's first publication date when available and otherwise uses the earliest usable edition year. The enrichment run records the source of the final year.
 

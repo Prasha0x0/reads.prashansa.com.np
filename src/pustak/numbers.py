@@ -32,6 +32,7 @@ from pustak.metrics import bootstrap_diff
 from pustak.paths import CONFIG, ROOT, RUNS
 
 TOKEN = re.compile(r"\{\{((?:sb|run|link):[^{}\r\n]+)\}\}")
+NOT_RUN = re.compile(r"sb:(?:open|goodreads)\.(?:sansa|sasrec|ease)\.[\w@.]+")
 ACCURACY = (
     "ndcg@20", "ndcg@50", "recall@20", "recall@50", "coverage@50",
     "long_tail@50", "novelty@50", "ild@50",
@@ -379,6 +380,13 @@ def cli_numbers(argv: list[str]) -> int:
             for p in (sorted(glob.glob(pattern)) or [pattern])
         ]
         generated = {}
+        # A baseline without runs is reported as not run, like the scoreboard does.
+        values = dict(pub.values)
+        for path in files:
+            for key in TOKEN.findall(_template(path)[0].read_text(encoding="utf-8")):
+                if key not in values and NOT_RUN.fullmatch(key):
+                    values[key] = "not run"
+        pub.values = values
         if args.site_json:
             parent = args.acceptance.resolve().parent
             root = parent.parent if parent.name == "config" else ROOT
