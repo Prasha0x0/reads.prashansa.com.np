@@ -1,3 +1,4 @@
+import { distinctWorks, pickLine, repeats, subjectLabel } from '../lib/book-display.ts';
 import { coverColour, coverUrl, typographicCover } from '../lib/cover.ts';
 import { loadManifest } from '../lib/manifest.ts';
 import { loadProfile } from '../lib/profile.ts';
@@ -7,12 +8,24 @@ import { getSettings, setBookShelf } from './store.ts';
 
 type Kind = 'cf' | 'text';
 
+/** Books on each neighbour shelf. */
+const shelfSize = 6;
+/** Neighbours to read, so that the shelf stays full after other editions of one work are removed. */
+const candidates = 18;
 const generic = /^(fiction|literature|books|general|non[- ]?fiction)$/i;
 const genre = /\b(fiction|romance|fantasy|mystery|thriller|poetry|drama|biography|autobiography|memoir|horror|satire|comedy|folklore|essays|short stories|nonfiction)\b/i;
 
-function byline(row: CatalogueRow, labelWorkYear = false): string {
-  const year = labelWorkYear && row.year ? `First published ${row.year}` : row.year;
-  return [row.authors, year].filter(value => value != null && value !== '').join(' · ');
+function byline(row: CatalogueRow): string {
+  return [row.authors, row.year].filter(value => value != null && value !== '').join(' · ');
+}
+
+function chips(subjects: string[]): HTMLElement[] {
+  return subjects.map(subject => {
+    const chip = document.createElement('span');
+    chip.textContent = subjectLabel(subject);
+    chip.dir = 'auto';
+    return chip;
+  });
 }
 
 function sharedSubject(subjects: string[], others: string[]): string | undefined {
@@ -28,6 +41,10 @@ class PustakBook extends HTMLElement {
   private row?: CatalogueRow;
   private built = '';
   private settings?: Settings;
+  /** The catalogue description; undefined while it loads. */
+  private about?: { text: string; failed: boolean };
+  /** The Wikipedia summary; undefined when there is none. */
+  private summary?: string;
 
   private field<T extends HTMLElement = HTMLElement>(name: string): T {
     return this.querySelector<T>(`[data-${name}]`)!;
@@ -65,9 +82,11 @@ class PustakBook extends HTMLElement {
     const rawId = params.get('id');
     const status = this.field('status');
     this.dataset.state = 'lookup';
-    for (const field of ['actions', 'jacket', 'description', 'search-link', 'subject-group', 'wiki', 'why']) {
+    for (const field of ['actions', 'jacket', 'description', 'search-link', 'subject-group', 'facts', 'wiki', 'why']) {
       this.field(field).hidden = true;
     }
+    this.about = this.summary = undefined;
+    this.placeAbout();
     this.field('description').parentElement!.toggleAttribute('data-pending', true);
     for (const kind of ['cf', 'text']) {
       const list = this.field(kind).querySelector('ul')!;
@@ -103,23 +122,17 @@ class PustakBook extends HTMLElement {
       this.built = built;
       this.field('title').textContent = row.title;
       document.title = `${row.title} | Pustak`;
-      this.field('byline').textContent = byline(row, true);
-      const why = Array.from((params.get('why') ?? '').replace(/\s+/g, ' ').trim()).slice(0, 80).join('');
-      this.field('why').textContent = why;
-      this.field('why').hidden = !why;
+      // The year is in the facts block, so the byline names only the authors.
+      this.field('byline').textContent = row.authors ?? '';
+      const why = this.field('why');
+      why.textContent = pickLine(params.get('why') ?? '');
+      why.title = why.textContent;
+      why.hidden = !why.textContent;
       const genres = row.subjects.filter(term => genre.test(term));
       const tag = genres.find(term => !generic.test(term.trim())) ?? genres[0];
-      this.field('genre').textContent = tag ?? '';
-      this.field('genre').hidden = !tag;
-      this.field('subjects').replaceChildren(...row.subjects.map(subject => {
-        const chip = document.createElement('span');
-        chip.textContent = subject;
-        chip.dir = 'auto';
-        return chip;
-      }));
-      const group = this.field('subject-group');
-      group.querySelector('details')!.open = false;
-      group.hidden = !row.subjects.length;
+      this.field('genre').textContent = tag ? subjectLabel(tag) : '';
+      this.field('genre').hidden = this.field('subject-group').hidden = !tag;
+      this.showFacts(row, tag);
       this.showCover(row, true, signal);
       this.field('actions').hidden = this.field('jacket').hidden = false;
       this.dataset.state = 'ready';
@@ -193,36 +206,76 @@ class PustakBook extends HTMLElement {
     }
   }
 
+  /** First published year and up to three subjects; all subjects behind a disclosure. */
+  private showFacts(row: CatalogueRow, tag: string | undefined) {
+    const year = this.field('fact-year');
+    year.querySelector('dd')!.textContent = row.year == null ? '' : String(row.year);
+    year.hidden = row.year == null;
+    // The genre label is already under the title, so the facts show other subjects.
+    const shown = tag?.trim().toLowerCase();
+    const picked = row.subjects.filter(term => term.trim() && term.trim().toLowerCase() !== shown).slice(0, 3);
+    const subjects = this.field('fact-subjects');
+    subjects.querySelector('dd')!.replaceChildren(...chips(picked));
+    subjects.hidden = !picked.length;
+    const more = this.field<HTMLDetailsElement>('subject-more');
+    this.field('subjects').replaceChildren(...chips(row.subjects));
+    more.open = false;
+    more.hidden = row.subjects.length <= picked.length + (tag ? 1 : 0);
+    this.field('facts').hidden = year.hidden && subjects.hidden && more.hidden;
+  }
+
+  /**
+   * Show one summary block when the Wikipedia summary repeats the catalogue description,
+   * or when there is no description. That block is the Wikipedia section with its licence line,
+   * moved into the description slot. Otherwise show both.
+   */
+  private placeAbout() {
+    const section = this.field('description');
+    const wiki = this.field('wiki');
+    const slot = section.parentElement!;
+    const notes = this.querySelector('.work-notes')!;
+    const { about, summary } = this;
+    const lead = summary !== undefined && about !== undefined && (!about.text || repeats(about.text, summary));
+    const home = lead ? slot : notes;
+    if (wiki.parentElement !== home) home.append(wiki);
+    wiki.hidden = summary === undefined;
+    section.hidden = lead || about === undefined || (!about.text && !about.failed);
+  }
+
   private async description(id: number, signal: AbortSignal) {
     const section = this.field('description');
     const preview = section.querySelector('p')!;
     const disclosure = section.querySelector('details')!;
+    let text = '';
+    let failed = false;
     try {
-      const text = await lookup({ kind: 'description', id }, this.built);
-      if (signal.aborted || !text?.trim()) return;
-      preview.textContent = text.replace(/\s+/g, ' ').trim();
-      disclosure.querySelector('p')!.textContent = text;
-      disclosure.open = false;
-      section.parentElement!.removeAttribute('data-pending');
-      section.hidden = false;
-      const measure = () => {
-        if (!disclosure.open) disclosure.hidden = preview.scrollHeight <= preview.clientHeight + 1;
-      };
-      measure();
-      const observer = new ResizeObserver(measure);
-      observer.observe(preview);
-      disclosure.addEventListener('toggle', measure, { signal });
-      signal.addEventListener('abort', () => observer.disconnect(), { once: true });
-    } catch {
-      if (!signal.aborted) {
-        preview.textContent = 'The description could not load.';
-        disclosure.hidden = true;
+      text = (await lookup({ kind: 'description', id }, this.built))?.trim() ?? '';
+      if (signal.aborted) return;
+      if (text) {
+        preview.textContent = text.replace(/\s+/g, ' ');
+        disclosure.querySelector('p')!.textContent = text;
         disclosure.open = false;
-        section.hidden = false;
+        disclosure.hidden = false;
       }
-    } finally {
-      if (!signal.aborted) section.parentElement!.removeAttribute('data-pending');
+    } catch {
+      if (signal.aborted) return;
+      failed = true;
+      preview.textContent = 'The description could not load.';
+      disclosure.hidden = true;
+      disclosure.open = false;
     }
+    this.about = { text, failed };
+    section.parentElement!.removeAttribute('data-pending');
+    this.placeAbout();
+    if (!text) return;
+    const measure = () => {
+      if (!disclosure.open && !section.hidden) disclosure.hidden = preview.scrollHeight <= preview.clientHeight + 1;
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(preview);
+    disclosure.addEventListener('toggle', measure, { signal });
+    signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   }
 
   private showCover(row: CatalogueRow, local: boolean, signal: AbortSignal) {
@@ -245,8 +298,9 @@ class PustakBook extends HTMLElement {
     const { signal } = this.external;
     this.showCover(row, settings.noExternal, signal);
     const section = this.field('wiki');
-    section.hidden = true;
+    this.summary = undefined;
     section.querySelector('p')!.replaceChildren();
+    this.placeAbout();
     if (settings.noExternal || !row.wikipedia) return;
     void this.wikipedia(row.wikipedia, section, signal);
   }
@@ -267,7 +321,8 @@ class PustakBook extends HTMLElement {
       licence.href = 'https://creativecommons.org/licenses/by-sa/4.0/';
       licence.textContent = 'CC BY-SA 4.0';
       section.querySelector('p')!.replaceChildren(summary.extract, ' ', article, ' (', licence, ').');
-      section.hidden = false;
+      this.summary = summary.extract;
+      this.placeAbout();
     } catch {
       // A summary is optional.
     }
@@ -288,10 +343,12 @@ class PustakBook extends HTMLElement {
     list.toggleAttribute('data-pending', true);
     status.textContent = 'Looking for related books.';
     try {
-      const books = await lookup({
-        kind: 'related', shelf: kind, id: row.id, limit: 6, version: this.settings?.version ?? null,
+      const found = await lookup({
+        kind: 'related', shelf: kind, id: row.id, limit: candidates, version: this.settings?.version ?? null,
       }, this.built);
       if (signal.aborted) return;
+      // One book per work: editions and adaptations of this book or of a shown book are skipped.
+      const books = distinctWorks(row, found, shelfSize);
       const allowArt = this.settings?.noExternal === false;
       let remaining = books.filter(book => allowArt && book.coverId && book.coverId > 0).length;
       let loaded = 0;
@@ -332,7 +389,7 @@ class PustakBook extends HTMLElement {
         credit.textContent = byline(other);
         item.append(link, credit);
         const shared = sharedSubject(row.subjects, other.subjects);
-        const reason = kind === 'cf' ? 'Often read together' : shared ? `Shared subject: ${shared}` : '';
+        const reason = kind === 'cf' ? 'Often read together' : shared ? `Shared subject: ${subjectLabel(shared)}` : '';
         if (reason) {
           const explanation = document.createElement('span');
           explanation.className = 'related-reason';

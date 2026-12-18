@@ -1,14 +1,21 @@
 pustak-book, pustak-map { display: block; }
 pustak-book [hidden], pustak-map [hidden] { display: none !important; }
 
+/* Phones: jacket and title side by side, then facts, actions and the summary at full width. */
 .work-heading {
   display: grid;
   grid-template-columns: clamp(7rem, 31vw, 8rem) minmax(0, 1fr);
+  grid-template-areas: "jacket identity" "facts facts" "actions actions" "about about";
   gap: 1rem;
-  align-items: center;
+  align-items: start;
 }
-.work-heading:has([data-jacket][hidden]) { grid-template-columns: 1fr; }
-.work-heading .actions, .work-description { grid-column: 1 / -1; margin: 0; }
+.work-heading .jacket-slot { grid-area: jacket; }
+.work-heading .work-identity { grid-area: identity; }
+.work-heading .facts-slot { grid-area: facts; min-width: 0; }
+.work-heading .action-slot { grid-area: actions; }
+.work-heading .description-slot { grid-area: about; }
+pustak-book:not([data-state='lookup']) .facts-slot:has(> [data-facts][hidden]) { display: none; }
+.work-heading .actions, .work-description { margin: 0; }
 .work-heading .actions { flex-wrap: wrap; }
 .work-heading .actions button { min-height: 44px; }
 .work-identity { min-width: 0; overflow-wrap: anywhere; }
@@ -18,15 +25,17 @@ pustak-book [hidden], pustak-map [hidden] { display: none !important; }
   line-height: 1.06;
 }
 .work-identity [data-byline] { margin: .65rem 0 0; color: var(--muted); }
-.work-identity [data-why] { margin: .4rem 0 0; color: var(--accent); }
-.work-subjects {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: .75rem;
-  margin-top: .4rem;
+.work-identity [data-byline]:empty { display: none; }
+.work-identity [data-why] {
+  margin: .4rem 0 0;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+.work-subjects { margin-top: .5rem; }
 .work-identity [data-genre] {
+  width: fit-content;
   margin: 0;
   max-width: 100%;
   padding: .2rem .55rem;
@@ -34,11 +43,29 @@ pustak-book [hidden], pustak-map [hidden] { display: none !important; }
   background: var(--sage);
   font-size: var(--small);
 }
-.work-subjects .subjects { flex: 1 1 7rem; min-width: 0; }
-.work-subjects summary { width: fit-content; }
+.work-facts { overflow-wrap: anywhere; }
+.work-facts dl { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin: 0; }
+.work-facts dl > div { min-width: 0; }
+.work-facts dt { color: var(--muted); font-size: var(--small); }
+.work-facts dd { margin: .15rem 0 0; }
+.work-facts [data-fact-subjects] dd, .work-facts [data-subjects] {
+  display: flex; flex-wrap: wrap; gap: .4rem; margin: .3rem 0 0;
+}
+.work-facts dd span, .work-facts [data-subjects] span {
+  max-width: 100%;
+  padding: .15rem .5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--jacket);
+  background: var(--card);
+  font-size: var(--small);
+}
+.work-facts .subjects { margin-top: .25rem; }
+.work-facts .subjects summary { width: fit-content; }
+.work-facts .subjects p { margin-bottom: .5rem; }
 .work-description { width: 100%; min-width: 0; max-width: 65ch; overflow-wrap: anywhere; }
-.work-description h2 { margin-block: 0 .4rem; }
-.work-description p { margin: 0; }
+.work-description h2, .description-slot .work-wiki h2 { margin-block: 0 .4rem; }
+.work-description p, .description-slot .work-wiki p { margin: 0; }
+.description-slot .work-wiki { overflow-wrap: anywhere; }
 .work-description .description-preview {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -49,19 +76,11 @@ pustak-book [hidden], pustak-map [hidden] { display: none !important; }
 .work-description:has(details[open]) .description-preview,
 .work-description details:not([open]) .less, .work-description details[open] .more { display: none; }
 .work-notes { max-width: var(--measure); margin-block: 1.5rem; }
-.work-notes:has([data-wiki][hidden]) { display: none; }
+.work-notes:not(:has([data-wiki]:not([hidden]))) { display: none; }
 .work-notes section { margin-block: 1.2rem; }
-.work-description summary, .work-subjects summary, pustak-map summary, .prose details summary {
+.work-description summary, .work-facts summary, pustak-map summary, .prose details summary {
   min-height: 44px;
   align-content: center;
-}
-.work-subjects [data-subjects] { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0; }
-.work-subjects [data-subjects] span {
-  max-width: 100%;
-  background: var(--card);
-  border: 1px solid var(--line);
-  padding: .15rem .5rem;
-  border-radius: var(--jacket);
 }
 .book-page [data-cf], .book-page [data-text] {
   border-top: 1px solid var(--line);
@@ -97,13 +116,22 @@ pustak-book [hidden], pustak-map [hidden] { display: none !important; }
 @media (min-width: 45rem) {
   .work-heading {
     grid-template-columns: clamp(11rem, 19vw, 15rem) minmax(0, 65ch);
-    grid-template-rows: auto auto 1fr;
+    grid-template-rows: auto auto auto 1fr;
+    grid-template-areas: "jacket identity" "jacket facts" "jacket actions" "jacket about";
     column-gap: 2rem;
-    align-items: start;
   }
-  .work-heading [data-jacket] { grid-row: 1 / 4; }
-  .work-heading .actions, .work-description { grid-column: 2; }
   .related-list li { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: baseline; }
+}
+/* Wide screens: the facts use the space to the right of the title and the summary. */
+@media (min-width: 72rem) {
+  .work-heading {
+    grid-template-columns: clamp(11rem, 19vw, 15rem) minmax(0, 65ch) minmax(12rem, 20rem);
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas: "jacket identity facts" "jacket actions facts" "jacket about facts";
+  }
+  .work-facts { padding-inline-start: 1.25rem; border-inline-start: 1px solid var(--line); }
+  .work-facts dl { flex-direction: column; gap: 1rem; }
+  .book-page .work-heading .facts-slot .book-placeholder { height: calc(5lh + 1rem); }
 }
 
 pustak-map { margin-top: 1rem; }

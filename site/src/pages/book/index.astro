@@ -20,13 +20,22 @@ const available = existsSync(resolve('public/models/manifest.json'));
           <p data-byline dir="auto"></p>
           <p data-why dir="auto" hidden></p>
           <div class="work-subjects" data-subject-group hidden>
-            <p data-genre hidden></p>
-            <details class="subjects">
-              <summary>All subjects</summary>
-              <p data-subjects class="muted"></p>
-            </details>
+            <p data-genre dir="auto" hidden></p>
           </div>
           <div class="byline-placeholder book-placeholder" aria-hidden="true"></div>
+        </div>
+        <div class="facts-slot">
+          <div class="book-placeholder" aria-hidden="true"></div>
+          <div class="work-facts" data-facts hidden>
+            <dl>
+              <div data-fact-year><dt>First published</dt><dd></dd></div>
+              <div data-fact-subjects><dt>Subjects</dt><dd></dd></div>
+            </dl>
+            <details class="subjects" data-subject-more>
+              <summary>All subjects</summary>
+              <p data-subjects></p>
+            </details>
+          </div>
         </div>
         <div class="action-slot">
           <div class="book-placeholder" aria-hidden="true"></div>
@@ -51,7 +60,7 @@ const available = existsSync(resolve('public/models/manifest.json'));
       <a class="button" data-search-link href="/#book-search">Search books</a>
       <div data-details>
         <div class="work-notes">
-          <section data-wiki hidden><h2>From Wikipedia</h2><p></p></section>
+          <section class="work-wiki" data-wiki hidden><h2>From Wikipedia</h2><p dir="auto"></p></section>
         </div>
         <section data-cf>
           <h2>Readers also loved</h2>
@@ -68,14 +77,9 @@ const available = existsSync(resolve('public/models/manifest.json'));
   </pustak-book>
 </Base>
 <style is:global>
-  .book-page .work-heading:has(.jacket-slot) {
-    grid-template-columns: clamp(7rem, 31vw, 8rem) minmax(0, 1fr);
-    align-items: start;
-  }
   .book-page .jacket-slot { aspect-ratio: 2 / 3; }
   .book-page .jacket-slot > * { width: 100%; height: 100%; }
   .book-page .jacket-slot img { width: 100%; height: 100%; aspect-ratio: 2 / 3; object-fit: contain; }
-  .book-page .action-slot, .book-page .description-slot { grid-column: 1 / -1; }
   .book-page .action-slot { min-height: 44px; }
   .book-page .description-slot {
     min-height: calc(4lh + 2.5rem + 44px); max-width: 65ch; width: 100%;
@@ -84,9 +88,10 @@ const available = existsSync(resolve('public/models/manifest.json'));
     display: block; border-radius: var(--jacket); background: var(--sage);
   }
   .book-page .byline-placeholder { width: 85%; height: 2lh; margin-top: .65rem; }
+  .book-page .facts-slot .book-placeholder { width: min(16rem, 100%); height: calc(2lh + .5rem); }
   .book-page .action-slot .book-placeholder { width: min(18rem, 100%); height: 44px; }
   .book-page .description-slot .book-placeholder { height: calc(4lh + 2.5rem); }
-  pustak-book:not([data-state='lookup']) :is(.jacket-slot, .work-identity, .action-slot) > .book-placeholder,
+  pustak-book:not([data-state='lookup']) :is(.jacket-slot, .work-identity, .facts-slot, .action-slot) > .book-placeholder,
   .book-page .description-slot:not([data-pending]) > .book-placeholder { display: none; }
   .book-page [data-details] > section { min-height: calc(10rem + clamp(14rem, 66vw, 21rem)); }
   .book-page ul[data-pending]::before {
@@ -97,20 +102,13 @@ const available = existsSync(resolve('public/models/manifest.json'));
     min-height: 1lh; margin-block: .4rem;
   }
   pustak-book[data-state='lookup'] [data-search-link] { display: none; }
-  pustak-book[data-state='empty'] :is(.jacket-slot, .action-slot, .description-slot, [data-details]) {
+  pustak-book[data-state='empty'] :is(.jacket-slot, .facts-slot, .action-slot, .description-slot, [data-details]) {
     display: none;
   }
   pustak-book[data-state='empty'] .work-heading { display: block; }
-  @media (min-width: 45rem) {
-    .book-page .work-heading:has(.jacket-slot) {
-      grid-template-columns: clamp(11rem, 19vw, 15rem) minmax(0, 65ch);
-    }
-    .book-page .jacket-slot { grid-row: 1 / 4; }
-    .book-page .action-slot, .book-page .description-slot { grid-column: 2; }
-  }
   @media (scripting: none) {
     pustak-book[data-state] .work-heading { display: block; }
-    pustak-book[data-state] :is(.jacket-slot, .action-slot, .description-slot, [data-details], .book-placeholder) {
+    pustak-book[data-state] :is(.jacket-slot, .facts-slot, .action-slot, .description-slot, [data-details], .book-placeholder) {
       display: none;
     }
     pustak-book[data-state] [data-search-link] { display: inline-flex; }
