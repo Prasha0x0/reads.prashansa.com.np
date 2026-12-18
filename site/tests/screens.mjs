@@ -210,16 +210,16 @@ async function review(page, baseURL, flows, out, metadata, shots) {
     await record(homePair('why', 'Home with the first pick explanation open.'), {
       prerequisite: unavailable,
       prepare: async () => {
-        const summary = page.locator(cards).locator('summary')
-          .filter({ hasText: /why this pick/i }).first();
-        await summary.click();
-        if (!await summary.evaluate(node => node.closest('details')?.open)) {
-          throw new Error('The pick explanation did not open.');
-        }
+        await page.locator(cards).getByRole('button', { name: /why this pick/i }).first().click();
+        await page.getByRole('dialog').first().waitFor({ state: 'visible', timeout: 10_000 });
       },
     });
     await record(homePair('gems', 'Home after moving Hidden gems to its maximum.'), {
-      prerequisite: unavailable, prepare: () => moveSlider(page),
+      prerequisite: unavailable,
+      prepare: async () => {
+        if (await page.getByRole('dialog').first().isVisible()) await page.keyboard.press('Escape');
+        await moveSlider(page);
+      },
     });
     await record([{ flow: 'book-first-pick', description: 'Book linked by the first imported pick.' }], {
       url: firstBook,
