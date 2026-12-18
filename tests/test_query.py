@@ -93,6 +93,14 @@ def test_distil_static_prunes_saved_bpe(tmp_path: Path, monkeypatch: pytest.Monk
     texts = ["abc", "abc bc", "bc", "A B", "क", "<added>"]
     pl.DataFrame({"title": texts}).write_parquet(tmp_path / "catalogue.parquet")
     monkeypatch.setattr(query, "work_text", lambda row: row["title"])
+    # The alignment step encodes calibration texts with the sentence teacher: use a fixed stand-in.
+    monkeypatch.setattr("pustak.encoder._load_model", lambda directory: None)
+
+    def teacher_encode(teacher, batch, dim):
+        rows = np.array([[len(t) + 1.0, t.count("a") + 0.5, t.count("b") + 0.25] for t in batch])
+        return (rows / np.linalg.norm(rows, axis=1, keepdims=True))[:, :dim].astype("f4")
+
+    monkeypatch.setattr(query, "_teacher_encode", teacher_encode)
     out = tmp_path / "pruned"
     budget = len(table) - 1
     stats = query.distil_static("fixture", budget, 3, out)
@@ -111,14 +119,18 @@ def test_distil_static_prunes_saved_bpe(tmp_path: Path, monkeypatch: pytest.Monk
     original = json.loads(base.to_str())
     for key in ("pre_tokenizer", "decoder", "normalizer"):
         assert saved[key] == original[key]
-    assert saved["model"]["merges"] == original["model"]["merges"][-1:]
-    assert tok.token_to_id("ab") is None
+    # Every kept merge stays reachable: its parts and its result are in the pruned vocabulary.
+    kept_vocab = saved["model"]["vocab"]
+    assert saved["model"]["merges"]
+    for left, right in saved["model"]["merges"]:
+        assert {left, right, left + right} <= set(kept_vocab)
+    assert [m for m in saved["model"]["merges"] if m not in original["model"]["merges"]] == []
     assert tok.token_to_id("abc") is not None
     assert tok.token_to_id("[UNK]") == 0
     assert tok.token_to_id("[CLS]") == 1
     assert tok.encode("abc").ids[0] == 1
     assert tok.encode("[CLS]", add_special_tokens=False).ids == [1]
-    assert tok.encode("abc", add_special_tokens=False).tokens == ["▁", "a", "bc"]
+    assert "".join(tok.encode("abc", add_special_tokens=False).tokens) == "▁abc"
     assert tok.encode("A B", add_special_tokens=False).tokens == ["▁", "<0x41>", "▁", "<0x42>"]
     for encoding in tok.encode_batch(texts):
         assert encoding.ids and all(0 <= i < budget for i in encoding.ids)
@@ -133,20 +145,16 @@ def test_distil_static_prunes_saved_bpe(tmp_path: Path, monkeypatch: pytest.Monk
     assert (site / files["emb"]).read_bytes() == packed["embeddings"].tobytes()
     assert (site / files["scale"]).read_bytes() == packed["scale"].astype("<f2").tobytes()
     ids = [base.token_to_id(tok.id_to_token(i)) for i in range(budget)]
-    expected_rows = table[ids, :3]
-    scales = np.max(np.abs(expected_rows), axis=1) / 127
-    np.testing.assert_array_equal(packed["embeddings"], np.rint(expected_rows / scales[:, None]))
-    np.testing.assert_array_equal(packed["scale"], scales.astype(np.float16))
+    # Rows are aligned to the teacher before int8 quantisation: each nonzero row uses its full range.
+    rows = packed["embeddings"].astype(np.int16)
+    assert rows.shape == (budget, 3)
+    assert set(np.abs(rows).max(axis=1)) <= {0, 127}
+    assert np.all(np.isfinite(packed["scale"].astype(np.float32)))
     np.testing.assert_array_equal(packed["weights"], weights[ids].astype(np.float16))
-
-    originals = []
-    for encoding in base.encode_batch(texts, add_special_tokens=False):
-        rows = encoding.ids
-        vector = (table[rows, :3] * weights[rows, None]).mean(axis=0)
-        originals.append(vector / np.linalg.norm(vector))
-    cosine = np.sum(encode_static(out, texts) * originals, axis=1).mean()
-    assert stats["mean_cosine_vs_unpruned"] == pytest.approx(cosine, abs=1e-6)
-    assert stats["mean_cosine_vs_unpruned"] > 0.9
+    assert np.allclose(np.linalg.norm(encode_static(out, texts), axis=1), 1, atol=1e-3)
+    # Six catalogue rows leave no held-out check texts, so no verification cosines are written.
+    assert stats["check_texts"] == 0
+    assert "packed_teacher_cosine" not in stats
 
 
 @pytest.mark.parametrize("kind", ["WordPiece", "WordLevel", "Unigram"])
