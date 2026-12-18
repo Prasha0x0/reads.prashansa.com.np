@@ -190,7 +190,10 @@ def _site(pub: Publication, e: board.Evidence) -> None:
                 if field_name in units and not isinstance(value, str):
                     alias, scale = units[field_name]
                     pub.put("budget." + alias, f"{value / scale:.1f}", [run])
-                alias = {"file_count": "files", "dist_bytes": "total_bytes"}.get(field_name)
+                alias = {
+                    "file_count": "files", "files": "files",
+                    "dist_bytes": "total_bytes", "bytes": "total_bytes",
+                }.get(field_name)
                 if alias:
                     pub.put("budget." + alias, _format(alias, value), [run])
             elif model == "reference":
@@ -198,6 +201,10 @@ def _site(pub: Publication, e: board.Evidence) -> None:
                 pub.values["run:reference"] = run["id"]
             else:
                 names = ["site." + key]
+                # The shell and font weights of the budget come from the S1 browser measurement.
+                weights = {"s1.html_css_js_bytes": "shell_kib", "s1.font_bytes": "fonts_kib"}
+                if key in weights and not isinstance(value, str):
+                    pub.put("budget." + weights[key], f"{value / 1024:.1f}", [run])
                 if "." in key:
                     pub.values["run:site." + key.split(".")[0]] = run["id"]
                 if key == "s8.first_load_bytes":

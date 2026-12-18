@@ -52,7 +52,7 @@ def _model(path: Path, root: Path, size: int, problems: list[str]) -> None:
 
 def _inspect(dist: Path, wrangler: Path, models: Path) -> tuple[list[str], dict]:
     problems = []
-    count = total = maximum = 0
+    count = total = maximum = part = 0
     if not dist.is_dir():
         problems.append(f"Missing dist directory {dist}")
     for path in sorted(dist.rglob("*")):
@@ -65,6 +65,8 @@ def _inspect(dist: Path, wrangler: Path, models: Path) -> tuple[list[str], dict]
                 problems.append(f"{path} reaches the 25 MiB limit ({size} bytes)")
             if path.is_relative_to(dist / "models"):
                 _model(path, dist / "models", size, problems)
+                if path.name != "manifest.json":
+                    part = max(part, size)
     if models.resolve() != (dist / "models").resolve():
         for path in sorted(models.rglob("*")):
             if path.is_file():
@@ -94,7 +96,7 @@ def _inspect(dist: Path, wrangler: Path, models: Path) -> tuple[list[str], dict]
         problems.append(f"Cannot check the Git index: {exc}")
     return problems, {
         "s5.ok": not problems, "s5.problems": problems, "s5.files": count,
-        "s5.bytes": total, "s5.max_file_bytes": maximum,
+        "s5.bytes": total, "s5.max_file_bytes": maximum, "s5.max_model_part_bytes": part,
     }
 
 
