@@ -1,5 +1,5 @@
 accept = ["200", "206", "429"]
-exclude-loopback = true
+exclude_loopback = true
 exclude = [
   '^https?://localhost(?::[0-9]+)?(?:[/?#]|$)',
   '^https?://colab\.research\.google\.com(?:[/?#]|$)',
