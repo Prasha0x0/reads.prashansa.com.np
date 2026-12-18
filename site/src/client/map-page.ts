@@ -1,9 +1,10 @@
 import type { Profile, Settings, Version } from '../lib/types.ts';
 import type { MapReply } from '../workers/map-data.ts';
+import { subjectLabel } from '../lib/book-display.ts';
 import { loadProfile, loadSettings } from '../lib/profile.ts';
 import { fetchVerified, loadManifest } from '../lib/manifest.ts';
 import { lookup } from './catalogue.ts';
-import { cleanLabel, placeLabels, type Cluster } from '../components/map/labels.ts';
+import { placeLabels, type Cluster } from '../components/map/labels.ts';
 import { extent, toScreen, type View } from '../components/map/picking.ts';
 
 type RendererModule = typeof import('../components/map/renderer.ts');
@@ -12,6 +13,14 @@ declare global {
   interface Window {
     __pustakMap?: { count: number; highlighted: number };
   }
+}
+
+function displayCluster(cluster: Cluster): Cluster {
+  return {
+    ...cluster,
+    label: subjectLabel(cluster.label) || `Cluster ${cluster.id + 1}`,
+    terms: [...new Set([cluster.label, ...(cluster.terms ?? [])].filter(Boolean))],
+  };
 }
 
 function representatives(points: Uint16Array, clusters: Map<number, Cluster>) {
@@ -202,7 +211,7 @@ class PustakMap extends HTMLElement {
       void fetchVerified(labels).then(bytes => {
         if (session.signal.aborted || staticOnly || interactive) return;
         const clusters: Cluster[] = JSON.parse(new TextDecoder().decode(bytes));
-        const position = placeLabels(layer, clusters, id => {
+        const position = placeLabels(layer, clusters.map(displayCluster), id => {
           pendingCluster = id;
           activate();
         });
@@ -316,6 +325,7 @@ class PustakMap extends HTMLElement {
       const subject = document.createElement('strong');
       subject.dir = 'auto';
       subject.textContent = cluster.label;
+      subject.title = cluster.terms?.join(' · ') ?? cluster.label;
       const count = document.createElement('p');
       count.textContent = `${cluster.count.toLocaleString()} ${cluster.count === 1 ? 'book' : 'books'}`;
       detail.replaceChildren(subject, count);
@@ -324,7 +334,7 @@ class PustakMap extends HTMLElement {
       this.renderer?.fly(selected);
       try {
         const { built } = await loadManifest();
-        const rows = await lookup({ kind: 'rows', ids }, built);
+        const rows = await lookup({ kind: 'rows', ids }, this.renderer ? undefined : undefined);
         if (session.signal.aborted || request !== token) return;
         const titles = document.createElement('ul');
         titles.setAttribute('aria-label', 'Representative titles');
@@ -412,19 +422,17 @@ class PustakMap extends HTMLElement {
         }
       } else if (message.type === 'layout') {
         points = message.points;
-        for (const cluster of message.clusters) {
-          cluster.label = cleanLabel(cluster.label) || `Cluster ${cluster.id + 1}`;
-          clusters.set(cluster.id, cluster);
-        }
+        for (const cluster of message.clusters) clusters.set(cluster.id, displayCluster(cluster));
         const nearest = representatives(points, clusters);
         const zoomTo = (id: number) => {
           const cluster = clusters.get(id);
           if (cluster) void selectCluster(cluster, nearest.get(id)?.map(book => book.id) ?? []);
         };
-        for (const cluster of message.clusters) {
+        for (const cluster of clusters.values()) {
           const item = document.createElement('li');
           const button = document.createElement('button');
           button.type = 'button';
+          button.title = cluster.terms?.join(' · ') ?? cluster.label;
           const swatch = document.createElement('i');
           swatch.setAttribute('aria-hidden', 'true');
           const i = cluster.id % paperColors.length;
@@ -439,7 +447,7 @@ class PustakMap extends HTMLElement {
         const focused = layer.contains(document.activeElement)
           ? (document.activeElement as HTMLElement).dataset.cluster : undefined;
         if (focused !== undefined) canvas.focus({ preventScroll: true });
-        const labels = placeLabels(layer, message.clusters, zoomTo);
+        const labels = placeLabels(layer, [...clusters.values()], zoomTo);
         let drawn = false;
         const drawMap = () => {
           this.renderer?.destroy();

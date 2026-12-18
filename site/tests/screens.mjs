@@ -55,23 +55,37 @@ export async function importPicks(page) {
   }
 }
 
+async function waitForImages(page, fullPage) {
+  await page.waitForFunction(full => [...document.images].every(img => {
+    const bounds = img.getBoundingClientRect();
+    if (!bounds.width || !bounds.height || bounds.right <= 0 || bounds.left >= innerWidth ||
+        getComputedStyle(img).visibility === 'hidden') return true;
+    if (!full && (bounds.bottom <= 0 || bounds.top >= innerHeight)) return true;
+    return !img.hasAttribute('data-cover-pending') && img.complete && img.naturalWidth > 0;
+  }), fullPage, { timeout: 30_000 });
+}
+
 export async function capture(page, fullPage = false) {
-  // Allow visible cover requests and font swaps to finish, even on a long picks page.
-  await page.evaluate(async () => {
-    const images = [...document.images].filter(image => {
-      const bounds = image.getBoundingClientRect();
-      return bounds.bottom > 0 && bounds.top < innerHeight && bounds.width > 0;
-    });
-    let timer;
-    try {
-      await Promise.race([
-        Promise.allSettled([document.fonts.ready, ...images.map(image => image.decode())]),
-        new Promise(resolve => { timer = setTimeout(resolve, 5_000); }),
-      ]);
-    } finally {
-      clearTimeout(timer);
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  if (fullPage) {
+    const step = Math.max(1, Math.floor(page.viewportSize().height * 0.75));
+    let top = 0;
+    let returning = false;
+    while (true) {
+      const position = await page.evaluate(async y => {
+        window.scrollTo({ top: y, behavior: 'instant' });
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return { top: scrollY, bottom: document.scrollingElement.scrollHeight - innerHeight };
+      }, top);
+      await waitForImages(page, false);
+      if (position.top >= position.bottom - 1) returning = true;
+      if (returning && position.top <= 0) break;
+      top = returning ? Math.max(0, position.top - step) : Math.min(position.bottom, position.top + step);
     }
-  });
+  }
+  await page.waitForLoadState('networkidle');
+  await waitForImages(page, fullPage);
   return page.screenshot({
     type: 'png', fullPage, scale: 'device', animations: 'disabled', caret: 'hide', timeout: 60_000,
   });
@@ -85,17 +99,19 @@ function homePair(flow, description) {
 }
 
 async function moveSlider(page) {
-  const before = await page.locator(cards).evaluateAll(nodes => nodes.map(node => node.dataset.id));
   const gems = page.locator('#gems');
   if (!(await gems.isVisible())) await page.getByRole('button', { name: 'Adjust picks' }).click();
-  await gems.press('End');
-  await page.waitForFunction(({ cards, before }) => {
-    const output = document.querySelector('output[for="gems"]');
-    const picks = document.querySelector('pustak-picks[data-pass="2"]');
-    const after = [...(picks?.querySelectorAll(cards) ?? [])].map(node => node.dataset.id);
-    // The order changes only when the release has a positive gems weight; wait for the refresh.
-    return output?.textContent.trim() === '100%' && after.length > 0 && before.length > 0;
-  }, { cards, before }, { timeout: 30_000 });
+  const first = await page.locator(cards).first().elementHandle();
+  try {
+    await gems.press('End');
+    await page.waitForFunction(previous => {
+      const output = document.querySelector('output[for="gems"]');
+      const current = document.querySelector('pustak-picks[data-pass="2"] .picks-grid article');
+      return output?.textContent.trim() === '100%' && current && !previous.isConnected;
+    }, first, { timeout: 30_000 });
+  } finally {
+    await first.dispose();
+  }
 }
 
 async function searchVibe(page) {
@@ -251,6 +267,7 @@ async function review(page, baseURL, flows, out, metadata, shots) {
     ['about', '/about/', 200, 'About Pustak and its data.'],
     ['404', '/missing-page-for-design-review/', 404, 'The not-found page for an unknown address.'],
   ]) {
+    await record([{ flow: 'vibe', description: `Vibe search results for "${query}".` }].slice(0, 0));
     await record([{ flow, description }], { url, status, prepare: heading });
   }
   if (flows === 'all') {

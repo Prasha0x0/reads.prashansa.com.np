@@ -1,10 +1,10 @@
-import { displaySubjects, neighbourShelves, pickLine, repeats, subjectLabel } from '../lib/book-display.ts';
+import { displaySubjects, neighbourShelves, pickLine, previewOrder, repeats, subjectLabel } from '../lib/book-display.ts';
 import { coverColour, coverUrl, typographicCover } from '../lib/cover.ts';
 import { loadManifest } from '../lib/manifest.ts';
 import { loadProfile } from '../lib/profile.ts';
 import type { CatalogueRow, Profile, Settings, Shelf } from '../lib/types.ts';
 import { bookLink, lookup } from './catalogue.ts';
-import { getSettings, setBookShelf } from './store.ts';
+import { getSettings, profile, setBookShelf } from './store.ts';
 
 const kinds = ['cf', 'text'] as const;
 type Kind = typeof kinds[number];
@@ -355,20 +355,22 @@ class PustakBook extends HTMLElement {
       pending = kinds.filter(kind => !failed.has(kind) && shelves[kind].length < shelfSize &&
         ranked[kind].length === limit);
       if (!pending.length) {
-        for (const kind of kinds) this.showKind(row, kind, shelves[kind], failed.has(kind), signal);
+        const library = new Map(profile.books.map(book => [book.id, book.shelf]));
+        for (const kind of kinds) this.showKind(row, kind, shelves[kind], library, failed.has(kind), signal);
         return;
       }
       limit *= 2;
     }
   }
 
-  private showKind(row: CatalogueRow, kind: Kind, books: CatalogueRow[], failed: boolean, signal: AbortSignal) {
+  private showKind(row: CatalogueRow, kind: Kind, books: CatalogueRow[], library: ReadonlyMap<number, Shelf>,
+    failed: boolean, signal: AbortSignal) {
     const section = this.field(kind);
     const list = section.querySelector('ul')!;
     const status = section.querySelector('[role="status"]')!;
     const showCovers = this.settings?.noExternal === false && books.some(book => (book.coverId ?? 0) > 0);
     list.className = showCovers ? 'cover-grid related-covers' : 'related-list';
-    for (const other of books) {
+    for (const other of previewOrder(books, library)) {
       const item = document.createElement('li');
       item.dataset.work = other.work;
       const link = bookLink(other);
@@ -396,6 +398,14 @@ class PustakBook extends HTMLElement {
       credit.dir = 'auto';
       credit.textContent = byline(other);
       item.append(link, credit);
+      const shelf = library.get(other.id);
+      if (shelf) {
+        const marker = document.createElement('span');
+        marker.className = 'related-credit';
+        marker.textContent = shelf === 'read' ? 'Read' : shelf === 'to_read' ? 'Want to read' :
+          shelf === 'dnf' ? 'Did not finish' : shelf.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
+        item.append(marker);
+      }
       const shared = sharedSubject(row.subjects, other.subjects);
       const label = shared && subjectLabel(shared);
       const reason = kind === 'cf' ? 'Often read together' : label ? `Shared subject: ${label}` : '';
