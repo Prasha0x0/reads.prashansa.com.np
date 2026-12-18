@@ -377,7 +377,9 @@ async function lighthouseScores(baseURL, id, runs, add) {
   const directory = await mkdtemp(join(tmpdir(), 'pustak-lighthouse-'));
   let context;
   try {
+    // Full Chromium in the new headless mode, as the Lighthouse CLI uses (not the headless shell).
     context = await chromium.launchPersistentContext(directory, {
+      channel: 'chromium',
       args: ['--remote-debugging-port=0', '--no-sandbox'],
     });
     const portFile = await readFile(join(directory, 'DevToolsActivePort'), 'utf8');
