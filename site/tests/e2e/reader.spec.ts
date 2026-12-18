@@ -19,23 +19,24 @@ const edition: ReaderBook = {
     uncopyright: [{ t: 'p', runs: [{ s: 'Rights of the contributors.' }] }],
   },
 };
-const body = JSON.stringify(edition);
-const sha256 = createHash('sha256').update(body).digest('hex');
-const record = {
-  path: `shared/reader/book.${sha256.slice(0, 10)}.json`,
-  bytes: Buffer.byteLength(body), sha256, title: edition.title, words: 420,
-};
-const manifest = {
-  schema: 1, built: 'reader-fixture', catalogue: { n: 1, files: [] },
-  versions: { open: { default: true, files: {} } },
-  reader: { schema: 1, books: { [work]: record }, runs: ['fixture'] },
-};
 
-async function fixture(context: BrowserContext, corrupt = false) {
+async function fixture(context: BrowserContext, corrupt = false, book = edition) {
+  const body = JSON.stringify(book);
+  const sha256 = createHash('sha256').update(body).digest('hex');
+  const record = {
+    path: `shared/reader/book.${sha256.slice(0, 10)}.json`,
+    bytes: Buffer.byteLength(body), sha256, title: book.title, words: 420,
+  };
+  const manifest = {
+    schema: 1, built: 'reader-fixture', catalogue: { n: 1, files: [] },
+    versions: { open: { default: true, files: {} } },
+    reader: { schema: 1, books: { [work]: record }, runs: ['fixture'] },
+  };
   await context.route('**/models/manifest.json', route => route.fulfill({ json: manifest }));
   await context.route(`**/models/${record.path}`, route => route.fulfill({
     contentType: 'application/json', body: corrupt ? body.replace('Arrival', 'Rivals!') : body,
   }));
+  return { record, manifest };
 }
 
 async function publishedEdition(request: APIRequestContext) {
@@ -45,7 +46,7 @@ async function publishedEdition(request: APIRequestContext) {
   expect(response.ok()).toBeTruthy();
   const manifest: Manifest = await response.json();
   const books = Object.entries(manifest.reader?.books ?? {});
-  test.skip(!books.length, 'The public/models release contains no Standard Ebooks reader edition.');
+  test.skip(!books.length, 'The public/models release contains no reader edition.');
   return books[0];
 }
 
@@ -57,6 +58,8 @@ test.describe('reader fixture', () => {
     await page.setViewportSize({ width: 360, height: 700 });
     await page.goto(`/read/#w=${work}`);
     await expect(page.getByRole('heading', { name: 'Departure' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Text from Standard Ebooks' }))
+      .toHaveAttribute('href', edition.source.url);
     await expect(page.locator('.edition-prose')).toHaveCSS('font-size', '17px');
     await page.getByLabel('Text size').selectOption('large');
     await expect(page.locator('.edition-prose')).toHaveCSS('font-size', '20px');
@@ -82,8 +85,36 @@ test.describe('reader fixture', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 
+  test('front matter is reachable from Contents', async ({ context, page }) => {
+    const dedication = { ...edition.chapters[0], id: 'front-matter-dedication', title: 'Dedication' };
+    await fixture(context, false, { ...edition, chapters: [...edition.chapters, dedication] });
+    await page.goto(`/read/#w=${work}`);
+    await expect(page.locator('#reader-heading')).toHaveText('Departure');
+    await page.locator('#reader-contents summary').click();
+    await page.getByRole('list', { name: 'Front matter' }).getByRole('button', { name: 'Dedication' }).click();
+    await expect(page.locator('#reader-heading')).toHaveText('Dedication');
+    await expect(page.locator('#reader-status')).toContainText('Chapter 3 of 3');
+  });
+
+  test('Gutenberg story links and edition credit', async ({ context, page }) => {
+    const source = {
+      name: 'Project Gutenberg' as const, url: 'https://www.gutenberg.org/ebooks/21', ebook: 21,
+      license: 'Public domain in the United States. Readers outside the United States should check the law of their country.',
+    };
+    await fixture(context, false, { ...edition, source });
+    await page.goto(`/read/#w=${work}`);
+    await expect(page.locator('#reader-heading')).toHaveText('Departure');
+    await expect(page.getByRole('link', { name: 'Text from Project Gutenberg' }))
+      .toHaveAttribute('href', source.url);
+    await page.locator('#reader-contents summary').click();
+    await page.getByRole('button', { name: 'Arrival' }).click();
+    await expect(page.locator('#reader-heading')).toHaveText('Arrival');
+    await page.getByRole('button', { name: 'Previous chapter' }).click();
+    await expect(page.locator('#reader-heading')).toHaveText('Departure');
+  });
+
   test('equal-length corrupt response is rejected and never stored', async ({ context, page }) => {
-    await fixture(context, true);
+    const { record } = await fixture(context, true);
     await page.goto(`/read/#w=${work}`);
     await expect(page.locator('#reader-status')).toContainText('could not be verified');
     await expect(page.getByRole('link', { name: 'Back to book details' })).toHaveAttribute('href', `/book/?w=${work}`);
@@ -92,7 +123,7 @@ test.describe('reader fixture', () => {
   });
 
   test('missing reader and unknown work give recovery links', async ({ context, page }) => {
-    await fixture(context);
+    const { manifest } = await fixture(context);
     await page.goto('/read/#w=OL999W');
     await expect(page.locator('#reader-status')).toContainText('No reader edition');
     await expect(page.locator('#reader-back')).toHaveAttribute('href', '/book/?w=OL999W');
@@ -105,15 +136,15 @@ test.describe('reader fixture', () => {
   });
 });
 
-test('published book offers Read without fetching the edition until opened', async ({ page, request }) => {
+test('published book links to its reader without fetching the edition until opened', async ({ page, request }) => {
   const [key, selected] = await publishedEdition(request);
   const downloads: string[] = [];
   page.on('request', req => {
     if (req.url().includes('/models/shared/reader/')) downloads.push(req.url());
   });
   await page.goto(`/book/?w=${key}`);
-  const read = page.getByRole('link', { name: 'Read', exact: true });
-  await expect(read).toHaveAttribute('href', `/read/#w=${key}`);
+  const read = page.getByRole('link').and(page.locator(`[href="/read/#w=${key}"]`));
+  await expect(read).toBeVisible();
   await read.hover();
   expect(downloads).toEqual([]);
   await read.click();

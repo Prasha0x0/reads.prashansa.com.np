@@ -62,9 +62,9 @@ test('only the starter card with a reader edition offers Read', async ({ context
   await expect(cards).toHaveCount(2);
   const selected = cards.filter({ has: page.getByRole('link', { name: title, exact: true }) });
   const other = cards.filter({ has: page.getByRole('link', { name: 'A Second Journey', exact: true }) });
-  const read = selected.getByRole('link', { name: `Read ${title}`, exact: true });
+  const read = selected.getByRole('link', { name: `Read ${title} online`, exact: true });
   await expect(read).toHaveAttribute('href', `/read/#w=${work}`);
-  await expect(read).toHaveText('Read');
+  await expect(read).toHaveText('Read online');
   await expect(other).toHaveCount(1);
   await expect(other.locator('a[href^="/read/"]')).toHaveCount(0);
   await expect(shelf.locator('a[href^="/read/"]')).toHaveCount(1);

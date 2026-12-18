@@ -1,4 +1,21 @@
-// Display rules for the book page and map.
+type BookTitles = {
+  title?: string | null;
+  displayTitle?: string | null;
+  titleEn?: string | null;
+  englishTitle?: string | null;
+};
+
+export function cardTitle(book: BookTitles): string {
+  return book.displayTitle?.trim() || book.titleEn?.trim() || book.englishTitle?.trim()
+    || book.title?.trim() || 'Untitled book';
+}
+
+export function formatYear(year: number | null | undefined): string {
+  if (year == null) return '';
+  if (year < 0) return `c. ${-year} BC`;
+  if (year < 1000) return `c. ${year}`;
+  return String(year);
+}
 
 /** Split prose into words for the summary overlap check. */
 export function plainWords(text: string): string[] {

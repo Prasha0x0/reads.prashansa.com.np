@@ -1,3 +1,4 @@
+import { cardTitle, formatYear } from '../lib/book-display.ts';
 import { loadManifest } from '../lib/manifest.ts';
 import { lookup } from './catalogue.ts';
 import { appendReaderLink } from './reader-link.ts';
@@ -88,21 +89,24 @@ class StartingShelves extends HTMLElement {
             const item = document.createElement('li');
             const link = bookLink(book);
             if (row) {
+              const title = cardTitle(row);
               const image = document.createElement('img');
               image.alt = '';
               image.loading = index ? 'lazy' : 'eager';
               image.fetchPriority = index ? 'low' : 'auto';
               image.dataset.cover = String(row.coverId ?? '');
-              image.dataset.title = row.title;
+              image.dataset.title = title;
               image.dataset.author = row.authors;
-              const title = document.createElement('span');
-              title.className = 'cover-caption';
-              title.textContent = row.title;
-              link.replaceChildren(image, title);
+              const caption = document.createElement('span');
+              caption.className = 'cover-caption';
+              caption.textContent = title;
+              link.setAttribute('aria-label', title);
+              link.replaceChildren(image, caption);
               const author = document.createElement('span');
               author.className = 'pick-meta';
-              author.textContent = row.authors || 'Author unknown';
-              appendReaderLink(author, manifest.reader, row.work, row.title);
+              author.textContent = [row.authors || 'Author unknown', formatYear(row.year)]
+                .filter(Boolean).join(' · ');
+              appendReaderLink(author, manifest.reader, row.work, title);
               item.append(link, author);
             } else item.append(link);
             grid.append(item);

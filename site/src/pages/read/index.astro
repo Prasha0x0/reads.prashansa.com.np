@@ -1,7 +1,7 @@
 ---
 import Base from '../../layouts/Base.astro';
 ---
-<Base title="Reader" description="Read a Standard Ebooks edition and resume where you left off." noindex>
+<Base title="Reader" description="Read a public-domain edition and resume where you left off." noindex>
   <article class="edition-reader" id="edition-reader">
     <a id="reader-back" href="/book/" data-astro-prefetch="false">Back to book details</a>
     <h1 id="reader-title">Reader</h1>
@@ -24,12 +24,13 @@ import Base from '../../layouts/Base.astro';
       <section aria-labelledby="reader-heading" class="edition-prose">
         <h2 id="reader-heading" tabindex="-1"></h2>
         <div id="reader-text"></div>
-        <section id="reader-credits" aria-label="Edition credits" hidden></section>
       </section>
       <nav class="chapter-nav" aria-label="Chapter navigation">
         <button type="button" id="reader-prev">Previous chapter</button>
         <button type="button" id="reader-next">Next chapter</button>
       </nav>
+      <p id="reader-source"></p>
+      <section id="reader-credits" aria-label="Edition credits" hidden></section>
     </div>
   </article>
 </Base>
@@ -57,16 +58,19 @@ import Base from '../../layouts/Base.astro';
   .edition-tools details { max-inline-size: 100%; }
   .edition-tools ol { padding-inline-start: 1.75rem; }
   .edition-tools button { text-align: start; }
-  .edition-prose {
-    max-inline-size: 62ch; margin: 2rem auto; font-size: 17px; line-height: 1.6;
+  .edition-prose, #reader-credits {
+    max-inline-size: 65ch; margin: 2rem auto; font-size: 17px; line-height: 1.65;
   }
-  .edition-reader[data-size="large"] .edition-prose { font-size: 20px; }
-  .edition-reader[data-size="largest"] .edition-prose { font-size: 24px; }
-  .edition-prose p, .edition-prose blockquote { font-size: inherit; line-height: inherit; }
+  .edition-reader[data-size="large"] :is(.edition-prose, #reader-credits) { font-size: 20px; }
+  .edition-reader[data-size="largest"] :is(.edition-prose, #reader-credits) { font-size: 24px; }
+  .edition-reader :is(.edition-prose, #reader-credits) :is(p, blockquote) {
+    font-size: inherit; line-height: inherit; margin-block: .75em 0;
+  }
+  .edition-prose :is(h2, h3) { line-height: 1.15; margin-block-end: .5em; }
   .edition-prose blockquote {
     margin-inline: 0; padding-inline-start: 1.25em; border-inline-start: 2px solid var(--line);
   }
-  .edition-prose .small-caps { font-variant-caps: small-caps; }
+  .edition-reader .small-caps { font-variant-caps: small-caps; }
   #reader-credits { margin-block-start: 3rem; border-top: 1px solid var(--line); }
   #reader-status:empty { display: none; }
   @media (prefers-reduced-motion: reduce) {

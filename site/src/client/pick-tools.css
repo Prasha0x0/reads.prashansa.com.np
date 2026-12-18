@@ -1,6 +1,6 @@
 .facet-groups {
-  grid-column: 1 / -1;
   min-width: 0;
+  margin-block-end: .75rem;
 }
 .facet-groups fieldset {
   border: 0;
@@ -9,7 +9,19 @@
   padding: .25rem 0;
   min-width: 0;
 }
-.facet-groups legend { font-weight: 700; }
+.facet-groups form, .filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+}
+.facet-groups form label { flex-basis: 100%; }
+.facet-groups form input {
+  min-height: 44px;
+  width: min(20rem, 100%);
+  font-size: 1rem;
+}
+.facet-groups legend, .facet-groups form label { font-weight: 700; }
 .facet-groups fieldset label, .shortlist-dialog label {
   display: inline-flex;
   align-items: center;
@@ -23,14 +35,12 @@
   height: 1.1rem;
   flex: none;
 }
-.pick-tools, .pick-tools > span:has(button) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .4rem;
+.filter-chips:not(:empty) { margin-block: .5rem .75rem; }
+.filter-chips button:not(:last-child) { border-radius: 2rem; }
+.pick-tools button, .filter-chips button, .shortlist-dialog button { min-height: 44px; }
+@media (max-width: 41.99rem) {
+  .pick-tools [data-filter-count]:not([data-filtered]) { display: none; }
 }
-.pick-tools { margin-block: .75rem; }
-.pick-tools button, .shortlist-dialog button { min-height: 44px; }
 .shortlist-dialog {
   width: min(38rem, calc(100% - 2rem));
   max-height: 85dvh;

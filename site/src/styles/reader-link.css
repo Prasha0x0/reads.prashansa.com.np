@@ -2,9 +2,10 @@ a.card-read[data-action='read'] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
+  min-inline-size: 44px;
+  min-block-size: 44px;
   margin-inline-start: .25rem;
+  padding-inline: .25rem;
   vertical-align: middle;
   font: inherit;
   font-size: var(--small);

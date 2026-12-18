@@ -84,8 +84,11 @@ function restore(edition: ReaderBook) {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
     if (saved) {
-      index = Math.max(0, edition.chapters.findIndex(c => c.id === saved.chapter));
-      if (Number.isFinite(saved.y) && saved.y >= 0) y = saved.y;
+      const found = edition.chapters.findIndex(c => c.id === saved.chapter);
+      if (found >= 0) {
+        index = found;
+        if (Number.isFinite(saved.y) && saved.y >= 0) y = saved.y;
+      }
       if (['large', 'largest'].includes(saved.size)) size.value = saved.size;
     }
   } catch { /* Ignore an incomplete saved position. */ }
@@ -126,6 +129,30 @@ function showCredits(edition: ReaderBook) {
     textElement('h3', 'Uncopyright'), renderBlocks(end.uncopyright));
 }
 
+function showContents(edition: ReaderBook) {
+  list.replaceChildren();
+  let front: HTMLOListElement | undefined;
+  edition.chapters.forEach((entry, index) => {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = entry.title;
+    button.dataset.chapter = String(index);
+    button.addEventListener('click', () => showChapter(index, true));
+    item.append(button);
+    if (edition.source.name === 'Standard Ebooks' && entry.id.startsWith('front-matter-')) {
+      if (!front) {
+        const group = document.createElement('li');
+        front = document.createElement('ol');
+        front.setAttribute('aria-label', 'Front matter');
+        group.append('Front matter', front);
+        list.append(group);
+      }
+      front.append(item);
+    } else list.append(item);
+  });
+}
+
 function showChapter(index: number, focus: boolean) {
   if (!book || index < 0 || index >= book.chapters.length) return;
   chapter = index;
@@ -143,7 +170,7 @@ function showChapter(index: number, focus: boolean) {
   if (!credits.hidden) showCredits(book);
   else credits.replaceChildren();
   list.querySelector('[aria-current]')?.removeAttribute('aria-current');
-  list.children[index].querySelector('button')!.setAttribute('aria-current', 'true');
+  list.querySelector(`[data-chapter="${index}"]`)?.setAttribute('aria-current', 'true');
   contents.open = false;
   status.textContent = `Chapter ${index + 1} of ${book.chapters.length}.${offlineNotice}`;
   if (focus) {
@@ -194,22 +221,14 @@ async function openWork() {
     const savedBook = await remember(`/models/${record.path}`, bytes);
     if (active !== generation) return;
     if (!savedMap || !savedBook) offlineNotice = ' Offline storage is unavailable.';
-    storageKey = `pustak-reader:${work}:${edition.source.name === 'Standard Ebooks' ? edition.source.commit : `pg${edition.source.ebook}`}`;
+    storageKey = `pustak-reader:${work}:${record.sha256}`;
     const position = restore(edition);
     book = edition;
     root.lang = edition.language;
     document.title = `${edition.title} | Pustak`;
     title.textContent = edition.title;
-    const entries = edition.chapters.map((c, i) => {
-      const item = document.createElement('li');
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = c.title;
-      button.addEventListener('click', () => showChapter(i, true));
-      item.append(button);
-      return item;
-    });
-    list.replaceChildren(...entries);
+    showContents(edition);
+    field('reader-source').replaceChildren(link(`Text from ${edition.source.name}`, edition.source.url));
     pages.hidden = false;
     showChapter(position.index, false);
     window.scrollTo({ top: position.y, behavior: 'instant' });

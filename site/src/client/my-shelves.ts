@@ -1,5 +1,6 @@
 import type { CatalogueRow, ProfileBook, ReaderManifest, ReadingShelf } from '../lib/types.ts';
 import { goodreadsCSV, identifiers, readingShelf, shelfKeys, shelfNames } from '../lib/shelves.ts';
+import { formatYear } from '../lib/book-display.ts';
 import { typographicCover } from '../lib/cover.ts';
 import { loadManifest } from '../lib/manifest.ts';
 import { appendReaderLink } from './reader-link.ts';
@@ -25,22 +26,34 @@ function control(id: number, action: string) {
   return root.querySelector<HTMLElement>(`[data-id="${id}"] [data-action="${action}"]`);
 }
 
+function shelfTitle(book: ProfileBook, row?: CatalogueRow & {
+  displayTitle?: string | null;
+  titleEn?: string | null;
+  englishTitle?: string | null;
+}): string {
+  return row?.displayTitle?.trim() || row?.titleEn?.trim() || row?.englishTitle?.trim()
+    || book.title || row?.title || `Book ${book.id}`;
+}
+
 function rowView(book: ProfileBook, shelf: ReadingShelf) {
-  const title = book.title || `Book ${book.id}`;
+  const row = rows.get(book.id);
+  const title = shelfTitle(book, row);
+  const authors = row ? row.authors : book.authors;
+  const year = formatYear(row ? row.year : book.year);
   const item = document.createElement('li');
   item.dataset.id = String(book.id);
   const cover = new Image(64, 96);
   cover.alt = '';
   cover.loading = 'lazy';
-  cover.src = typographicCover(title, book.authors ?? '');
+  cover.src = typographicCover(title, authors ?? '');
   const caption = document.createElement('div');
   caption.dir = 'auto';
   const link = document.createElement('a');
   link.href = `/book/?id=${book.id}`;
   link.textContent = title;
   const byline = document.createElement('small');
-  byline.textContent = [book.authors, book.year].filter(value => value != null && value !== '').join(' · ');
-  appendReaderLink(byline, reader, rows.get(book.id)?.work, title);
+  byline.textContent = [authors, year].filter(Boolean).join(' · ');
+  appendReaderLink(byline, reader, row?.work, title);
   caption.append(link, byline);
   const controls = document.createElement('div');
   controls.className = 'shelf-controls';
@@ -102,8 +115,7 @@ async function loadTitles() {
     const manifest = await loadManifest();
     if (ticket !== loadRevision) return;
     reader = manifest.reader;
-    const resolveWork = Object.keys(reader?.books ?? {}).length > 0;
-    const missing = books.filter(book => !rows.has(book.id) && (!book.title || resolveWork));
+    const missing = books.filter(book => !rows.has(book.id));
     if (missing.length) {
       const { getRows } = await import('../lib/catalogue.ts');
       const found = await getRows(missing.map(book => book.id));
@@ -141,7 +153,7 @@ async function edit(target: HTMLElement) {
       reverse = undefined;
       message = 'Shelf change undone.';
     } else if (book) {
-      const title = book.title || `Book ${id}`;
+      const title = shelfTitle(book, rows.get(id));
       const details = book.title ? shelfDetails(book) : undefined;
       if (action === 'move' && target instanceof HTMLSelectElement) {
         const shelf = target.value as ReadingShelf;

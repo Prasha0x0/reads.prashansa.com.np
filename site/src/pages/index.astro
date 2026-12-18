@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+import { cardTitle, formatYear } from '../lib/book-display.ts';
 import { coverColour, typographicCover } from '../lib/cover.ts';
 import '../styles/reader-link.css';
 import { existsSync, readFileSync } from 'node:fs';
@@ -23,9 +24,11 @@ for (const file of files) {
   if (!wanted.size || !/(?:^|\/)catalogue\./.test(file.path)) continue;
   const part = read(file.path);
   for (const row of Array.isArray(part) ? part : part.rows) {
-    const [id, work, title, authors, year, coverId] = Array.isArray(row) ? row
-      : [row.id, row.work, row.title, row.authors, row.year, row.coverId];
-    if (wanted.delete(id)) books.set(id, { work, title, authors, year, coverId });
+    const book = Array.isArray(row)
+      ? { id: row[0], work: row[1], title: row[2], authors: row[3], year: row[4],
+          coverId: row[5], displayTitle: row[8] }
+      : row;
+    if (wanted.delete(book.id)) books.set(book.id, { ...book, title: cardTitle(book) });
   }
 }
 const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.has(id)));
@@ -38,7 +41,7 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
         <button class="adjust" type="button" aria-controls="pick-adjustments" aria-expanded="false">Adjust picks</button>
         <button type="button" data-back hidden>Back to your picks</button>
       </div>
-      <p class="home-lede">Free book picks from your Goodreads or StoryGraph export, made in your browser.</p>
+      <p class="home-lede">Pick a few books you like, or import your library.</p>
       <pustak-search data-available={String(available)} data-mood>
         <form role="search">
           <label for="book-search">Search by book or mood</label>
@@ -63,7 +66,7 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
             <button class="primary" type="button" aria-describedby="import-help"><svg class="icon" aria-hidden="true"><use href="#icon-upload"/></svg>Import library</button>
             <input hidden type="file" accept=".csv,.tsv,.txt,.json" aria-label="Library export"
               title="Goodreads, StoryGraph, LibraryThing and Open Library exports" aria-describedby="import-help" />
-            <p class="hint" id="import-help" class="hint">Your file stays in this browser.</p>
+            <p class="hint" id="import-help">Your file stays in this browser.</p>
             <span role="status"></span>
           </pustak-import>
           <pustak-pick-few><button type="button" aria-pressed="false">Pick a few books</button></pustak-pick-few>
@@ -106,9 +109,11 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
             <output hidden for={name}>0%</output>
           </div>)}
         </pustak-sliders>
-        <div class="pick-views" role="group" aria-label="Picks view">
-          <button type="button" data-view="covers" aria-pressed="true">Covers</button>
-          <button type="button" data-view="list" aria-pressed="false">List</button>
+        <div class="pick-tools">
+          <div class="pick-views" role="group" aria-label="Picks view">
+            <button type="button" data-view="covers" aria-pressed="true">Covers</button>
+            <button type="button" data-view="list" aria-pressed="false">List</button>
+          </div>
         </div>
         <pustak-picks></pustak-picks>
       </div>
@@ -126,8 +131,9 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
           <ul class="cover-grid" id={`home-shelf-${index}`} data-shelf-expanded={openings[index].length > 2 ? 'false' : undefined}>
             {openings[index].map(id => {
               const book = books.get(id)!;
-              const title = book.title?.trim() || 'Untitled book';
+              const title = book.title;
               const author = book.authors?.trim() || 'Author unknown';
+              const year = formatYear(book.year);
               return <li>
                 <a dir="auto" aria-label={title} data-shelf-id={id} href={`/book/?w=${encodeURIComponent(book.work)}`}>
                   <span class="jacket" aria-hidden="true" data-title={title} data-ground={coverColour(title)}>
@@ -137,7 +143,7 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
                   </span>
                   <span class="cover-caption">{title}</span>
                 </a>
-                <span class="pick-meta" dir="auto">{author}{book.year != null && ` · ${book.year}`}
+                <span class="pick-meta" dir="auto">{author}{year && ` · ${year}`}
                   {Object.hasOwn(manifest?.reader?.books ?? {}, book.work) &&
                     <a class="card-read" data-action="read" data-astro-prefetch="false"
                       href={`/read/#w=${encodeURIComponent(book.work)}`} aria-label={`Read ${title}`}>Read</a>}
@@ -170,11 +176,10 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
   }
   .library-line [data-manage]:hover { text-decoration: underline; text-underline-offset: .18em; }
   .library-line [data-manage] .found { color: var(--muted); font-weight: 400; }
-  .library-actions { display: grid; justify-content: start; justify-items: start; column-gap: .5rem; }
-  .library-actions pustak-import { display: contents; }
-  .library-actions pustak-import > button { grid-area: 1 / 1; }
+  .library-actions { display: grid; justify-content: start; justify-items: start; align-items: start; gap: .25rem .5rem; }
+  .library-actions pustak-import { display: grid; justify-items: start; gap: .25rem; }
+  .library-actions pustak-import .hint { margin: 0; }
   .library-actions pustak-pick-few { grid-area: 1 / 2; }
-  .library-actions .hint, .library-actions [role=status] { grid-column: 1 / -1; }
   .library-actions pustak-pick-few button {
     color: var(--accent); background: transparent; border-color: transparent;
     text-decoration: underline; text-underline-offset: .18em;
@@ -182,7 +187,7 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
   .home pustak-search > [role=status], .home pustak-shelves > [role=status] {
     display: block; min-block-size: 1lh; margin-block: .4rem 0;
   }
-  .home pustak-import > [role=status] { display: block; min-block-size: 1lh; margin-block: .4rem 0; }
+  .home pustak-import > [role=status]:empty { display: none; }
   .home pustak-shelves .jacket img { opacity: 1; width: 100%; height: 100%; }
   .home:not([data-managing]) .library-tools > pustak-profile,
   [data-unmatched]:empty { display: none; }
@@ -190,9 +195,13 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
     margin-top: 0; border-top: 0; padding-top: 0;
   }
   pustak-shelves .shelf > details { color: var(--muted); font-size: var(--small); }
-  .pick-views { display: flex; gap: .25rem; margin-block-end: .75rem; }
+  .pick-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-block: .75rem; }
+  .pick-views { display: flex; gap: .25rem; }
   [data-personal-picks]:not(:has(pustak-picks article)) .pick-views { display: none; }
-  .pick-views [aria-pressed=true] { background: var(--selection); border-color: var(--accent); }
+  .home .pick-views button[aria-pressed=true] {
+    color: var(--accent); background: var(--selection); border-color: var(--accent);
+  }
+  .pick-views button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   pustak-picks[data-view=list] .picks-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
   pustak-picks[data-view=list] article {
     position: relative; display: block; grid-row: auto; min-height: 5.5rem;
@@ -308,8 +317,9 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
   function openLibrary(open: boolean) {
     home.toggleAttribute('data-managing', open);
     manage.setAttribute('aria-expanded', String(open));
-    const unmatched = home.querySelector<HTMLDetailsElement>('#unmatched details');
-    if (open && unmatched) unmatched.open = true;
+    const unmatched = home.querySelector<HTMLDetailsElement>('[data-unmatched]');
+    const details = unmatched?.querySelector('details');
+    if (open && details) details.open = true;
   }
   manage.onclick = () => openLibrary(!home.hasAttribute('data-managing'));
   home.querySelector<HTMLButtonElement>('[data-close-library]')!.onclick = () => {

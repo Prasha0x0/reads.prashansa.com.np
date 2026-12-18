@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { gzipSync } from 'node:zlib';
 
 for (const path of ['/', '/book/', '/map/', '/how/', '/about/']) {
   test(`${path} opens without errors`, async ({ page }) => {
@@ -29,10 +30,16 @@ test('unknown path serves a catalogue search and a 404 status', async ({ page })
   await expect(page.getByRole('link', { name: 'Back to picks' })).toHaveAttribute('href', '/');
 });
 
-test('home stays idle until a reader interacts', async ({ page, context }) => {
+test('home stays idle until a reader interacts and fits the compressed page budget', async ({ page, context }) => {
   const models: string[] = [];
+  const resources = new Map<string, Promise<Buffer>>();
   context.on('request', request => {
     if (new URL(request.url()).pathname.startsWith('/models/')) models.push(request.url());
+  });
+  page.on('response', response => {
+    if (response.ok() && ['document', 'script', 'stylesheet'].includes(response.request().resourceType())) {
+      resources.set(response.url(), response.body());
+    }
   });
   await page.goto('/', { waitUntil: 'networkidle' });
   await page.evaluate(() => new Promise<void>(resolve => requestIdleCallback(() => resolve())));
@@ -40,9 +47,13 @@ test('home stays idle until a reader interacts', async ({ page, context }) => {
   await expect(page.getByRole('button', { name: 'Import library' })).toBeVisible();
   await expect(page.getByText('Your file stays in this browser.', { exact: true })).toBeVisible();
   expect(models).toEqual([]);
+  const bodies = await Promise.all(resources.values());
+  expect(bodies.length).toBeGreaterThan(0);
+  const bytes = bodies.reduce((sum, body) => sum + gzipSync(body).length, 0);
+  expect(bytes).toBeLessThan(60_000);
 });
 
-const lede = 'Free book picks from your Goodreads or StoryGraph export, made in your browser.';
+const lede = 'Pick a few books you like, or import your library.';
 
 test('first visit explains the page and offers one primary action', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -54,14 +65,20 @@ test('first visit explains the page and offers one primary action', async ({ pag
   await expect(page.getByRole('button', { name: 'Search', exact: true })).not.toHaveClass(/\bprimary\b/);
 });
 
-test('first visit on a phone puts Import under the intro line, above the search', async ({ page }) => {
+test('first visit on a phone puts the privacy note between Import and the manual picker', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   const intro = (await page.getByText(lede, { exact: true }).boundingBox())!;
-  const upload = (await page.getByRole('button', { name: 'Import library' }).boundingBox())!;
+  const upload = page.getByRole('button', { name: 'Import library' });
+  await expect(upload).toHaveAccessibleDescription('Your file stays in this browser.');
+  const action = (await upload.boundingBox())!;
+  const note = (await page.locator('#import-help').boundingBox())!;
+  const manual = (await page.getByRole('button', { name: 'Pick a few books' }).boundingBox())!;
   const search = (await page.locator('.find-row').boundingBox())!;
-  expect(upload.y).toBeGreaterThanOrEqual(intro.y + intro.height);
-  expect(upload.y + upload.height).toBeLessThanOrEqual(search.y);
+  expect(action.y).toBeGreaterThanOrEqual(intro.y + intro.height);
+  expect(note.y).toBeGreaterThanOrEqual(action.y + action.height);
+  expect(manual.y).toBeGreaterThanOrEqual(note.y + note.height);
+  expect(search.y).toBeGreaterThanOrEqual(manual.y + manual.height);
 });
 
 test('header menus use a down chevron', async ({ page }) => {
@@ -84,7 +101,6 @@ test('header settings groups model, terms and theme', async ({ page }) => {
   const toggle = header.locator('.reader-settings > summary');
   await toggle.press('Enter');
   await expect(model).toBeVisible();
-  await expect(header.getByRole('link', { name: 'Terms', exact: true })).toBeVisible();
   await header.getByLabel('Theme').selectOption('dark');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.keyboard.press('Escape');

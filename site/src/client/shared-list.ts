@@ -4,13 +4,18 @@ import { shortlistKeys } from '../lib/shortlist.ts';
 import type { CatalogueRow, ProfileBook } from '../lib/types.ts';
 import { bookCard } from './book-card.ts';
 import { lookup } from './catalogue.ts';
-import { exportJSON, ready, restore } from './store.ts';
+import { exportJSON, profile, ready, restore } from './store.ts';
 
 const section = document.querySelector<HTMLElement>('[data-shared-list]')!;
 const grid = section.querySelector<HTMLElement>('[data-shared-books]')!;
 const status = section.querySelector<HTMLElement>('[role=status]')!;
 let revision = 0;
 let saving = false;
+
+function showSaved(button: HTMLButtonElement, saved: boolean) {
+  button.textContent = saved ? 'Saved' : 'Want to read';
+  button.disabled = saved;
+}
 
 async function save(row: CatalogueRow, button: HTMLButtonElement) {
   if (saving) return;
@@ -32,8 +37,7 @@ async function save(row: CatalogueRow, button: HTMLButtonElement) {
       });
     }
     await restore(JSON.stringify(backup), { keepSummary: true });
-    button.textContent = 'Saved to Want to read';
-    button.disabled = true;
+    showSaved(button, true);
     status.textContent = `${row.title} saved to Want to read.`;
   } catch {
     status.textContent = 'The book could not be saved. Try again.';
@@ -51,14 +55,14 @@ async function render() {
       const ids = await workIds(manifest, keys);
       if (ticket !== revision) return;
       if (ids.length) {
-        const rows = await lookup({ kind: 'rows', ids }, manifest.built);
+        const [rows] = await Promise.all([lookup({ kind: 'rows', ids }, manifest.built), ready]);
         if (ticket !== revision) return;
         for (const id of ids) {
           const row = rows.get(id);
           if (!row || !keys.includes(row.work)) continue;
           const { card } = bookCard({ ...row, year: null }, manifest.reader);
           const button = document.createElement('button');
-          button.textContent = 'Save to Want to read';
+          showSaved(button, profile.books.some(book => book.id === id && (book.shelfEdit ?? book.shelf) === 'to_read'));
           button.onclick = () => void save(row, button);
           card.append(button);
           grid.append(card);
