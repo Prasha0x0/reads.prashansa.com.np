@@ -37,7 +37,9 @@ for await (const file of glob('**/*.html', { cwd: dist })) {
         const url = new URL(ref.replaceAll('&amp;', '&'), new URL(page, origin));
         if (url.origin !== origin) continue;
         const target = await resolveFile(url.pathname);
-        if (!target || (url.hash && !await hasAnchor(target, url.hash.slice(1)))) {
+        // A fragment with '=' carries page state (/read/#w=OL1W), not an element id.
+        const anchor = url.hash.slice(1);
+        if (!target || (anchor && !anchor.includes('=') && !await hasAnchor(target, anchor))) {
           errors.push(`${file}: ${ref}`);
         }
       }

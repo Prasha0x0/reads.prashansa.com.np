@@ -84,7 +84,7 @@ for (const width of [390, 1280]) {
     const beforePositions = await positions();
     const cardLine = await card.locator('.pick-reason').innerText();
     expect(cardLine).toMatch(/^(?:Because you rated .+ [45] stars|Often read with .+|Similar to .+)$/);
-    const panel = page.getByRole('dialog', { name: await card.getByRole('link').innerText() });
+    const panel = page.getByRole('dialog', { name: await card.getByRole('link').first().innerText() });
     await why.click();
     await expect(panel).toBeVisible();
     await expect(why).toHaveAttribute('aria-expanded', 'true');
@@ -181,7 +181,7 @@ test('show_more_preserves_order_and_focus', async ({ page }) => {
   expect(initial).toHaveLength(12);
   await more.click();
   expect((await order(page)).slice(0, initial.length)).toEqual(initial);
-  await expect(cards(page).nth(initial.length).getByRole('link')).toBeFocused();
+  await expect(cards(page).nth(initial.length).getByRole('link').first()).toBeFocused();
 });
 
 test('thumbs_down_removes_and_reorders_under_100ms', async ({ page }) => {
@@ -306,7 +306,7 @@ test('phone shelf expands in place with the keyboard', async ({ page }) => {
   expect(right.x + right.width).toBeLessThanOrEqual(360);
   await toggle.press('Enter');
   await expect(items.locator('visible=true')).toHaveCount(6);
-  await expect(items.nth(2).getByRole('link')).toBeFocused();
+  await expect(items.nth(2).getByRole('link').first()).toBeFocused();
   await shelf.getByRole('button', { name: 'Show fewer' }).press('Enter');
   await expect(toggle).toBeFocused();
   await expect(items.nth(2)).toBeHidden();
@@ -363,7 +363,7 @@ test('messy_row_renders', async ({ page, context, request }) => {
     }));
   }, row[0]);
   const card = cards(page).first();
-  await expect(card.getByRole('link')).toHaveText(title);
+  await expect(card.getByRole('link').first()).toHaveText(title);
   await expect(card.getByText('Author unknown')).toBeVisible();
   await expect(card.locator('.pick-reason')).toHaveText('Popular with readers');
   await expect(card.locator('img')).toHaveAttribute('src', /^data:image\/svg/);
@@ -390,7 +390,7 @@ test('no_external_requests_setting', async ({ page, context }) => {
   });
   await page.getByLabel('Library export').setInputFiles(example);
   await expect(page.locator('pustak-picks')).toHaveAttribute('data-pass', '2', { timeout: 90_000 });
-  await cards(page).first().getByRole('link').click();
+  await cards(page).first().getByRole('link').first().click();
   await expect(page).toHaveURL(/\/book\/\?w=/);
   await page.waitForLoadState('networkidle');
   expect(thirdParties).toEqual([]);
