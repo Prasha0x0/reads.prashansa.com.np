@@ -92,14 +92,39 @@ export function dotVector(data: FusionData, vector: Float32Array, out: Float32Ar
   return out;
 }
 
+/** At the first validation grid weight, one popularity IQR spans the pool's score range. */
+function adjustGems(scores: Float32Array, prior: Float32Array, strength: number) {
+  const ids = topK(scores, 200);
+  if (ids.length < 2) return;
+  const popularity = ids.map(id => prior[id]).sort((a, b) => a - b);
+  const last = ids.length - 1;
+  const high = popularity[last];
+  const low = popularity[0];
+  if (high === low) return;
+  const iqr = popularity[Math.floor(3 * last / 4)] - popularity[Math.floor(last / 4)];
+  const base = ids.map(id => scores[id]);
+  const range = base[0] - base[last];
+  const slope = (strength / 0.25) * (range || 1) / (iqr || high - low);
+  const center = (high + low) / 2;
+
+  // Give the tail the same deduction as the most popular shortlisted work.
+  // It keeps its order and cannot jump the shortlist as the slider moves.
+  const tailPenalty = slope * (high - center);
+  for (let i = 0; i < scores.length; i++) scores[i] -= tailPenalty;
+  ids.forEach((id, i) => { scores[id] = base[i] - slope * (prior[id] - center); });
+}
+
 export function fusedScores(profile: WeightedBook[], data: FusionData, params: FusionParams,
                             gems = 0, mask?: Uint8Array, reasons?: ReasonWeights) {
   const { rows, dim, cols, values, inverse } = data;
-  const scores = norm(data.pop, mask);
-  const popularity = f32(params.w_pop - gems * (params.w_gems ?? 0));
+  const prior = norm(data.pop, mask);
+  const active = profile.some(p => p.weight > 0);
+  const strength = gems * (params.w_gems ?? 0);
+  const adjust = active && strength > 0 && (params.w_cf > 0 || params.w_txt > 0);
+  const scores = adjust ? prior.slice() : prior;
   if (reasons) { reasons.cf = 0; reasons.text = 0; }
-  if (profile.some(p => p.weight > 0)) {
-    for (let i = 0; i < rows; i++) scores[i] *= popularity;
+  if (active) {
+    for (let i = 0; i < rows; i++) scores[i] *= f32(params.w_pop);
     const term = new Float32Array(rows);
     function add(weight: number) {
       const inv = standardize(term, mask, term);
@@ -128,11 +153,12 @@ export function fusedScores(profile: WeightedBook[], data: FusionData, params: F
       const multiplier = add(params.w_txt);
       if (reasons) reasons.text = multiplier * factor;
     }
-  } else if (params.weights === "binary" && params.w_cf > 0 && !params.w_txt && !popularity) {
+  } else if (params.weights === "binary" && params.w_cf > 0 && !params.w_txt && !params.w_pop) {
     scores.fill(0);
   }
   if (mask) for (let i = 0; i < rows; i++) if (!mask[i]) scores[i] = -Infinity;
   for (const p of profile) scores[p.id] = -Infinity;
+  if (adjust) adjustGems(scores, prior, strength);
   return scores;
 }
 

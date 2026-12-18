@@ -143,6 +143,30 @@ def item_directions(vecs: np.ndarray, scale: np.ndarray, dim: int) -> np.ndarray
     return _normalize_rows(np.asarray(vecs[:, :dim], dtype=np.float32) * factors)
 
 
+def _adjust_gems(
+    scores: np.ndarray, prior: np.ndarray, candidates: np.ndarray, strength: float
+) -> None:
+    """At the first validation grid weight, one popularity IQR spans the pool's score range."""
+    ids = ranked_ids(candidates, scores, 200)
+    if ids.size < 2:
+        return
+    popularity = prior[ids].astype(np.float64)
+    ordered = np.sort(popularity)
+    last = ids.size - 1
+    low, high = ordered[0], ordered[last]
+    if high == low:
+        return
+    iqr = ordered[3 * last // 4] - ordered[last // 4]
+    base = scores[ids].astype(np.float64)
+    spread = base[0] - base[last]
+    slope = (strength / 0.25) * (spread or 1.0) / (iqr or high - low)
+    center = (high + low) / 2
+
+    # The uniform tail deduction preserves the order and eligibility of the shortlist.
+    np.subtract(scores, slope * (high - center), out=scores, dtype=np.float64)
+    scores[ids] = base - slope * (popularity - center)
+
+
 def _score_profiles(
     rows: csr_matrix,
     S: csr_matrix,
@@ -158,8 +182,7 @@ def _score_profiles(
     mask = _mask(candidates, n)
     prior = norm(logpop, mask)
     scores = np.empty((users, n), dtype=np.float32)
-    pop_weight = w.w_pop - gems * w.w_gems
-    scores[:] = pop_weight * prior
+    scores[:] = w.w_pop * prior
     active = np.flatnonzero(np.asarray((rows > 0).getnnz(axis=1)) > 0)
     if active.size:
         history = rows[active]
@@ -168,13 +191,18 @@ def _score_profiles(
         if w.w_txt:
             readers = _normalize_rows(history @ directions)
             scores[active] += w.w_txt * norm(readers @ directions.T, mask)
-    if not (w.weights == "binary" and w.w_cf > 0 and w.w_txt == 0 and pop_weight == 0):
+    if not (w.weights == "binary" and w.w_cf > 0 and w.w_txt == 0 and w.w_pop == 0):
         empty = np.ones(users, dtype=bool)
         empty[active] = False
         scores[empty] = prior
     scores[:, ~mask] = -np.inf
     owners = np.repeat(np.arange(users), np.diff(rows.indptr))
     scores[owners, rows.indices] = -np.inf
+    strength = gems * w.w_gems
+    if strength > 0 and active.size and (w.w_cf > 0 or w.w_txt > 0):
+        ids = np.flatnonzero(mask)
+        for user in active:
+            _adjust_gems(scores[user], prior, ids, strength)
     return scores
 
 
@@ -298,7 +326,7 @@ def explain(
         sources = S[p.items].astype(np.float32, copy=False)
         totals = np.asarray(sources.T @ p.weights).ravel()
         amounts = p.weights * sources[:, i].toarray().ravel()
-        add("cf", w.w_cf, totals, amounts)
+        add("cf", w.w_cf, totals, amounts, ) if False else add("cf", w.w_cf, totals, amounts)
     if w.w_txt > 0:
         if scale is None:
             directions = _normalize_rows(np.asarray(vecs[:, :w.dim], dtype=np.float32))
