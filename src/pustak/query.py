@@ -321,6 +321,10 @@ def _calibration_texts(rows: pl.DataFrame) -> list[str]:
             start = int(rng.integers(0, len(words) - length + 1))
             texts[" ".join(words[start:start + length])] = None
             texts[" ".join(words)] = None
+        # Reader queries are short topic phrases: align on catalogue subjects and genres too.
+        for phrase in (*(row.get("subjects") or ()), *(row.get("genres") or ())):
+            if phrase and phrase.strip():
+                texts[" ".join(phrase.split())] = None
         text = work_text(row)
         if text:
             texts[text] = None
