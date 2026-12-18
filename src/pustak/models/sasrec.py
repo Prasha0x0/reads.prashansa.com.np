@@ -23,8 +23,11 @@ from pustak.splits import Split
 
 LOG = logging.getLogger(__name__)
 MAX_LENGTH = 200
-SCORE_ROWS = 64
+SCORE_ROWS = 512
 SCORE_ITEMS = 8192
+# Elements of the negative-score tensor per micro-batch. A small budget keeps CPU runs and
+# tests light; on a GPU a larger one fills the device (gradients accumulate the same way).
+MICRO_ELEMENTS = {"cpu": 8_388_608, "cuda": 268_435_456}
 
 
 def _csr_sequences(matrix: csr_matrix, *, training: bool) -> list[list[int]]:
@@ -366,7 +369,8 @@ class SASRec(BaseRecommender):
                 batch = [histories[i] for i in order[start:start + batch_size]]
                 longest = max(map(len, batch)) - 1
                 positions = sum(len(seq) - 1 for seq in batch)
-                micro = max(1, 8_388_608 // (longest * negatives * dim))
+                budget = MICRO_ELEMENTS.get(self.device.type, MICRO_ELEMENTS["cpu"])
+                micro = max(1, budget // (longest * negatives * dim))
                 optimizer.zero_grad(set_to_none=True)
                 for offset in range(0, len(batch), micro):
                     tokens = _tokens(batch[offset:offset + micro], self.device)
