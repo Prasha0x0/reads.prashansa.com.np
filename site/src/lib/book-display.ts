@@ -18,33 +18,42 @@ export function workKey(title: string): string {
   return (base || text).replace(/^(?:the|a|an) (?=\S)/, '');
 }
 
+type Work = { id: number; work: string; title: string; authors?: string | null };
+type Shelves<T> = { cf: T[]; text: T[] };
+
+function workIdentifiers(book: Work): string[] {
+  const keys = [`id:${book.id}`];
+  if (book.work) keys.push(`work:${book.work}`);
+  const author = book.authors?.trim().normalize('NFC');
+  const title = workKey(book.title);
+  if (author && title) keys.push(JSON.stringify([author, title]));
+  return keys;
+}
+
+/** Compare original rank positions. At each position the readership shelf chooses first. */
+export function neighbourShelves<T extends Work>(
+  current: T, ranked: Shelves<T>, limit: number,
+): Shelves<T> {
+  const seen = new Set(workIdentifiers(current));
+  const shelves: Shelves<T> = { cf: [], text: [] };
+  const depth = Math.max(ranked.cf.length, ranked.text.length);
+  for (let rank = 0; rank < depth; rank++) {
+    if (shelves.cf.length >= limit && shelves.text.length >= limit) break;
+    for (const kind of ['cf', 'text'] as const) {
+      const book = ranked[kind][rank];
+      if (!book || shelves[kind].length >= limit) continue;
+      const keys = workIdentifiers(book);
+      if (keys.some(key => seen.has(key))) continue;
+      shelves[kind].push(book);
+      for (const key of keys) seen.add(key);
+    }
+  }
+  return shelves;
+}
+
 /** Keep catalogue order. A title match across work IDs requires a matching author credit. */
-export function distinctWorks<T extends { id: number; work: string; title: string; authors?: string | null }>(
-  current: T, books: T[], limit: number,
-): T[] {
-  function creditedTitle(book: T) {
-    const author = book.authors?.trim().normalize('NFC');
-    const title = workKey(book.title);
-    return author && title ? JSON.stringify([author, title]) : undefined;
-  }
-  const works = new Set<string>();
-  if (current.work) works.add(current.work);
-  const ids = new Set([current.id]);
-  const titles = new Set<string>();
-  const own = creditedTitle(current);
-  if (own) titles.add(own);
-  const kept: T[] = [];
-  for (const book of books) {
-    if (kept.length >= limit) break;
-    if (ids.has(book.id) || works.has(book.work)) continue;
-    const title = creditedTitle(book);
-    if (title && titles.has(title)) continue;
-    if (title) titles.add(title);
-    if (book.work) works.add(book.work);
-    ids.add(book.id);
-    kept.push(book);
-  }
-  return kept;
+export function distinctWorks<T extends Work>(current: T, books: T[], limit: number): T[] {
+  return neighbourShelves(current, { cf: books, text: [] }, limit).cf;
 }
 
 function pairs(text: string): Set<string> {
@@ -71,20 +80,59 @@ export function repeats(a: string, b: string): boolean {
   return Boolean(text && text === b.trim().normalize('NFC')) || sharedShare(a, b) > 0.5;
 }
 
+const properNames = new Set((
+  'irish english british american french german russian spanish indian nepali nepalese italian ' +
+  'portuguese japanese chinese korean arabic greek latin scottish welsh dutch canadian australian ' +
+  'irishland ireland england britain america france germany russia spain india nepal italy verona'
+).split(' '));
+
+const foreignWords = /(?:^|[^\p{L}\p{M}])(?:entre|de la|del|und|des|et|y|los|las|dos|das|degli|della)(?![\p{L}\p{M}])/iu;
+const generic = /^(fiction|literature|books|general|non[- ]?fiction)$/i;
+const genre = /\b(fiction|romance|fantasy|mystery|thriller|poetry|drama|biography|autobiography|memoir|horror|satire|comedy|folklore|essays|short stories|nonfiction)\b/i;
+
 export function subjectLabel(subject: string): string {
-  const text = subject.replace(/\s+/g, ' ').trim();
-  if (/\p{Lu}/u.test(text)) return text;
+  let text = subject.normalize('NFC').replace(/\s+/g, ' ').trim();
+  // Remove balanced suffixes, including nested or consecutive qualifiers.
+  while (text.endsWith(')')) {
+    let depth = 1;
+    let start = text.length - 1;
+    while (start > 0 && depth) {
+      const char = text[--start];
+      if (char === ')') depth++;
+      if (char === '(') depth--;
+    }
+    if (depth) break;
+    text = text.slice(0, start).trimEnd();
+  }
+  if (/^(?:conflict of generations|generational conflict)$/i.test(text)) return 'Generational conflict';
+  text = text.replace(/\p{L}+/gu, word => properNames.has(word)
+    ? word[0].toUpperCase() + word.slice(1) : word);
+  if (/\p{Lu}/u.test(text)) return text.replace(/^\p{Ll}/u, letter => letter.toUpperCase());
   return text.replace(/[\p{L}\p{M}\p{N}'’-]+/gu, word => {
     const letters = Array.from(word);
     return letters.length > 3 ? letters[0].toLocaleUpperCase('en') + letters.slice(1).join('') : word;
   });
 }
 
-/** Format a pick reason as a single line under the title. */
+/** Choose up to three labels, preferring a specific genre for the first chip. */
+export function displaySubjects(subjects: string[]): { tag?: string; others: string[] } {
+  const unique = new Map<string, string>();
+  for (const subject of subjects) {
+    const label = subjectLabel(subject);
+    const key = label.toLowerCase();
+    if (key && !unique.has(key)) unique.set(key, label);
+  }
+  const labels = [...unique.values()];
+  const english = labels.filter(label => !foreignWords.test(label));
+  const pool = english.length ? english : labels;
+  const genres = pool.filter(label => genre.test(label));
+  const tag = genres.find(label => !generic.test(label)) ?? genres[0];
+  return { tag, others: pool.filter(label => label !== tag).slice(0, tag ? 2 : 3) };
+}
+
+/** Keep the complete title and rating from the fragment. */
 export function pickLine(reason: string): string {
-  const letters = Array.from(reason.replace(/\s+/g, ' ').trim()).slice(0, 80);
-  if (!letters.length) return '';
-  if (/^\p{Lu}(?!\p{Lu})/u.test(letters.slice(0, 2).join(''))) letters[0] = letters[0].toLocaleLowerCase('en');
-  const lead = letters.join('');
-  return /^because\s/.test(lead) ? `In your picks ${lead}` : `In your picks: ${lead}`;
+  return reason.replace(/\s+/g, ' ').trim()
+    .replace(/^because\s+(?=you rated\b)/i, '')
+    .replace(/^\p{Ll}/u, letter => letter.toUpperCase());
 }

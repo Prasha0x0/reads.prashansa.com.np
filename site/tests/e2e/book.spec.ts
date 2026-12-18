@@ -42,14 +42,18 @@ test.describe('with the catalogue', () => {
       await expect(book.locator('[data-status]')).toHaveText('');
       const own = await book.getAttribute('data-work');
       expect(own).toMatch(/^OL\d+W$/);
+      const seen = new Set<string | undefined>();
       for (const shelf of ['[data-cf]', '[data-text]']) {
         const links = book.locator(`${shelf} ul a`);
         const works = await links.evaluateAll(nodes => nodes.map(node => node.closest('li')?.dataset.work));
         await expect(book.locator(`${shelf} [role=status]`)).toHaveText(works.length ? '' : 'No related books found.');
         expect(works.length).toBeLessThanOrEqual(6);
-        for (const work of works) expect(work).toMatch(/^OL\d+W$/);
+        for (const work of works) {
+          expect(work).toMatch(/^OL\d+W$/);
+          expect(seen.has(work), `Book ${id} repeats ${work}`).toBe(false);
+          seen.add(work);
+        }
         expect(works, `${shelf} on book ${id} shows the book itself`).not.toContain(own);
-        expect(new Set(works).size, `${shelf} on book ${id} repeats a work`).toBe(works.length);
         displayed += works.length;
       }
     }
@@ -104,23 +108,37 @@ test.describe('with the catalogue', () => {
   for (const width of [390, 1280]) {
     test(`pick_reason_and_facts_fit_the_header_at_${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
-      const reason = `Similar to ${'x'.repeat(68)}📚 shelf`;
-      const book = await openBook(page, `/book/?id=0#${new URLSearchParams({ why: reason })}`);
+      const whyParam = new URLSearchParams({ why: 'Because you rated Pride and Prejudice 4 stars' });
+      const book = await openBook(page, `/book/?id=0#${whyParam}`);
       const why = book.locator('[data-why]');
-      await expect(why).toHaveText(`In your picks: similar to ${'x'.repeat(68)}📚`);
-      const lines = await why.evaluate(node => {
-        const style = getComputedStyle(node);
-        const line = parseFloat(style.lineHeight) || 1.3 * parseFloat(style.fontSize);
-        return node.getBoundingClientRect().height / line;
+      await expect(why).toBeVisible();
+      await expect(why).toHaveText('You rated Pride and Prejudice 4 stars');
+      await expect(why).toHaveCSS('white-space', 'normal');
+      await expect(why).toHaveCSS('text-overflow', 'clip');
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const metrics = await why.evaluate(node => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const tops = new Set(Array.from(range.getClientRects(), rect => Math.round(rect.top)));
+        return {
+          lines: tops.size,
+          overflowX: node.scrollWidth - node.clientWidth,
+          overflowY: node.scrollHeight - node.clientHeight,
+        };
       });
-      expect(lines).toBeLessThan(1.5);
+      expect(metrics.lines).toBeGreaterThan(0);
+      expect(metrics.lines).toBeLessThanOrEqual(2);
+      expect(metrics.overflowX).toBeLessThanOrEqual(1);
+      expect(metrics.overflowY).toBeLessThanOrEqual(1);
 
-      const facts = book.locator('[data-facts]');
-      test.skip(!await facts.isVisible(), 'Book 0 has no year and no subjects.');
       const identity = (await book.locator('.work-identity').boundingBox())!;
-      const box = (await facts.boundingBox())!;
-      if (width >= 1280) expect(box.x).toBeGreaterThanOrEqual(identity.x + identity.width);
-      else expect(box.y).toBeGreaterThanOrEqual(identity.y + identity.height);
+      const actions = (await book.locator('[data-actions]').boundingBox())!;
+      if (width === 390) expect(actions.y).toBeGreaterThanOrEqual(identity.y + identity.height - 1);
+      const facts = await book.locator('[data-facts]').boundingBox();
+      if (facts) {
+        if (width >= 1280) expect(facts.x).toBeGreaterThanOrEqual(identity.x + identity.width - 1);
+        else expect(facts.y).toBeGreaterThanOrEqual(actions.y + actions.height - 1);
+      }
     });
   }
 });

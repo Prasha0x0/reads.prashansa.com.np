@@ -1,4 +1,4 @@
-import { distinctWorks, pickLine, repeats, subjectLabel } from '../lib/book-display.ts';
+import { displaySubjects, neighbourShelves, pickLine, repeats, subjectLabel } from '../lib/book-display.ts';
 import { coverColour, coverUrl, typographicCover } from '../lib/cover.ts';
 import { loadManifest } from '../lib/manifest.ts';
 import { loadProfile } from '../lib/profile.ts';
@@ -6,12 +6,12 @@ import type { CatalogueRow, Profile, Settings, Shelf } from '../lib/types.ts';
 import { bookLink, lookup } from './catalogue.ts';
 import { getSettings, setBookShelf } from './store.ts';
 
-type Kind = 'cf' | 'text';
+const kinds = ['cf', 'text'] as const;
+type Kind = typeof kinds[number];
 
 const shelfSize = 6;
 const candidates = 18;
 const generic = /^(fiction|literature|books|general|non[- ]?fiction)$/i;
-const genre = /\b(fiction|romance|fantasy|mystery|thriller|poetry|drama|biography|autobiography|memoir|horror|satire|comedy|folklore|essays|short stories|nonfiction)\b/i;
 
 function byline(row: CatalogueRow): string {
   return [row.authors, row.year].filter(value => value != null && value !== '').join(' · ');
@@ -20,7 +20,7 @@ function byline(row: CatalogueRow): string {
 function chips(subjects: string[]): HTMLElement[] {
   return subjects.map(subject => {
     const chip = document.createElement('span');
-    chip.textContent = subjectLabel(subject);
+    chip.textContent = subject;
     chip.dir = 'auto';
     return chip;
   });
@@ -93,7 +93,7 @@ class PustakBook extends HTMLElement {
     this.about = this.summary = undefined;
     this.placeAbout();
     this.field('description').parentElement!.toggleAttribute('data-pending', true);
-    for (const kind of ['cf', 'text']) {
+    for (const kind of kinds) {
       const list = this.field(kind).querySelector('ul')!;
       list.replaceChildren();
       list.toggleAttribute('data-pending', true);
@@ -133,11 +133,7 @@ class PustakBook extends HTMLElement {
       why.textContent = pickLine(fragment.get('why') ?? '');
       why.title = why.textContent;
       why.hidden = !why.textContent;
-      const genres = row.subjects.filter(term => genre.test(term));
-      const tag = genres.find(term => !generic.test(term.trim())) ?? genres[0];
-      this.field('genre').textContent = tag ? subjectLabel(tag) : '';
-      this.field('genre').hidden = this.field('subject-group').hidden = !tag;
-      this.showFacts(row, tag);
+      this.showFacts(row);
       this.showCover(row, true, signal);
       this.field('actions').hidden = this.field('jacket').hidden = false;
       this.dataset.state = 'ready';
@@ -211,20 +207,22 @@ class PustakBook extends HTMLElement {
     }
   }
 
-  private showFacts(row: CatalogueRow, tag: string | undefined) {
+  private showFacts(row: CatalogueRow) {
     const year = this.field('fact-year');
     year.querySelector('dd')!.textContent = row.year == null ? '' : String(row.year);
     year.hidden = row.year == null;
-    const shown = tag?.trim().toLowerCase();
-    const picked = row.subjects.filter(term => term.trim() && term.trim().toLowerCase() !== shown).slice(0, 3);
-    const subjects = this.field('fact-subjects');
-    subjects.querySelector('dd')!.replaceChildren(...chips(picked));
-    subjects.hidden = !picked.length;
+    const { tag, others } = displaySubjects(row.subjects);
+    const genre = this.field('genre');
+    genre.textContent = tag ?? '';
+    genre.hidden = !tag;
+    const group = this.field('subject-group');
+    group.replaceChildren(genre, ...chips(others));
+    group.hidden = this.field('fact-subjects').hidden = !tag && !others.length;
     const more = this.field<HTMLDetailsElement>('subject-more');
     this.field('subjects').replaceChildren(...chips(row.subjects));
     more.open = false;
-    more.hidden = row.subjects.length <= picked.length + (tag ? 1 : 0);
-    this.field('facts').hidden = year.hidden && subjects.hidden && more.hidden;
+    more.hidden = !row.subjects.length;
+    this.field('facts').hidden = year.hidden && group.hidden && more.hidden;
   }
 
   private placeAbout() {
@@ -330,68 +328,88 @@ class PustakBook extends HTMLElement {
     this.related?.abort();
     this.related = new AbortController();
     const { signal } = this.related;
-    await Promise.all((['cf', 'text'] as const).map(kind => this.showKind(row, kind, signal)));
+    const version = this.settings?.version ?? null;
+    const ranked: Record<Kind, CatalogueRow[]> = { cf: [], text: [] };
+    const failed = new Set<Kind>();
+    let pending: Kind[] = [...kinds];
+    for (const kind of kinds) {
+      const section = this.field(kind);
+      const list = section.querySelector('ul')!;
+      list.replaceChildren();
+      list.toggleAttribute('data-pending', true);
+      section.querySelector('[role="status"]')!.textContent = 'Looking for related books.';
+    }
+    let limit = candidates;
+    while (!signal.aborted) {
+      await Promise.all(pending.map(async kind => {
+        try {
+          ranked[kind] = await lookup({
+            kind: 'related', shelf: kind, id: row.id, limit, version,
+          }, this.built);
+        } catch {
+          failed.add(kind);
+        }
+      }));
+      if (signal.aborted) return;
+      const shelves = neighbourShelves(row, ranked, shelfSize);
+      pending = kinds.filter(kind => !failed.has(kind) && shelves[kind].length < shelfSize &&
+        ranked[kind].length === limit);
+      if (!pending.length) {
+        for (const kind of kinds) this.showKind(row, kind, shelves[kind], failed.has(kind), signal);
+        return;
+      }
+      limit *= 2;
+    }
   }
 
-  private async showKind(row: CatalogueRow, kind: Kind, signal: AbortSignal) {
+  private showKind(row: CatalogueRow, kind: Kind, books: CatalogueRow[], failed: boolean, signal: AbortSignal) {
     const section = this.field(kind);
     const list = section.querySelector('ul')!;
     const status = section.querySelector('[role="status"]')!;
-    list.replaceChildren();
-    list.toggleAttribute('data-pending', true);
-    status.textContent = 'Looking for related books.';
-    try {
-      const found = await lookup({
-        kind: 'related', shelf: kind, id: row.id, limit: candidates, version: this.settings?.version ?? null,
-      }, this.built);
-      if (signal.aborted) return;
-      const books = distinctWorks(row, found, shelfSize);
-      const showCovers = this.settings?.noExternal === false && books.some(book => (book.coverId ?? 0) > 0);
-      list.className = showCovers ? 'cover-grid related-covers' : 'related-list';
-      for (const other of books) {
-        const item = document.createElement('li');
-        item.dataset.work = other.work;
-        const link = bookLink(other);
-        const caption = document.createElement('span');
-        caption.className = 'cover-caption';
-        caption.append(...Array.from(link.childNodes));
-        link.append(caption);
-        if (showCovers) {
-          const cover = new Image(144, 216);
-          cover.alt = '';
-          cover.referrerPolicy = 'no-referrer';
-          const fallback = typographicCover(other.title, other.authors);
-          cover.dataset.coverFallback = fallback;
-          link.prepend(cover);
-          if (other.coverId && other.coverId > 0) {
-            cover.addEventListener('load', () => {
-              if (cover.naturalWidth <= 1) cover.src = fallback;
-            }, { once: true, signal });
-            cover.addEventListener('error', () => { cover.src = fallback; }, { once: true, signal });
-            cover.src = coverUrl(other.coverId, 'M');
-          } else cover.src = fallback;
-        }
-        const credit = document.createElement('span');
-        credit.className = 'related-credit';
-        credit.dir = 'auto';
-        credit.textContent = byline(other);
-        item.append(link, credit);
-        const shared = sharedSubject(row.subjects, other.subjects);
-        const reason = kind === 'cf' ? 'Often read together' : shared ? `Shared subject: ${subjectLabel(shared)}` : '';
-        if (reason) {
-          const explanation = document.createElement('span');
-          explanation.className = 'related-reason';
-          explanation.textContent = reason;
-          item.append(explanation);
-        }
-        list.append(item);
+    const showCovers = this.settings?.noExternal === false && books.some(book => (book.coverId ?? 0) > 0);
+    list.className = showCovers ? 'cover-grid related-covers' : 'related-list';
+    for (const other of books) {
+      const item = document.createElement('li');
+      item.dataset.work = other.work;
+      const link = bookLink(other);
+      const caption = document.createElement('span');
+      caption.className = 'cover-caption';
+      caption.append(...Array.from(link.childNodes));
+      link.append(caption);
+      if (showCovers) {
+        const cover = new Image(144, 216);
+        cover.alt = '';
+        cover.referrerPolicy = 'no-referrer';
+        const fallback = typographicCover(other.title, other.authors);
+        cover.dataset.coverFallback = fallback;
+        link.prepend(cover);
+        if (other.coverId && other.coverId > 0) {
+          cover.addEventListener('load', () => {
+            if (cover.naturalWidth <= 1) cover.src = fallback;
+          }, { once: true, signal });
+          cover.addEventListener('error', () => { cover.src = fallback; }, { once: true, signal });
+          cover.src = coverUrl(other.coverId, 'M');
+        } else cover.src = fallback;
       }
-      status.textContent = books.length ? '' : 'No related books found.';
-    } catch {
-      if (!signal.aborted) status.textContent = 'Related books could not load. Reload to try again.';
-    } finally {
-      if (!signal.aborted) list.removeAttribute('data-pending');
+      const credit = document.createElement('span');
+      credit.className = 'related-credit';
+      credit.dir = 'auto';
+      credit.textContent = byline(other);
+      item.append(link, credit);
+      const shared = sharedSubject(row.subjects, other.subjects);
+      const label = shared && subjectLabel(shared);
+      const reason = kind === 'cf' ? 'Often read together' : label ? `Shared subject: ${label}` : '';
+      if (reason) {
+        const explanation = document.createElement('span');
+        explanation.className = 'related-reason';
+        explanation.textContent = reason;
+        item.append(explanation);
+      }
+      list.append(item);
     }
+    status.textContent = failed ? 'Related books could not load. Reload to try again.' :
+      books.length ? '' : 'No related books found.';
+    list.removeAttribute('data-pending');
   }
 }
 

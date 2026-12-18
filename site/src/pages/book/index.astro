@@ -19,29 +19,31 @@ const available = existsSync(resolve('public/models/manifest.json'));
           <h1 data-title dir="auto">Book details</h1>
           <p data-byline dir="auto"></p>
           <p data-why dir="auto" hidden></p>
-          <div class="work-subjects" data-subject-group hidden>
-            <p data-genre dir="auto" hidden></p>
-          </div>
           <div class="byline-placeholder book-placeholder" aria-hidden="true"></div>
-        </div>
-        <div class="facts-slot">
-          <div class="book-placeholder" aria-hidden="true"></div>
-          <div class="work-facts" data-facts hidden>
-            <dl>
-              <div data-fact-year><dt>First published</dt><dd></dd></div>
-              <div data-fact-subjects><dt>Subjects</dt><dd></dd></div>
-            </dl>
-            <details class="subjects" data-subject-more>
-              <summary>All subjects</summary>
-              <p data-subjects></p>
-            </details>
-          </div>
         </div>
         <div class="action-slot">
           <div class="book-placeholder" aria-hidden="true"></div>
           <div class="actions" data-actions hidden>
             <button class="primary" type="button" data-shelf="to_read">Want to read</button>
             <button type="button" data-shelf="read">Mark as read</button>
+          </div>
+        </div>
+        <div class="facts-slot">
+          <div class="book-placeholder" aria-hidden="true"></div>
+          <div class="work-facts" data-facts hidden>
+            <dl>
+              <div data-fact-year>
+                <dt title="Year of the work, as recorded by Open Library">Year</dt><dd></dd>
+              </div>
+              <div data-fact-subjects>
+                <dt>Subjects</dt>
+                <dd data-subject-group hidden><span data-genre dir="auto" hidden></span></dd>
+              </div>
+            </dl>
+            <details class="subjects" data-subject-more>
+              <summary>All subjects</summary>
+              <p data-subjects></p>
+            </details>
           </div>
         </div>
         <div class="description-slot" data-pending>
@@ -80,6 +82,17 @@ const available = existsSync(resolve('public/models/manifest.json'));
   .book-page .jacket-slot { aspect-ratio: 2 / 3; }
   .book-page .jacket-slot > * { width: 100%; height: 100%; }
   .book-page .jacket-slot img { width: 100%; height: 100%; aspect-ratio: 2 / 3; object-fit: contain; }
+  .book-page .work-identity [data-why] {
+    white-space: normal; overflow: visible; text-overflow: clip;
+  }
+  @media (width < 45rem) {
+    .book-page .work-heading {
+      grid-template-areas: "jacket identity" "actions actions" "facts facts" "about about";
+    }
+    .book-page .work-identity [data-why] {
+      max-block-size: 2lh; overflow-y: auto;
+    }
+  }
   .book-page .action-slot { min-height: 44px; }
   .book-page .description-slot {
     min-height: calc(4lh + 2.5rem + 44px); max-width: 65ch; width: 100%;

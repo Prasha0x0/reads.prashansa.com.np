@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { distinctWorks, pickLine, repeats, sharedShare, subjectLabel, workKey } from '../../src/lib/book-display.ts';
+import {
+  displaySubjects, distinctWorks, neighbourShelves, pickLine, repeats, sharedShare, subjectLabel, workKey,
+} from '../../src/lib/book-display.ts';
 
 const wiki = 'Romeo and Juliet is a tragedy written by William Shakespeare early in his career about the '
   + 'romance between two Italian youths from feuding families. It was among Shakespeare\'s most popular plays.';
@@ -60,22 +62,63 @@ test('matching_titles_require_a_matching_known_author', () => {
   assert.deepEqual(distinctWorks(book(1, 'Marilynne Robinson'), found, 6), found.slice(0, 3));
 });
 
-test('subject_labels_use_title_case_without_changing_capitals', () => {
-  assert.equal(subjectLabel('young lovers'), 'Young Lovers');
-  assert.equal(subjectLabel('drama'), 'Drama');
-  assert.equal(subjectLabel('history of the city'), 'History of the City');
-  assert.equal(subjectLabel('old man and the sea'), 'old man and the sea');
-  assert.equal(subjectLabel('star-crossed lovers, verona (italy)'), 'Star-crossed Lovers, Verona (Italy)');
-  assert.equal(subjectLabel('British and Irish drama'), 'British and Irish drama');
-  assert.equal(subjectLabel('  nepali   poetry '), 'Nepali Poetry');
+test('both_shelves_use_original_ranks_and_backfill_in_order', () => {
+  const book = (id: number, title: string) => ({ id, work: `OL${id}W`, title, authors: 'William Shakespeare' });
+  const own = book(1, 'Romeo and Juliet');
+  const hamlet = book(2, 'Hamlet');
+  const tempest = book(3, 'The Tempest');
+  const lear = book(4, 'King Lear');
+  const macbeth = book(5, 'Macbeth');
+  const othello = book(6, 'Othello');
+  const henry = book(7, 'Henry V');
+  const shelves = neighbourShelves(own, {
+    cf: [hamlet, book(8, 'Tempest (adaptation)'), lear, own, macbeth],
+    text: [tempest, hamlet, { ...lear, title: 'Lear' }, book(9, 'Romeo & Juliet'), othello, henry],
+  }, 3);
+  assert.deepEqual(shelves.cf, [hamlet, lear, macbeth]);
+  assert.deepEqual(shelves.text, [tempest, othello, henry]);
 });
 
-test('pick_reason_becomes_one_plain_line', () => {
-  assert.equal(pickLine('Similar to Middlemarch'), 'In your picks: similar to Middlemarch');
-  assert.equal(pickLine('Often read with Emma'), 'In your picks: often read with Emma');
-  assert.equal(pickLine('Because you rated Emma 5 stars'), 'In your picks because you rated Emma 5 stars');
-  assert.equal(pickLine('BBC reading list'), 'In your picks: BBC reading list');
-  assert.equal(pickLine('  Popular\nwith   readers '), 'In your picks: popular with readers');
+test('subject_labels_clean_qualifiers_and_restore_proper_names', () => {
+  assert.equal(subjectLabel('young lovers'), 'Young Lovers');
+  assert.equal(subjectLabel('history of the city'), 'History of the City');
+  assert.equal(subjectLabel('British and irish drama (dramatic works by one author)'), 'British and Irish drama');
+  assert.equal(subjectLabel('british and irish drama'), 'British and Irish drama');
+  assert.equal(subjectLabel('  nepali   poetry '), 'Nepali poetry');
+  assert.equal(subjectLabel('Translations from english into french'), 'Translations from English into French');
+  assert.equal(subjectLabel('Drama (stage) (early works (to 1800))'), 'Drama');
+  assert.equal(subjectLabel('Poetry (early works) in translation'), 'Poetry (early works) in translation');
+});
+
+test('three_display_chips_merge_equivalent_labels_and_preserve_source_terms', () => {
+  const source = [
+    'British and irish drama (dramatic works by one author)', 'british and Irish drama',
+    'Conflicto entre generaciones', 'Conflict of generations', 'Generational conflict',
+    'Classical Literature', 'English history',
+  ];
+  const original = [...source];
+  assert.deepEqual(displaySubjects(source), {
+    tag: 'British and Irish drama', others: ['Generational conflict', 'Classical Literature'],
+  });
+  assert.deepEqual(source, original);
+});
+
+test('foreign_function_words_match_whole_words_and_leave_a_fallback', () => {
+  const foreign = ['Histoire de la ville', 'Historia del mar', 'Liebe und Tod', 'Arts et métiers',
+    'Historia y memoria', 'Vie des artistes', 'História dos livros', 'Storia della città'];
+  assert.deepEqual(displaySubjects([...foreign, 'Entrepreneurs', 'Design', 'Youth']).others,
+    ['Entrepreneurs', 'Design', 'Youth']);
+  assert.deepEqual(displaySubjects(foreign).others, foreign.slice(0, 3));
+  assert.deepEqual(displaySubjects([' ', '(qualifier)']).others, []);
+});
+
+test('pick_reason_names_the_book_and_preserves_the_complete_fragment', () => {
+  assert.equal(pickLine('Similar to Middlemarch'), 'Similar to Middlemarch');
+  assert.equal(pickLine('Often read with Emma'), 'Often read with Emma');
+  assert.equal(pickLine('Because you rated Emma 4 stars'), 'You rated Emma 4 stars');
+  assert.equal(pickLine('BBC reading list'), 'BBC reading list');
+  assert.equal(pickLine('  Popular\nwith   readers '), 'Popular with readers');
   assert.equal(pickLine('   '), '');
-  assert.equal(Array.from(pickLine('x'.repeat(200))).length, 'In your picks: '.length + 80);
+  const long = `Often read with ${'A long title '.repeat(10)}(Volume II)`;
+  assert.equal(pickLine(long), long);
 });
