@@ -1,0 +1,55 @@
+cff-version: 1.2.0
+message: "Use this record to cite Pustak. For the goodreads version, also cite the two articles below."
+type: software
+title: "Pustak: open book picks that run in your browser"
+authors:
+  - family-names: Tuladhar
+    given-names: Prashansa
+repository-code: "https://github.com/Prasha0x0/reads.prashansa.com.np"
+url: "https://reads.prashansa.com.np"
+license: MIT
+version: "1.0.0"
+date-released: 2026-12-18
+references:
+  - type: data
+    title: "goodbooks-10k"
+    authors:
+      - family-names: Zajac
+        given-names: Zygmunt
+    commit: "6dd165b555a7b47b2dd36743a425776e641ff50c"
+    url: "https://github.com/zygmuntz/goodbooks-10k"
+    license: CC-BY-SA-4.0
+  - type: data
+    title: "UCSD Book Graph"
+    authors:
+      - family-names: Wan
+        given-names: Mengting
+      - family-names: McAuley
+        given-names: Julian
+    url: "https://mengtingwan.github.io/data/goodreads.html"
+  - type: article
+    title: "Item Recommendation on Monotonic Behavior Chains"
+    authors:
+      - family-names: Wan
+        given-names: Mengting
+      - family-names: McAuley
+        given-names: Julian
+    year: 2018
+  - type: article
+    title: "Fine-Grained Spoiler Detection from Large-Scale Review Corpora"
+    authors:
+      - family-names: Wan
+        given-names: Mengting
+      - family-names: Misra
+        given-names: Rishabh
+      - family-names: Nakashole
+        given-names: Ndapa
+      - family-names: McAuley
+        given-names: Julian
+    year: 2019
+  - type: data
+    title: "Open Library Data Dumps"
+    authors:
+      - name: Open Library
+    version: "2026-11-30"
+    url: "https://openlibrary.org/developers/dumps"

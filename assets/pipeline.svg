@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 344" role="img"
+     aria-labelledby="pipeline-title pipeline-desc" lang="en" xml:lang="en">
+  <title id="pipeline-title">How Pustak builds and serves book picks</title>
+  <desc id="pipeline-desc">Read each row from left to right. Open Library, goodbooks-10k
+    and UCSD supply book records and reading data. Both tracks share a catalogue. Each
+    track has its own frozen splits. Pustak trains and tunes baselines, a text encoder
+    and a hybrid. The text vectors also support the bandit, query encoder and map.
+    Evaluation runs supply the scoreboard. The lower row starts with export. Pustak packs
+    the catalogue and model files into a site models release. The static site loads the
+    files. The reader's browser scores books and shows reasons for its picks.</desc>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --paper: #faf9f6;
+      --card: #fff;
+      --ink: #242522;
+      --muted: #595a53;
+      --accent: #225e47;
+      --on-accent: #fff;
+      --line: #d7d6ce;
+      --edge: #777970;
+      --sage: #eeede7;
+      --selection: #dfede2;
+      --peach: #e4d8cf;
+      --sky: #d8dfe3;
+      --body: Manrope, system-ui, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #191b19;
+        --card: #242824;
+        --ink: #f4f2eb;
+        --muted: #c1c3ba;
+        --accent: #a9dfbf;
+        --on-accent: #14271a;
+        --line: #474a44;
+        --edge: #999d92;
+        --sage: #30332e;
+        --selection: #304637;
+        --peach: #483d36;
+        --sky: #374148;
+      }
+    }
+    text { font-family: var(--body); }
+    .heading { fill: var(--ink); font-size: 20px; font-weight: 700; }
+    .detail { fill: var(--muted); font-size: 16px; }
+    .box { fill: var(--card); stroke: var(--edge); stroke-width: 1.5; }
+    .source { fill: var(--sage); }
+    .models { fill: var(--sky); }
+    .result { fill: var(--selection); }
+    .flow {
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 2.5;
+      stroke-linejoin: round;
+      marker-end: url(#arrow);
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" orient="auto"
+            markerWidth="4" markerHeight="4">
+      <path d="M0 0 10 5 0 10Z" fill="var(--accent)"/>
+    </marker>
+  </defs>
+
+  <path fill="var(--paper)" d="M0 0H1160V344H0Z"/>
+
+  <g aria-hidden="true">
+    <path class="flow" d="M208 88h28"/>
+    <path class="flow" d="M426 88h28"/>
+    <path class="flow" d="M644 88h28"/>
+    <path class="flow" d="M918 88h28"/>
+    <path class="flow" d="M796 156v38H142v32"/>
+    <path d="M332 156v38" stroke="var(--accent)" stroke-width="2.5"/>
+    <circle cx="332" cy="194" r="4" fill="var(--accent)"/>
+    <path class="flow" d="M264 276h46"/>
+    <path class="flow" d="M556 276h46"/>
+    <path class="flow" d="M848 276h46"/>
+  </g>
+
+  <g transform="translate(20 20)">
+    <rect class="box source" width="188" height="136" rx="12"/>
+    <text class="heading" x="15" y="33">Sources</text>
+    <text class="detail" x="15" y="62">Open Library</text>
+    <text class="detail" x="15" y="87">goodbooks-10k</text>
+    <text class="detail" x="15" y="112">UCSD Book Graph</text>
+  </g>
+  <g transform="translate(238 20)">
+    <rect class="box" width="188" height="136" rx="12"/>
+    <text class="heading" x="15" y="33">Catalogue</text>
+    <text class="detail" x="15" y="62">Match editions</text>
+    <text class="detail" x="15" y="85">to shared work IDs.</text>
+  </g>
+  <g transform="translate(456 20)">
+    <rect class="box" width="188" height="136" rx="12"/>
+    <text class="heading" x="15" y="33">Frozen splits</text>
+    <text class="detail" x="15" y="62">Split each track:</text>
+    <text class="detail" x="15" y="85">training, validation</text>
+    <text class="detail" x="15" y="108">and test readers.</text>
+  </g>
+  <g transform="translate(674 20)">
+    <rect class="box models" width="244" height="136" rx="12"/>
+    <text class="heading" x="15" y="33">Models</text>
+    <text class="detail" x="15" y="62">Baselines and hybrid</text>
+    <text class="detail" x="15" y="87">Fine-tuned text encoder</text>
+    <text class="detail" x="15" y="112">Bandit, query encoder, map</text>
+  </g>
+  <g transform="translate(948 20)">
+    <rect class="box" width="192" height="136" rx="12"/>
+    <text class="heading" x="15" y="33">Evaluation</text>
+    <text class="detail" x="15" y="62">Compare test runs</text>
+    <text class="detail" x="15" y="85">on the scoreboard.</text>
+  </g>
+
+  <g transform="translate(20 228)">
+    <rect class="box" width="244" height="96" rx="12"/>
+    <text class="heading" x="15" y="36">Export</text>
+    <text class="detail" x="15" y="67">Manifest and hashed parts</text>
+  </g>
+  <g transform="translate(312 228)">
+    <rect class="box" width="244" height="96" rx="12"/>
+    <text class="heading" x="15" y="36">Site models release</text>
+    <text class="detail" x="15" y="67">Files for both versions</text>
+  </g>
+  <g transform="translate(604 228)">
+    <rect class="box" width="244" height="96" rx="12"/>
+    <text class="heading" x="15" y="36">Static site</text>
+    <text class="detail" x="15" y="67">Load the selected version.</text>
+  </g>
+  <g transform="translate(896 228)">
+    <rect class="box result" width="244" height="96" rx="12"/>
+    <text class="heading" x="15" y="36">Score in the browser</text>
+    <text class="detail" x="15" y="67">Show picks and reasons.</text>
+  </g>
+</svg>
