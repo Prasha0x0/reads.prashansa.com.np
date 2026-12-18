@@ -77,6 +77,8 @@ class Writer:
         entry.update(path=f"{self.folder}/{name}", **fields)
         target = self.root / entry["path"]
         target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists() and target.read_bytes() != data:
+            raise ValueError(f"Conflicting content for {entry['path']}")
         target.write_bytes(data)
         self.groups[group].append(entry)
         return entry
@@ -388,6 +390,7 @@ def _t1_files(q: Writer, site: Path, meta: dict) -> None:
     if (
         d % (2 * meta["heads"]) or vocab > 40_000 or meta.get("max_length") != 64
         or meta.get("pooling") != "mean" or meta.get("normalize") is not True
+        or type(meta.get("first_att_norm")) is bool and "first_attn_norm" not in meta
         or type(meta.get("first_attn_norm")) is not bool
     ):
         raise ValueError("Invalid T1 architecture")
@@ -508,7 +511,7 @@ def _mood(root: Path, n: int, options: dict, scratch: Path, records: list[dict])
     if run is not None and run["config"].get("vector_sha256") != digest:
         raise ValueError("The mood evaluation used different item vectors")
     if projection is not None and projection[0].shape != (v.shape[1],):
-        raise ValueError("Mood projection and mood vector widths differ")
+        raise ValueError("Mood projection and query encoder width differ")
     q = Writer(root, "shared/query")
     _query_files(q, site, meta)
     encoder_files = [entry for group in q.groups.values() for entry in group]
@@ -581,6 +584,7 @@ def _version(
         from pustak.splits import load_split
 
         split = load_split(paths.PROC / f"split-{track}")
+        matrix = load_S(paths.ART / "cf" / f"{track}-{cf}-k{k}.npz") if False else matrix
         matrix = with_min_support(matrix, split.train, int(hp["min_support"]))
         del split
     writer = Writer(root, track)
@@ -625,7 +629,7 @@ def _version(
     writer.table("clusters", labels[track])
     if query:
         shipped = [
-            r for r in records if r["kind"] == "query" and r["track"] == track
+            r for r in records if r["track"] == track and r["kind"] == "query"
             and r["config"].get("shipped") and r["model"] != "teacher"
             and r["config"].get("vectors", "finetuned") == vectors
         ]
@@ -645,6 +649,7 @@ def _version(
 
 def entries(manifest: Manifest, *, retained: bool = True) -> list[dict]:
     refs = list(manifest["catalogue"]["files"])
+    refs.extend(manifest.get("reader", {}).get("books", {}).values())
     for version in [*manifest["versions"].values(), manifest.get("mood", {"files": {}})]:
         for group in version["files"].values():
             refs.extend(group)
@@ -654,10 +659,13 @@ def entries(manifest: Manifest, *, retained: bool = True) -> list[dict]:
     for entry in refs:
         path = entry["path"]
         parts = PurePosixPath(path).parts
+        reader_book = parts[:2] == ("shared", "reader") and re.fullmatch(
+            r"book\.[0-9a-f]{10}\.json", parts[-1]
+        )
         if (
             len(parts) not in (2, 3) or parts[0] not in ("shared", *TRACKS)
-            or (len(parts) == 3 and parts[1] != "query") or not HASHED.fullmatch(parts[-1])
-            or "/".join(parts) != path or "\\" in path
+            or (len(parts) == 3 and parts[1] != "query" and not reader_book)
+            or not HASHED.fullmatch(parts[-1]) or "/".join(parts) != path or "\\" in path
         ):
             raise ValueError(f"Invalid asset path {path!r}")
         ref = {k: entry[k] for k in ("path", "bytes", "sha256")}
@@ -760,6 +768,12 @@ def export_site(
         }
         if mood is not None:
             manifest["mood"] = mood
+        if (paths.PROC / "reader/index.json").is_file():
+            from pustak.reader import export_reader
+
+            reader = export_reader(Writer(stage, "shared/reader"), paths.PROC, set(cat["work"]))
+            if reader:
+                manifest["reader"] = reader
         old = out / "manifest.json"
         if keep_previous and old.exists():
             active = {e["path"] for e in entries(manifest)}

@@ -19,6 +19,7 @@ dependencies = [
   "typer",
   "umap-learn",
   "implicit>=0.7.3",
+  "lxml>=6.2.1",
 ]
 
 [project.optional-dependencies]

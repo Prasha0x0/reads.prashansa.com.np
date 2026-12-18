@@ -19,13 +19,13 @@ md5 = "1d4757cb061ec28dc1f62d86b8888246"
 
 [sources.ol-editions]
 url = "https://archive.org/download/ol_dump_2026-11-30/ol_dump_editions_2026-11-30.txt.gz"
-bytes = 12739698596
-md5 = "8f651653d45ebf9b5d6f5eafd7e7d883"
+bytes = 793263272
+md5 = "62c13cfac507186dbdd6322953926944"
 
 [sources.ol-authors]
 url = "https://archive.org/download/ol_dump_2026-11-30/ol_dump_authors_2026-11-30.txt.gz"
-bytes = 793263272
-md5 = "1125f6925b41f06ccb794905f249f89b"
+bytes = 1452329992
+md5 = "56d18c20500f8b10f71ed9479eac31c2"
 
 [sources.ol-ratings]
 url = "https://archive.org/download/ol_dump_2026-11-30/ol_dump_ratings_2026-11-30.txt.gz"
@@ -34,18 +34,18 @@ md5 = "c223ae15875d834cb18a7a6df5d57719"
 
 [sources.ol-reading-log]
 url = "https://archive.org/download/ol_dump_2026-11-30/ol_dump_reading-log_2026-11-30.txt.gz"
-bytes = 128147516
-md5 = "b3c3a9d7abb533edc84dabdf5ae6c509"
+bytes = 97250033
+md5 = "ec81c4ad75b0a66502bf92176e7b883"
 
 [sources.ol-lists]
 url = "https://archive.org/download/ol_dump_2026-11-30/ol_dump_lists_2026-11-30.txt.gz"
 bytes = 61552411
-md5 = "ec81c4ad75b0a66502bf92176e7bde23"
+md5 = "ec81c4ad75b0a66502bf92176e7b883"
 
 [sources.ol-redirects]
 url = "https://archive.org/download/ol_dump_2026-11-30/ol_dump_redirects_2026-11-30.txt.gz"
 bytes = 76214263
-md5 = "effb14f357d781585a801897f12e6b7f"
+md5 = "efb14f357d781585a801897f12e6b7f"
 
 [sources.ol-wikidata]
 url = "https://archive.org/download/ol_dump_2026-11-30/ol_dump_wikidata_2026-11-30.txt.gz"
@@ -56,22 +56,29 @@ md5 = "62c13cfac507186dbdd6322953926944"
 [sources.goodbooks-10k]
 repo = "https://github.com/zygmuntz/goodbooks-10k"
 commit = "6dd165b555a7b47b2dd36743a425776e641ff50c"
-files = ["ratings.csv", "to_read.csv", "books.csv", "book_tags.csv", "tags.csv", "LICENSE", "README.md"]
+files = ["ratings.csv", "to_read.csv", "books.csv", "tags.csv", "book_tags.csv", "LICENSE", "README.md"]
 
 # UCSD Goodreads Book Graph: academic use only, do not redistribute.
 # Fetched only with --i-accept-the-ucsd-terms. Never committed, never uploaded.
 [sources.ucsd-interactions-dated]
-url = "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads/goodreads_interactions_dedup.json.gz"
+url = "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads_interactions_dedup.json.gz"
 consent = "ucsd"
 
 [sources.ucsd-books]
-url = "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads/goodreads_books.json.gz"
+url = "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads_books.json.gz"
 consent = "ucsd"
 
 [sources.ucsd-book-works]
-url = "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads/goodreads_book_works.json.gz"
+url = "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads_book_works.json.gz"
 consent = "ucsd"
 
 [sources.ucsd-book-id-map]
-url = "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads/book_id_map.csv"
+url = "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads_book_id_map.csv"
 consent = "ucsd"
+
+# Reader discovery has a separate command and records one commit per edition.
+[reader.standardebooks]
+organization = "https://github.com/standardebooks"
+inventory = "https://api.github.com/orgs/standardebooks/repos"
+pins = "data/proc/reader-editions.parquet"
+access_checked = "2026-12-18"

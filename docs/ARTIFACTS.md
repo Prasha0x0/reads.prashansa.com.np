@@ -34,7 +34,7 @@ tokenizer and T1 query metadata retain the exact bytes from the encoder build.
 | `versions` | Object keyed by `open` or `goodreads`. Only available versions appear. |
 | `versions[t].default` | Boolean. Exactly one version has `true`. |
 | `versions[t].dim` | Integer width of the stored full vector |
-| `versions[t].params` | Hybrid settings. `cf` is the CF model name. `k_neigh` and `dim` are integers. `w_cf`, `w_txt`, `w_pop` and optional `w_gems` are numbers. A missing `w_gems` means zero. Use `params.dim` coordinates for full-pass fusion. |
+| `versions[t].params` | Hybrid settings. `cf` is the CF model name and `dim` and `k_neigh` are integers. `w_cf`, `w_txt`, `w_pop` and optional `w_gems` are numbers. A missing `w_gems` means zero. Use `params.dim` coordinates for full-pass fusion. |
 | `versions[t].params.weights` | Profile weight mode for CF and text. Values are `rating` and `binary`. The default is `rating` if the field is absent. |
 | `versions[t].params.min_weight` | Inclusive split weight threshold in `binary` mode. Values are 2, 3 and 4. The default is 2 if the field is absent. |
 | `versions[t].params.prior_prec` | Optional positive precision of the zero-mean session prior. Defaults to 1. |
@@ -51,6 +51,7 @@ tokenizer and T1 query metadata retain the exact bytes from the encoder build.
 | `mood.vector_sha256` | SHA-256 over the input array's shape, dtype and vector bytes in C order. |
 | `mood.runs` | Array of source run id strings |
 | `mood.files` | Object mapping group names to arrays of file records. Groups are `query`, `moodpca` (when `pca_dims` is nonzero), `moodvec` and `moodscale`. All paths start with `shared/query/`. |
+| `reader` | Optional shared edition map described in the Reader section. |
 | `previous` | Optional array of file records kept for readers of the previous release |
 
 Use a positive rating as the split weight. For unrated books, use 4 for `read`,
@@ -89,6 +90,42 @@ bytes that the lock describes. The build checks the digest before using a local 
 {"release":"site-models-20261217","files":[{"path":"shared/catalogue.h.0.json","url":"https://github.com/Prasha0x0/reads.prashansa.com.np/releases/download/site-models-20261217/shared__catalogue.h.0.json","bytes":43,"sha256":"H"}]}
 ```
 
+## Reader
+
+When a release includes at least one edition, `reader.schema` is `1`,
+`reader.runs` lists the build run IDs and `reader.books` maps catalogue work
+keys such as `OL1W` to file records. Each record contains `path`, `bytes`,
+`sha256`, the edition `title` and the integer OPF word count `words`.
+Each path has the form `shared/reader/book.<hash10>.json`. Both model tracks
+use the same record. Look up the catalogue row's work key to find an edition.
+An absent `reader` field means the release offers no editions.
+
+A book is a single compact UTF-8 JSON object of at most 1,048,576 bytes.
+Verify the file bytes and SHA-256 after HTTP transfer decoding. Render run
+strings as text nodes. The edition object has the following fields.
+
+| Field | Meaning |
+| --- | --- |
+| `schema`, `work` | Integer `1` and the catalogue work key |
+| `title`, `authors`, `language` | OPF title, ordered array of author names and language tag |
+| `source.name`, `source.url` | `Standard Ebooks` and the canonical edition URL |
+| `source.repo`, `source.commit` | Repository name under `standardebooks` and full pinned Git commit SHA |
+| `source.license` | `CC0 1.0 for Standard Ebooks contributions; the underlying text is in the public domain in the United States` |
+| `chapters` | Spine-ordered array of objects containing string `id`, string `title` and array `blocks` |
+| `end.colophon`, `end.uncopyright` | Separate arrays of blocks containing edition credits and rights text |
+
+Each block has `t` and `runs`. For `h2`, `h3`, `p` and `quote`, `runs` is an
+ordered array of objects with a text string `s`. Optional flags `i`, `b`
+and `sc` have the value `true` and indicate italics, bold and small caps.
+For `verse`, `runs` is an array of lines, each an array of those same runs.
+For `hr`, `runs` is empty.
+
+`pustak reader select` inventories the public GitHub repositories and writes
+decisions and commit pins to `data/proc/reader-editions.parquet`. Fetch reads
+those pins. Build reads the pinned Git objects offline. It processes admitted
+editions in descending catalogue popularity and measures the serialized size
+of each complete edition against the 60,000,000-byte collection budget.
+
 ## Binary header
 
 All `.bin` files start with these 32 bytes. All multibyte numbers in the
@@ -106,7 +143,7 @@ header and payload use little-endian order. Floating point numbers use IEEE
 | 32 | variable | Payload |
 
 | Group or role | Kind | Dtype | `C` | Payload in byte order |
-| --- | ---: | ---: | ---: | --- |
+| --- | ---: | ---: | --- |
 | `vec` | 1 | 1 | Full dimension | `R*C` signed int8 coordinates, row by row |
 | `vecscale` | 2 | 2 | 1 | `R` float16 scales in global id order |
 | `vec64` | 3 | 1 | 64 | `64*R` int8 coordinates, then `R` float16 scales |
@@ -116,12 +153,12 @@ header and payload use little-endian order. Floating point numbers use IEEE
 | `pop` | 7 | 3 | 1 | `R` uint16 values in global id order |
 | `map` | 8 | 3 | 3 | `R` triples of uint16 in global id order |
 | `pca64` | 9 | 4 | Full dimension | `64*C` float32 components by row, then `C` float32 means |
-| `emb` | 10 | 1 | Query dimension | `R*C` int8 coordinates by tokenizer id |
-| `scale` | 11 | 2 | 1 | `R` float16 token scales |
+| `emb` | 10 | 1 | Query dimension | `R*C` int8 coordinates, row by row |
+| `scale` | 11 | 2 | 1 | `R` float16 scales in global id order |
 | `weights` | 12 | 2 | 1 | `R` float16 static token weights, when present |
 | `dense` | 10 | 1 | Query dimension | Concatenated T1 int8 matrices in layer order |
 | `dense-scale` | 11 | 2 | 1 | One float16 scale per original dense matrix row |
-| `norm` | 12 | 2 | 1 | Concatenated float16 T1 LayerNorm gains |
+| `norm` | 12 | 2 | 1 | Concatenated float16 norm vectors in evaluation order |
 | `moodpca` | 13 | 4 | Query encoder width | `R*C` float32 components by row, then `C` float32 means. `R` is `mood.pca_dims`. |
 | `moodvec` | 1 | 1 | `mood.dim` | Same layout as `vec` |
 | `moodscale` | 2 | 2 | 1 | Same layout as `vecscale` |
@@ -170,7 +207,7 @@ word boundary to fit 28 characters. When no term fits, the label uses the
 cluster number. Count the work triples with each cluster id to get book counts.
 
 ```json
-[{"id":0,"label":"River journeys","terms":["Fiction","River journeys"],"center":[12000,31000]}]
+[{"id":0,"label":"River journeys","terms":["River journeys","River journeys in fiction"],"center":[12000,31000]}]
 ```
 
 `versions[t].files.map_png` contains one record for `<version>/map.<hash>.png`
@@ -220,18 +257,18 @@ gives a null display title when `title` is *The Outsiders*.
 
 `desc.<hash>.<k>.json` maps decimal id strings to cleaned description strings.
 Part `k` covers ids `2000*k` through `2000*k + 1999`. An absent key means
-there is no description. For example, `{"0":"A journey along a river."}` gives
+there is no description. For example, `{"0":"A journey along the river."}` gives
 the description for id zero.
 
 `isbn.<hash>.<p>.bin` uses a two-digit decimal bucket `p`. Take decimal
 digits four and five of the ISBN-13, counting from one. For `9780385353311`
 use bucket `03`. Keep the whole ISBN, including `978` or `979`, as the binary
 key. For `gr.<hash>.<p>.bin`, use the Goodreads book id modulo 64 and pad
-the bucket to two decimal digits. Both tables use unsigned keys in ascending
+the bucket to two digits. Both tables use unsigned keys in ascending
 order. Use `BigInt` and `getBigUint64` in JavaScript. Binary search the keys,
 then read the id at file offset `32 + 8*R + 4*index`. Empty buckets have no
 file. A large bucket has an extra numeric part after the bucket number.
-Select its file with `bucket`, `first` and `last`. Compare bounds as integers.
+Select its file by the bucket and key range. Compare bounds as integers.
 
 `titlekey.<hash>.json` maps `norm_title(title)|norm_author(first named author)`
 to the integer work id. Use `pustak.text` normalisation. The writer also indexes
@@ -257,11 +294,11 @@ distinct authors for the opening places.
 | --- | --- | --- |
 | Most logged as read, published before 1950 | First publication year before 1950 | Open Library already read entries |
 | Nepali and South Asian books | The title or first author contains Devanagari, or the subjects match the rule below | Public popularity |
-| Popular books published since 2016 | First publication year of 2016 or later | Public popularity |
+| Popular books published since 2016 | First publication year at least 2016 | Open Library reading-log entries |
 
 For the regional shelf, use case-insensitive substring matches on the full
 subject list. Accept Nepal, Nepali literature, Hindi literature, Indian
-literature, Indic literature or Kathmandu. Also accept India together with
+literature, Indian fiction or Kathmandu. Also accept India together with
 Fiction, in the same subject or different subjects. The regional fact
 identifies the matching subject, subjects or script evidence.
 
@@ -272,7 +309,7 @@ ranking and skip works already displayed. Read the exported `ids` array for
 the books and order on a particular shelf.
 
 ```json
-[{"title":"Nepali and South Asian books","rule":"Books with a Devanagari title or author, or with Nepal, Kathmandu, Nepali, Hindi, Indian literature, Indic literature or India together with fiction. Subject matches ignore case and can occur within a longer subject. Books are ranked by public popularity.","ids":[4],"facts":["Subject: Kathmandu Valley"],"ranked_ids":[4]}]
+[{"title":"Nepali and South Asian books","rule":"Books with a Devanagari title or author, or with Nepal, Kathmandu, Nepali, Hindi, Indian literature, Indic literature, or India together with fiction, among their subjects.","ids":[4],"facts":["Subject: Kathmandu Valley"],"ranked_ids":[4]}]
 ```
 
 ## Query encoders
@@ -290,7 +327,7 @@ loader. The shared encoder metadata has `"vectors":"mood"`.
 
 ### Static query encoder
 
-An absent `encoder_kind` selects the static encoder. For example:
+An absent `encoder_kind` selects a static encoder. For example:
 
 ```json
 {"vocab":2,"dim":64,"normalize":true,"files":{"tokenizer":"tokenizer.h.json","emb":"emb.h.bin","scale":"scale.h.bin","weights":"weights.h.bin"}}
@@ -322,7 +359,7 @@ four consecutive matrices to `dense`, in the following order.
 | Attention `Wo` | `D` | `D` |
 | MLP `Wi` | `2*H` | `D` |
 | MLP `Wo` | `D` | `H` |
-
+ 
 Each matrix uses C row order. The `dense` header describes the concatenation
 as `L*(4*D + 3*H)` rows of width `D`. Decode each matrix using its original
 shape. The `dense-scale` header has `L*(5*D + 2*H)` rows of width one.
@@ -381,7 +418,7 @@ and rank the remaining rows by descending score. Lower ids win ties.
    catalogue parts to display the selected works.
 3. Score the entire first list with the prefix and prior. Then fetch full
    vector parts, full scales and the needed CF source rows. Replace the
-   whole list after refinement. Keep a single version throughout each pass.
+   whole list after refinement. Keep one version throughout each pass.
 4. Build popular search first. Add the full search documents in the background.
    Fetch a description when its book opens. Read shelves for the home page,
    map and clusters for the map, and PCA for session feedback. On the first

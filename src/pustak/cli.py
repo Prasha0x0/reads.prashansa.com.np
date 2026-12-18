@@ -10,6 +10,7 @@ app = typer.Typer(help="Build and evaluate the Pustak book recommender.", add_co
 
 _COMMANDS = {
     "fetch": ("fetch", "Download source files and record their checksums."),
+    "reader": ("reader", "Select, fetch and build Standard Ebooks editions."),
     "catalogue": ("catalogue", "Build the shared book catalogue."),
     "interactions": ("interactions", "Map source interactions to catalogue works."),
     "splits": ("splits", "Build training, validation and test splits."),
