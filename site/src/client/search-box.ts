@@ -15,7 +15,7 @@ class PustakSearch extends HTMLElement {
     const { signal } = lifetime;
     const prefix = `book-search-${++nextId}`;
     if (!this.querySelector('form')) {
-      this.innerHTML = `<form role="search"><label>A book you love, or what you are in the mood for</label>
+      this.innerHTML = `<form role="search"><label>Search by book or mood</label>
         <div class="find-row"><input type="search" autocomplete="off"><button>Search</button></div>
         </form><p role="status"></p><ul hidden></ul>`;
     }

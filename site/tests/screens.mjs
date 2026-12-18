@@ -98,7 +98,7 @@ async function moveSlider(page) {
 
 async function searchVibe(page) {
   await page.waitForFunction(() => !!customElements.get('pustak-search'));
-  await page.getByRole('combobox', { name: 'A book you love, or what you are in the mood for' }).fill(query);
+  await page.getByRole('combobox', { name: 'Search by book or mood' }).fill(query);
   const option = page.getByRole('option', { name: 'Find books in this mood', exact: true });
   await option.waitFor({ state: 'visible', timeout: 30_000 });
   await option.click();

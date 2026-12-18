@@ -252,7 +252,7 @@ async function clearProfile(page) {
 
 async function measureMoods(page) {
   const durations = [];
-  const input = page.getByRole('combobox', { name: 'A book you love, or what you are in the mood for' });
+  const input = page.getByRole('combobox', { name: 'Search by book or mood' });
   const option = page.getByRole('option', { name: 'Find books in this mood', exact: true });
   for (const query of queries) {
     await input.fill(query);
