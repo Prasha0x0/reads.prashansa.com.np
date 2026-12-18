@@ -16,7 +16,7 @@ from pustak.runs import start_run
 # Preserve complete JSON strings when removing comments and trailing commas.
 _TOKENS = re.compile(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*.*?\*/', re.S)
 _COMMAS = re.compile(r'"(?:\\.|[^"\\])*"|,(?=\s*[}\]])', re.S)
-_HASH = re.compile(r"[\w-]+\.([a-f0-9]{10})(?:\.[0-9]+)*\.(?:json|bin)")
+_HASH = re.compile(r"[\w-]+\.([a-f0-9]{10})(?:\.[0-9]+)*\.(?:json|bin)|map\.([a-f0-9]{10})\.png")
 
 
 def _config(path: Path, problems: list[str]) -> None:
@@ -46,7 +46,7 @@ def _model(path: Path, root: Path, size: int, problems: list[str]) -> None:
         problems.append(f"Missing content hash in {path}")
     elif size <= LIMIT:
         with path.open("rb") as stream:
-            if not hashlib.file_digest(stream, "sha256").hexdigest().startswith(match[1]):
+            if not hashlib.file_digest(stream, "sha256").hexdigest().startswith(match[1] or match[2]):
                 problems.append(f"Content hash mismatch for {path}")
 
 
