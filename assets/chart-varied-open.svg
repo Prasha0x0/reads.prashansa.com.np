@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 320" role="img" aria-labelledby="title desc">
+  <title id="title">open / varied</title>
+  <desc id="desc">NDCG@20 by ILD. Labels give the slider setting.</desc>
+  <style>:root{--paper:#faf9f6;--card:#fff;--ink:#242522;--muted:#595a53;--accent:#225e47;--on-accent:#fff;--line:#d7d6ce;--edge:#777970;--sage:#eeede7;--selection:#dfede2;--peach:#e4d8cf;--sky:#d8dfe3;}@media (prefers-color-scheme: dark){:root{--paper:#191b19;--card:#242824;--ink:#f4f2eb;--muted:#c1c3ba;--accent:#a9dfbf;--on-accent:#14271a;--line:#474a44;--edge:#999d92;--sage:#30332e;--selection:#304637;--peach:#483d36;--sky:#374148;}}svg{background:var(--paper)}text{font:14px Manrope,system-ui,sans-serif;fill:var(--ink)}.heading{font-size:18px;font-weight:700}.axis{stroke:var(--edge)}.series,.whisker{stroke:var(--accent);stroke-width:2;fill:none}.whisker{stroke:var(--ink)}.dot,.hybrid{fill:var(--accent)}.bar{fill:var(--edge)}</style>
+  <text x="20" y="30" class="heading">open / varied</text>
+  <line x1="80" y1="75" x2="80" y2="252" class="axis" />
+  <line x1="80" y1="252" x2="712" y2="252" class="axis" />
+  <text x="20" y="58">NDCG@20</text>
+  <text x="360" y="302">ILD</text>
+  <text x="108.0" y="272" text-anchor="middle">0.7653</text>
+  <text x="682.0" y="272" text-anchor="middle">0.7671</text>
+  <text x="70" y="229.0" text-anchor="end">0.0784</text>
+  <text x="70" y="89.0" text-anchor="end">0.0787</text>
+  <polyline points="108.0,147.58681651555912 158.68260352068822,201.16233281196634 236.05920193456714,85.0 372.2365841723833,161.13727333865802 682.0,225.0" class="series" />
+  <circle cx="108.0" cy="147.58681651555912" r="4" class="dot">
+    <title>0: ILD 0.7653, NDCG@20 0.0786</title>
+  </circle>
+  <text x="114.0" y="140.58681651555912">0</text>
+  <circle cx="158.68260352068822" cy="201.16233281196634" r="4" class="dot">
+    <title>0.25: ILD 0.7655, NDCG@20 0.0785</title>
+  </circle>
+  <text x="164.68260352068822" y="194.16233281196634">0.25</text>
+  <circle cx="236.05920193456714" cy="85.0" r="4" class="dot">
+    <title>0.5: ILD 0.7657, NDCG@20 0.0787</title>
+  </circle>
+  <text x="242.05920193456714" y="78.0">0.5</text>
+  <circle cx="372.2365841723833" cy="161.13727333865802" r="4" class="dot">
+    <title>0.75: ILD 0.7661, NDCG@20 0.0785</title>
+  </circle>
+  <text x="378.2365841723833" y="154.13727333865802">0.75</text>
+  <circle cx="682.0" cy="225.0" r="4" class="dot">
+    <title>1: ILD 0.7671, NDCG@20 0.0784</title>
+  </circle>
+  <text x="688.0" y="218.0">1</text>
+</svg>

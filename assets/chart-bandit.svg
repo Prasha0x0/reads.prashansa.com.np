@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 400" role="img" aria-labelledby="title desc">
+  <title id="title">Session feedback</title>
+  <desc id="desc">Each column shows the hit rate at the named step for each policy.</desc>
+  <style>:root{--paper:#faf9f6;--card:#fff;--ink:#242522;--muted:#595a53;--accent:#225e47;--on-accent:#fff;--line:#d7d6ce;--edge:#777970;--sage:#eeede7;--selection:#dfede2;--peach:#e4d8cf;--sky:#d8dfe3;}@media (prefers-color-scheme: dark){:root{--paper:#191b19;--card:#242824;--ink:#f4f2eb;--muted:#c1c3ba;--accent:#a9dfbf;--on-accent:#14271a;--line:#474a44;--edge:#999d92;--sage:#30332e;--selection:#304637;--peach:#483d36;--sky:#374148;}}svg{background:var(--paper)}text{font:14px Manrope,system-ui,sans-serif;fill:var(--ink)}.heading{font-size:18px;font-weight:700}.axis{stroke:var(--edge)}.series,.whisker{stroke:var(--accent);stroke-width:2;fill:none}.whisker{stroke:var(--ink)}.dot,.hybrid{fill:var(--accent)}.bar{fill:var(--edge)}</style>
+  <text x="20" y="30" class="heading">Session feedback</text>
+  <text x="172" y="64">Step 5</text>
+  <text x="373" y="64">Step 10</text>
+  <text x="574" y="64">Step 20</text>
+  <text x="20" y="92" class="heading">open</text>
+  <text x="20" y="120">none</text>
+  <rect x="172" y="111" width="24.786" height="9" class="bar" />
+  <text x="288" y="120">0.2295</text>
+  <rect x="373" y="111" width="35.964" height="9" class="bar" />
+  <text x="489" y="120">0.3330</text>
+  <rect x="574" y="111" width="49.626000000000005" height="9" class="bar" />
+  <text x="690" y="120">0.4595</text>
+  <text x="20" y="152">greedy</text>
+  <rect x="172" y="143" width="24.786" height="9" class="bar" />
+  <text x="288" y="152">0.2295</text>
+  <rect x="373" y="143" width="36.018" height="9" class="bar" />
+  <text x="489" y="152">0.3335</text>
+  <rect x="574" y="143" width="49.356" height="9" class="bar" />
+  <text x="690" y="152">0.4570</text>
+  <text x="20" y="184">thompson</text>
+  <rect x="172" y="175" width="24.948" height="9" class="bar" />
+  <text x="288" y="184">0.2310</text>
+  <rect x="373" y="175" width="36.018" height="9" class="bar" />
+  <text x="489" y="184">0.3335</text>
+  <rect x="574" y="175" width="49.896" height="9" class="bar" />
+  <text x="690" y="184">0.4620</text>
+  <text x="20" y="240" class="heading">goodreads</text>
+  <text x="20" y="268">none</text>
+  <rect x="172" y="259" width="24.894000000000002" height="9" class="bar" />
+  <text x="288" y="268">0.2305</text>
+  <rect x="373" y="259" width="34.02" height="9" class="bar" />
+  <text x="489" y="268">0.3150</text>
+  <rect x="574" y="259" width="44.658" height="9" class="bar" />
+  <text x="690" y="268">0.4135</text>
+  <text x="20" y="300">greedy</text>
+  <rect x="172" y="291" width="25.272000000000002" height="9" class="bar" />
+  <text x="288" y="300">0.2340</text>
+  <rect x="373" y="291" width="34.506" height="9" class="bar" />
+  <text x="489" y="300">0.3195</text>
+  <rect x="574" y="291" width="45.036" height="9" class="bar" />
+  <text x="690" y="300">0.4170</text>
+  <text x="20" y="332">thompson</text>
+  <rect x="172" y="323" width="24.894000000000002" height="9" class="bar" />
+  <text x="288" y="332">0.2305</text>
+  <rect x="373" y="323" width="34.398" height="9" class="bar" />
+  <text x="489" y="332">0.3185</text>
+  <rect x="574" y="323" width="45.251999999999995" height="9" class="bar" />
+  <text x="690" y="332">0.4190</text>
+</svg>

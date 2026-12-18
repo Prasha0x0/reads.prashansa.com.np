@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 320" role="img" aria-labelledby="title desc">
+  <title id="title">goodreads / Test NDCG@20</title>
+  <desc id="desc">Bars show mean NDCG@20. Whiskers show the 95% bootstrap interval over users.</desc>
+  <style>:root{--paper:#faf9f6;--card:#fff;--ink:#242522;--muted:#595a53;--accent:#225e47;--on-accent:#fff;--line:#d7d6ce;--edge:#777970;--sage:#eeede7;--selection:#dfede2;--peach:#e4d8cf;--sky:#d8dfe3;}@media (prefers-color-scheme: dark){:root{--paper:#191b19;--card:#242824;--ink:#f4f2eb;--muted:#c1c3ba;--accent:#a9dfbf;--on-accent:#14271a;--line:#474a44;--edge:#999d92;--sage:#30332e;--selection:#304637;--peach:#483d36;--sky:#374148;}}svg{background:var(--paper)}text{font:14px Manrope,system-ui,sans-serif;fill:var(--ink)}.heading{font-size:18px;font-weight:700}.axis{stroke:var(--edge)}.series,.whisker{stroke:var(--accent);stroke-width:2;fill:none}.whisker{stroke:var(--ink)}.dot,.hybrid{fill:var(--accent)}.bar{fill:var(--edge)}</style>
+  <text x="20" y="30" class="heading">goodreads / Test NDCG@20</text>
+  <text x="20" y="69">ials</text>
+  <rect x="176" y="58" width="338.97581129110847" height="14" class="bar" />
+  <line x1="508.8601036070678" y1="65" x2="521.0" y2="65" class="whisker" />
+  <line x1="508.8601036070678" y1="56" x2="508.8601036070678" y2="74" class="whisker" />
+  <line x1="521.0" y1="56" x2="521.0" y2="74" class="whisker" />
+  <text x="550" y="69">0.0992  [0.0974, 0.1010]</text>
+  <text x="20" y="105">pustak-hybrid</text>
+  <rect x="176" y="94" width="333.35217154922583" height="14" class="hybrid" />
+  <line x1="503.17132123099594" y1="101" x2="515.6562314129476" y2="101" class="whisker" />
+  <line x1="503.17132123099594" y1="92" x2="503.17132123099594" y2="110" class="whisker" />
+  <line x1="515.6562314129476" y1="92" x2="515.6562314129476" y2="110" class="whisker" />
+  <text x="550" y="105">0.0976  [0.0957, 0.0994]</text>
+  <text x="20" y="141">rp3beta</text>
+  <rect x="176" y="130" width="328.4363293140662" height="14" class="bar" />
+  <line x1="498.2589648651258" y1="137" x2="510.604906680309" y2="137" class="whisker" />
+  <line x1="498.2589648651258" y1="128" x2="498.2589648651258" y2="146" class="whisker" />
+  <line x1="510.604906680309" y1="128" x2="510.604906680309" y2="146" class="whisker" />
+  <text x="550" y="141">0.0961  [0.0943, 0.0979]</text>
+  <text x="20" y="177">itemknn</text>
+  <rect x="176" y="166" width="317.1538666856027" height="14" class="bar" />
+  <line x1="487.17251552281175" y1="173" x2="499.3127256353166" y2="173" class="whisker" />
+  <line x1="487.17251552281175" y1="164" x2="487.17251552281175" y2="182" class="whisker" />
+  <line x1="499.3127256353166" y1="164" x2="499.3127256353166" y2="182" class="whisker" />
+  <text x="550" y="177">0.0928  [0.0911, 0.0946]</text>
+  <text x="20" y="213">toppop</text>
+  <rect x="176" y="202" width="164.10065847276627" height="14" class="bar" />
+  <line x1="335.60137802717304" y1="209" x2="344.5830459761177" y2="209" class="whisker" />
+  <line x1="335.60137802717304" y1="200" x2="335.60137802717304" y2="218" class="whisker" />
+  <line x1="344.5830459761177" y1="200" x2="344.5830459761177" y2="218" class="whisker" />
+  <text x="550" y="213">0.0480  [0.0467, 0.0493]</text>
+  <text x="20" y="249">textknn-finetuned</text>
+  <rect x="176" y="238" width="31.726427906048794" height="14" class="bar" />
+  <line x1="205.81072628969054" y1="245" x2="209.70562444951474" y2="245" class="whisker" />
+  <line x1="205.81072628969054" y1="236" x2="205.81072628969054" y2="254" class="whisker" />
+  <line x1="209.70562444951474" y1="236" x2="209.70562444951474" y2="254" class="whisker" />
+  <text x="550" y="249">0.0093  [0.0087, 0.0099]</text>
+  <text x="20" y="285">textknn-base</text>
+  <rect x="176" y="274" width="17.014059509617866" height="14" class="bar" />
+  <line x1="191.66636165119922" y1="281" x2="194.40720067423305" y2="281" class="whisker" />
+  <line x1="191.66636165119922" y1="272" x2="191.66636165119922" y2="290" class="whisker" />
+  <line x1="194.40720067423305" y1="272" x2="194.40720067423305" y2="290" class="whisker" />
+  <text x="550" y="285">0.0050  [0.0046, 0.0054]</text>
+</svg>
