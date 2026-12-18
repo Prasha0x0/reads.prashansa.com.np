@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import numpy as np
 import polars as pl
@@ -9,6 +11,7 @@ import pytest
 from pustak import artifacts as wire
 from pustak import paths
 from pustak.export import entries, export_site, json_bytes
+from pustak.mood import QUANTIZATION, MoodRows, browser_encode, browser_project, vector_digest
 from pustak.query import (
     SHIPPED_VARIANT,
     SHIPPED_VECTORS,
@@ -54,13 +57,11 @@ def test_pca_projection_round_trip(tmp_path):
     mean, components, kept = fit_pca(v, 8)
     assert kept == pytest.approx(1.0)
     centred = v - mean
-    # With every component kept, the projection loses nothing.
     np.testing.assert_allclose(centred @ components.T @ components, centred, atol=1e-5)
     projected = project(v, (mean, components))
     np.testing.assert_allclose(np.linalg.norm(projected, axis=1), 1, atol=1e-5)
     unit = _normalize(centred)
     np.testing.assert_allclose(projected @ projected.T, unit @ unit.T, atol=1e-5)
-    # An empty query stays empty, and no projection only normalises.
     assert not project(np.zeros((1, 8), np.float32), (mean, components)).any()
     np.testing.assert_allclose(project(3 * v[:2], None), v[:2], atol=1e-6)
 
@@ -95,7 +96,7 @@ def test_projected_evaluation_ranks_student_and_teacher_in_one_space():
         assert scores[key] == pytest.approx(manual[key])
     assert scores["teacher_recall@50"] == scores["recall@50"]
     assert scores["overlap@50"] == pytest.approx(1.0)
-    assert calls.count("q0") == 2  # Once for the cached encoder, once for the manual check.
+    assert calls.count("q0") == 2
 
 
 def test_only_the_mood_space_is_shipped():
@@ -113,7 +114,6 @@ def test_only_the_mood_space_is_shipped():
 
 
 def _mood_inputs(width: int = 16, dims: int = 4, run_dims: int | None = None):
-    """A built mood space: item vectors, a static encoder, its projection and a shipped run."""
     n = 72
     v = _unit_rows(n, width, 11)
     np.save(vector_path("open", MOOD), v)
@@ -124,20 +124,22 @@ def _mood_inputs(width: int = 16, dims: int = 4, run_dims: int | None = None):
     (site / files["emb"]).write_bytes(np.arange(2 * width, dtype="i1").tobytes())
     (site / files["scale"]).write_bytes(np.ones(2, "<f2").tobytes())
     (site / files["tokenizer"]).write_bytes(json_bytes({
-        "version": "1.0", "model": {
+        "version": "1.0", "pre_tokenizer": {"type": "Whitespace"}, "added_tokens": [],
+        "padding": None, "truncation": None, "normalizer": None, "post_processor": None,
+        "decoder": None, "model": {
             "type": "WordLevel", "vocab": {"[UNK]": 0, "river": 1}, "unk_token": "[UNK]",
         },
     }))
     (site / "query.json").write_bytes(json_bytes({
         "vocab": 2, "dim": width, "normalize": True, "files": files, "vectors": MOOD,
     }))
-    projection = None
-    if dims:
-        projection = fit_pca(v, dims)[:2]
-    save_pca(model, projection, dims=dims)
+    digest = vector_digest(v)
+    projection = fit_pca(v, dims)[:2] if dims else None
+    save_pca(model, projection, dims=dims, vector_sha256=digest)
     settings = {
         "vectors": MOOD, "source": "encoder-mood", "track": "open", "queries": "subject-en",
         "shipped": True, "pca_dims": dims if run_dims is None else run_dims,
+        "vector_sha256": digest, "quantization": QUANTIZATION,
     }
     run = start_run("query", "open", SHIPPED_VARIANT, "candidate", settings)
     run.log(**{"recall@50": 0.5, "teacher_recall@50": 0.5})
@@ -152,6 +154,8 @@ def test_export_writes_one_shared_mood_group(tmp_path, inputs):
     mood = m["mood"]
     assert (mood["dim"], mood["pca_dims"], mood["variant"]) == (4, 4, SHIPPED_VARIANT)
     assert mood["runs"] == [run_id]
+    assert mood["vector_sha256"] == vector_digest(v)
+    assert mood["quantization"] == QUANTIZATION
     assert set(mood["files"]) == {"query", "moodpca", "moodvec", "moodscale"}
     assert all("query" not in version["files"] for version in m["versions"].values())
     records = [entry for group in mood["files"].values() for entry in group]
@@ -168,8 +172,10 @@ def test_export_writes_one_shared_mood_group(tmp_path, inputs):
     count, cols, payload = wire.unpack((out / mood["files"]["moodscale"][0]["path"]).read_bytes(),
                                        "vecscale")
     assert (count, cols) == (len(v), 1)
-    scales = np.frombuffer(payload, "<f2").astype(np.float32)
-    restored = rows.astype(np.float32) * scales[:, None]
+    packed = MoodRows(v, projection)
+    np.testing.assert_array_equal(packed.rows, rows)
+    assert packed.scales.astype("<f2").tobytes() == bytes(payload)
+    restored = rows.astype(np.float32) * packed.scales[:, None]
     np.testing.assert_allclose(restored, project(v, projection), atol=0.01)
 
     meta_path = next(e["path"] for e in mood["files"]["query"] if "/query." in e["path"])
@@ -202,3 +208,91 @@ def test_export_without_mood_space_keeps_version_query_files(tmp_path, inputs):
     assert "mood" not in m
     assert all(e["path"].startswith("open/query/") for e in m["versions"]["open"]["files"]["query"])
     assert not (paths.ART / "query" / f"{MOOD}-{SHIPPED_VARIANT}").exists()
+
+
+@pytest.mark.parametrize("dims", [0, 4])
+def test_same_shape_vector_replacement_fails_export(tmp_path, inputs, dims):
+    v, _, _ = _mood_inputs(dims=dims)
+    v[-1, -1] += 1
+    np.save(vector_path("", MOOD), v)
+    with pytest.raises(ValueError, match="vectors"):
+        export_site(("open",), inputs, tmp_path / "export")
+    assert not (tmp_path / "export/manifest.json").exists()
+
+
+def test_projection_requires_provenance_and_usable_dimensions(tmp_path):
+    for dims in (0, 3):
+        save_pca(tmp_path, (np.ones(2), np.ones((dims, 2))))
+        with pytest.raises(ValueError, match="Invalid projection"):
+            load_pca(tmp_path)
+    save_pca(tmp_path, (np.ones(2), np.eye(2)))
+    with pytest.raises(ValueError, match="Re-fit"):
+        load_pca(tmp_path, vector_sha256="0" * 64)
+
+
+def test_simultaneous_projection_writes_publish_one_complete_archive(tmp_path, monkeypatch):
+    saved = np.savez
+    written = Barrier(2)
+
+    def together(path, **arrays):
+        saved(path, **arrays)
+        written.wait(timeout=5)
+
+    monkeypatch.setattr(np, "savez", together)
+
+    def publish(value):
+        save_pca(tmp_path, (np.full(2, value), np.full((1, 2), value)), value=value)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(publish, [1, 2]))
+    with np.load(tmp_path / "pca.npz") as archive:
+        winner = json.loads(archive["meta"].tobytes())["value"]
+        assert winner in (1, 2)
+        assert np.all(archive["mean"] == winner) and np.all(archive["components"] == winner)
+    assert [p.name for p in tmp_path.iterdir()] == ["pca.npz"]
+
+
+def test_site_tokenizer_weights_and_unknown_ids(inputs):
+    _mood_inputs(width=2, dims=0)
+    site = query_dir("", MOOD, SHIPPED_VARIANT) / "site"
+    meta = json.loads((site / "query.json").read_bytes())
+    meta["normalize"] = False
+    meta["files"]["weights"] = "weights.bin"
+    (site / "weights.bin").write_bytes(np.array([1, 0.25], "<f2").tobytes())
+    (site / "query.json").write_bytes(json_bytes(meta))
+    texts = ["", "अज्ञात", "river अज्ञात river"]
+    actual = browser_encode(site, texts, 2)
+    np.testing.assert_array_equal(actual[texts[0]], [0, 0])
+    np.testing.assert_array_equal(actual[texts[1]], [0, 0])
+    np.testing.assert_array_equal(actual[texts[2]], [0.5, 0.75])
+
+
+def test_empty_judgments_quantization_tie_and_catalogue_competitors():
+    items = np.array([[1, 0], [1, 0.001], *([[0, 1]] * 51)], np.float32)
+    rows = MoodRows(items, None)
+    vectors = np.array([[0, 1], [0, 0]], np.float32)
+    ids = np.arange(len(items))
+    assert rows.rank(vectors[:1], ids[:2], 1)[0].tolist() == [0]
+    assert rows.rank(vectors[:1], ids, 2)[0].tolist() == [2, 3]
+    assert rows.rank(vectors[:1], ids[3:], 2)[0].tolist() == [3, 4]
+    queries = pl.DataFrame({"query": ["known", "unknown"], "relevant": [[0], [0]]})
+
+    def encode(texts):
+        return vectors
+
+    scores = evaluate_queries(encode, items, queries, teacher_fn=encode, mood_rows=rows)
+    assert scores["n_queries"] == 2 and scores["n_unjudged"] == 0
+    assert scores["recall@50"] == scores["teacher_recall@50"] == 0
+    assert scores["overlap@50"] == pytest.approx(0.5) and scores["teacher_top50_ndcg@20"] == pytest.approx(0.5)
+
+
+def test_browser_projection_rounding_and_zero_after_centering():
+    x = np.array([[1, 2**-12, 2**-12]], np.float32)
+    expected = (x.astype(np.float64) / np.sqrt(1 + 2**-23)).astype(np.float32)
+    np.testing.assert_array_equal(browser_project(x, None), expected)
+    identity = (np.zeros(3, np.float32), np.eye(3, dtype=np.float32))
+    np.testing.assert_array_equal(browser_project(x, identity), expected)
+    centered = (x[0].copy(), identity[1])
+    rows = MoodRows(x, centered)
+    assert rows.rank(x, np.array([0]), 1)[0].size == 0
+    assert rows.rank(x * 0, np.array([0]), 1)[0].size == 0

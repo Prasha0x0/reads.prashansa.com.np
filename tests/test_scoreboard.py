@@ -7,6 +7,7 @@ import polars as pl
 import pytest
 
 from pustak import paths
+from pustak.mood import QUANTIZATION
 from pustak.runs import start_run
 from pustak.scoreboard import check_numbers, cli_scoreboard, scoreboard
 
@@ -186,8 +187,6 @@ def test_d3_track_table_reports_paired_interval_and_holm(tmp_path: Path) -> None
     assert rows["toppop"][5:8] == ["toppop", "0 [0, 0]", "reference"]
     hybrid = rows["pustak-hybrid"]
     assert hybrid[5:7] == ["toppop", "0.1875 [0.0625, 0.25]"]
-    # Each draw has one chance in four of a zero. All four must be zero.
-    # Two tails and the first Holm multiplier give 4 * (1/4)**4.
     assert float(hybrid[7]) == pytest.approx(4 / 256, abs=0.007)
     assert float(rows["itemknn"][7]) == pytest.approx(2 * (3 / 4) ** 4, abs=0.03)
     assert build(tmp_path, cfg)[1] == report
@@ -204,6 +203,7 @@ def test_d4_budget_audits_every_tune_and_empty_space(tmp_path: Path) -> None:
     code, report = build(tmp_path, cfg)
     assert code == 1 and "- M6 (open): FAIL" in report
     assert "trials_done 5, trials_budget 30" in report
+    assert "trials_done 30, trials_budget 30, required 5" not in report
     assert "trials_done 30, trials_budget 5" in report
 
 
@@ -213,14 +213,14 @@ def test_tuning_table_uses_recorded_empty_space(
     tmp_path: Path, flag: bool | None, display: str, status: str,
 ) -> None:
     cfg = config(tmp_path, ["M6"])
-    run = start_run("tune", "open", "toppop", "baseline", {}, runs_dir=tmp_path / "runs")
+    run = start_run("tune", "open", "baseline-model", "baseline", {}, runs_dir=tmp_path / "runs")
     metrics = {"trials_done": 1, "trials_budget": 30}
     if flag is not None:
         metrics["space_empty"] = flag
     run.log(**metrics)
     run.finish()
     _, report = build(tmp_path, cfg)
-    assert f"| open | toppop | 1 | 30 | 30 | {display} | missing | {status} |" in report
+    assert f"| open | baseline-model | 1 | 30 | 30 | {display} | missing | {status} |" in report
 
 
 @pytest.mark.parametrize(("part", "users"), [("val", "test"), ("test", "val-subsample")])
@@ -253,15 +253,27 @@ def test_d6_sasrec_averages_distinct_seeds_per_user(tmp_path: Path) -> None:
     assert "sasrec 0.4375" in report
 
 
+MOOD_CONFIG = {"vectors": "mood", "pca_dims": 128, "quantization": QUANTIZATION,
+               "vector_sha256": SHA}
+
+
+def mood_export(root: Path, model: str) -> None:
+    mood = {k: v for k, v in MOOD_CONFIG.items() if k != "vectors"}
+    cfg = {"versions": ["open", "goodreads"], "mood": {**mood, "variant": model}}
+    run = start_run("export", "all", "export-site", "measure", cfg, runs_dir=root / "runs")
+    run.finish()
+
+
 def test_d7_queries_require_shipped_default_encoder_and_all_sets(tmp_path: Path) -> None:
     cfg = config(tmp_path, ["M4"])
     target = json.loads(cfg.read_bytes())["targets"][0]
+    mood_export(tmp_path, "encoder")
 
     def query(
         name: str, *, shipped: bool = True, track: str = "open", recall: float | None = 0.0,
         model: str = "encoder",
     ) -> None:
-        settings = {"queries": name, "shipped": shipped, "track": track}
+        settings = {**MOOD_CONFIG, "queries": name, "shipped": shipped, "track": track}
         r = start_run("query", track, model, "candidate", settings, runs_dir=tmp_path / "runs")
         if recall is not None:
             r.log(**{"recall@50": recall, "teacher_recall@50": 1.0})
@@ -286,36 +298,43 @@ def test_d7_queries_require_shipped_default_encoder_and_all_sets(tmp_path: Path)
     assert build(tmp_path, cfg)[0] == 1
 
 
-def test_queries_judge_the_space_of_the_newest_shipped_encoder(tmp_path: Path) -> None:
+def test_queries_require_the_exported_configuration_for_each_set(tmp_path: Path) -> None:
     cfg = config(tmp_path, ["M4"])
     target = json.loads(cfg.read_bytes())["targets"][0]
 
-    def query(name: str, vectors: str, recall: float, *, shipped: bool = True) -> None:
-        settings = {"queries": name, "shipped": shipped, "track": "open", "vectors": vectors}
-        r = start_run("query", "open", "q1-40k", "candidate", settings,
-                      runs_dir=tmp_path / "runs")
+    def query(name: str, recall: float, model: str = "q1-40k", **overrides) -> None:
+        settings = {**MOOD_CONFIG, "queries": name, "shipped": True, "track": "open", **overrides}
+        r = start_run("query", "open", model, "candidate", settings, runs_dir=tmp_path / "runs")
         r.log(**{"recall@50": recall, "teacher_recall@50": 1.0})
         r.finish()
 
     for name in [target["queries"], *target["report_only"]]:
-        query(name, "finetuned", 0.95)
+        query(name, 1, vectors="finetuned")
+    assert "missing exported mood configuration" in build(tmp_path, cfg)[1]
+    mood_export(tmp_path, "q1-40k")
+    assert build(tmp_path, cfg)[0] == 1
+    query(target["queries"], 0.95)
+    for name in target["report_only"]:
+        query(name, 1, pca_dims=32)
+    assert build(tmp_path, cfg)[0] == 1
+    for name in target["report_only"]:
+        query(name, 0)
+    query(target["queries"], 0, pca_dims=32)
+    query(target["queries"], 0, quantization=None)
+    query(target["queries"], 0, vector_sha256="b" * 64)
+    query(target["queries"], 0, model="q2")
     assert build(tmp_path, cfg)[0] == 0
-    for name in [target["queries"], *target["report_only"]]:
-        query(name, "mood", 0.5)
+    query(target["queries"], 0.5)
     code, report = build(tmp_path, cfg)
-    assert code == 1
-    assert "open q1-40k 0.5 / 1 = 0.5" in report
-    # A later evaluation in another space is not shipped, so it does not replace the mood runs.
-    query(target["queries"], "finetuned", 1.0, shipped=False)
-    assert "open q1-40k 0.5 / 1 = 0.5" in build(tmp_path, cfg)[1]
-    assert "| open | q1-40k | subject-en | true | 0.5 | missing | 1 | missing | mood |" in report
+    assert code == 1 and "open q1-40k 0.5 / 1 = 0.5" in report
 
 
 def test_incomplete_query_runs_keep_their_ids(tmp_path: Path) -> None:
     cfg = config(tmp_path, ["M4"])
     target = json.loads(cfg.read_bytes())["targets"][0]
+    mood_export(tmp_path, "encoder")
     for name in [target["queries"], *target["report_only"]]:
-        settings = {"track": "open", "queries": name, "shipped": True}
+        settings = {**MOOD_CONFIG, "track": "open", "queries": name, "shipped": True}
         run = start_run("query", "open", "encoder", "candidate", settings,
                         runs_dir=tmp_path / "runs")
         run.log(**{"recall@50": 1.0, "teacher_recall@50": 1.0})

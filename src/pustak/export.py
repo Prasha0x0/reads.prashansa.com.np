@@ -22,7 +22,8 @@ from pustak import paths
 from pustak.cf import latest_tune_run, load_S
 from pustak.encoder import quantize_int8
 from pustak.fusion import log_popularity
-from pustak.query import SHIPPED_VARIANT, export_query_files, load_pca, project, query_dir
+from pustak.mood import QUANTIZATION, load_pca, mood_parts, vector_digest
+from pustak.query import SHIPPED_VARIANT, export_query_files, query_dir
 from pustak.runs import iter_runs, start_run
 from pustak.text import norm_author, norm_title
 from pustak.vectors import MOOD, vector_path
@@ -90,8 +91,6 @@ def _finished(cat: pl.DataFrame) -> list[int]:
 
 type ShelfItem = tuple[float, int, frozenset[str], str]
 DEVANAGARI = re.compile(r"[\u0900-\u097f]")
-# Whole words only: "India" must not match "Indians" or "Indiana", and "Indian literature" must
-# not match "American Indian literature".
 REGIONAL_SUBJECTS = re.compile(
     r"\b(?:nepal\w*|kathmandu|(?:hindi|indic|nepali) literature)\b"
     r"|(?<!american )\bindian (?:literature|fiction)\b"
@@ -159,7 +158,6 @@ def _shelf(title: str, rule: str, items: list[ShelfItem]) -> dict:
 
 def _title_candidate(value: pl.Expr) -> pl.Expr:
     title = value.str.strip_chars()
-    # An English edition can also have a numeric title, such as "1984".
     usable = title.str.contains(LATIN_LETTER) | (
         ~title.str.contains(r"\p{L}") & title.str.contains(r"[0-9]")
     )
@@ -348,7 +346,9 @@ def _query_files(q: Writer, site: Path, meta: dict) -> None:
 def _mood_variant(records: list[dict], options: dict) -> tuple[str, dict | None]:
     shipped = [
         r for r in records if r["kind"] == "query" and r["model"] != "teacher"
+        and r.get("role") != "historical"
         and r["config"].get("vectors") == MOOD and r["config"].get("shipped") is True
+        and r["config"].get("quantization") == QUANTIZATION
     ]
     variant = options.get("variant")
     if variant:
@@ -358,11 +358,7 @@ def _mood_variant(records: list[dict], options: dict) -> tuple[str, dict | None]
 
 
 def _mood(root: Path, n: int, options: dict, scratch: Path, records: list[dict]) -> dict | None:
-    """Write the shared mood search files once for all versions.
-
-    Returns the manifest entry, or None when the mood space was not built. Then each
-    version keeps its own query files.
-    """
+    """Write one mood space for all versions when its inputs exist."""
     variant, run = _mood_variant(records, options)
     if variant not in ("q1-40k", "q1-50k", "q2"):
         raise ValueError(f"Unknown query variant {variant}")
@@ -379,14 +375,17 @@ def _mood(root: Path, n: int, options: dict, scratch: Path, records: list[dict])
     v = np.load(source, mmap_mode="r")
     if v.ndim != 2 or len(v) != n or v.shape[1] != meta["dim"]:
         raise ValueError("Mood vectors, catalogue rows and query encoder width disagree")
-    projection = load_pca(model)
+    digest = vector_digest(v)
+    projection = load_pca(model, vector_sha256=digest)
     dims = 0 if projection is None else len(projection[1])
-    if run is not None and run["config"].get("pca_dims", 0) != dims:
+    if run is not None and run["config"].get("pca_dims") != dims:
         raise ValueError(
             f"The stored mood projection has {dims} dimensions, but run {run['id']} used "
             f"{run['config'].get('pca_dims')}. Run pustak query --vectors mood --variant "
             f"{variant} --eval again."
         )
+    if run is not None and run["config"].get("vector_sha256") != digest:
+        raise ValueError("The mood evaluation used different item vectors")
     if projection is not None and projection[0].shape != (v.shape[1],):
         raise ValueError("Mood projection and mood vector widths differ")
     q = Writer(root, "shared/query")
@@ -397,18 +396,16 @@ def _mood(root: Path, n: int, options: dict, scratch: Path, records: list[dict])
         data = np.vstack((components, mean[None, :])).astype("<f4").tobytes()
         q.put("moodpca", wire.pack("pca", dims, v.shape[1], data), "bin")
     scales = np.empty(n, dtype="<f2")
-    for j, (a, b) in enumerate(wire.ranges(n, width)):
-        rows = np.asarray(v[a:b], dtype=np.float32)
-        rows = project(project(rows, None), projection)
-        quantized, scales[a:b] = quantize_int8(rows)
+    for j, (a, b, quantized, part_scales) in enumerate(mood_parts(v, projection)):
+        scales[a:b] = part_scales
         q.put("moodvec", wire.vector_bytes(quantized), "bin", f".{j}", start=a, rows=b - a)
     q.put("moodscale", wire.pack("vecscale", n, 1, scales.tobytes()), "bin")
     groups = dict(q.groups)
     encoder = ("tokenizer", "emb", "scale", "weights", "query")
     files = {"query": [entry for key in encoder for entry in groups.pop(key, [])], **groups}
     return {
-        "dim": width, "pca_dims": dims, "variant": variant,
-        "runs": [run["id"]] if run else [], "files": files,
+        "dim": width, "pca_dims": dims, "variant": variant, "vector_sha256": digest,
+        "quantization": QUANTIZATION, "runs": [run["id"]] if run else [], "files": files,
     }
 
 
@@ -450,7 +447,7 @@ def _version(
     if bandit_runs:
         bandit_run = max(bandit_runs, key=lambda r: (r["finished"], r["id"]))
         for key in ("prior_prec", "noise"):
-            hp.setdefault(key, bandit_run["config"][key] if False else bandit_run["config"][key])
+            hp.setdefault(key, hp.get(key, bandit_run["config"][key]))
         ids.append(bandit_run["id"])
     dim, cf, k = hp["dim"], hp["cf"], hp["k_neigh"]
     if not 64 <= dim <= v.shape[1] or cf not in ("rp3beta", "ease", "sansa") or not 1 <= k <= 255:
@@ -462,13 +459,11 @@ def _version(
         from pustak.cf import with_min_support
         from pustak.splits import load_split
 
-        # Ship only the links the tuned model used: drop links with too few shared readers.
         split = load_split(paths.PROC / f"split-{track}")
         matrix = with_min_support(matrix, split.train, int(hp["min_support"]))
         del split
     writer = Writer(root, track)
     scales = np.empty(len(v), dtype="<f2")
-    # The bandit projection uses the full encoder width. Fusion selects hp["dim"].
     for j, (a, b) in enumerate(wire.ranges(len(v), v.shape[1])):
         q, scales[a:b] = quantize_int8(v[a:b])
         writer.put("vec", wire.vector_bytes(q), "bin", f".{j}", start=a, rows=b - a)
@@ -477,8 +472,7 @@ def _version(
     writer.put("vec64", wire.vector_bytes(prefix, scale), "bin")
     for j, (start, data) in enumerate(wire.csr_parts(matrix)):
         rows = wire.HEADER.unpack_from(data)[3]
-        writer.put("cf", wire.pack("cf", rows, wire.HEADER.unpack_from(data)[4], data[32:])
-                   if False else data, "bin", f".{j}", start=start, rows=rows)
+        writer.put("cf", data, "bin", f".{j}", start=start, rows=rows)
     pop = log_popularity(cat, track)
     maximum = float(pop.max(initial=0))
     values = np.rint(pop.astype(np.float64) * (65535 / maximum if maximum else 0)).astype("<u2")
@@ -486,8 +480,6 @@ def _version(
     writer.groups["pop"] = [
         shared.put("pop", wire.pack("pop", len(v), 1, values.tobytes()), "bin")
     ]
-    # Recompute the basis from the exported vectors and the simulated seed. The files that
-    # bandit-sim saves are overwritten by every simulation, whatever vectors it used.
     from pustak.bandit import _projection
 
     pca_seed = int(bandit_run["config"].get("seed", 0)) if bandit_runs else 0
@@ -511,7 +503,6 @@ def _version(
         raise FileNotFoundError(f"Missing cluster labels for {track}")
     writer.table("clusters", labels[track])
     if query:
-        # Fallback for exports without the shared mood space.
         shipped = [
             r for r in records if r["kind"] == "query" and r["track"] == track
             and r["config"].get("shipped") and r["model"] != "teacher"
@@ -663,9 +654,7 @@ def export_site(
     config = {
         "versions": list(built),
         "vectors": {track: version["params"]["vectors"] for track, version in built.items()},
-        "mood": None if mood is None else {
-            key: mood[key] for key in ("dim", "pca_dims", "variant", "runs")
-        },
+        "mood": None if mood is None else {k: v for k, v in mood.items() if k != "files"},
     }
     with start_run("export", "all", "export-site", "measure", config) as run:
         run.log(file_group_bytes=dict(sizes), bytes=sum(e["bytes"] for e in entries(manifest)))
@@ -695,7 +684,6 @@ def cli_export_site(argv: list[str]) -> int:
     parser.add_argument("--lock-only", action="store_true")
     parser.add_argument("--release")
     parser.add_argument("--keep-previous", action="store_true")
-    # The person chose the goodreads version as the default (ledger 2026-12-18).
     parser.add_argument("--default", choices=TRACKS, default="goodreads")
     args = parser.parse_args(argv)
     out = paths.ART / "site-models"

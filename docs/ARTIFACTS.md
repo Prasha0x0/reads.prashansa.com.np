@@ -47,6 +47,8 @@ which retains its source bytes.
 | `mood.dim` | Integer width of the stored mood rows. It equals `mood.pca_dims`, or the query encoder width when `pca_dims` is zero. |
 | `mood.pca_dims` | Integer number of PCA components. Zero means that the rows are not projected. |
 | `mood.variant` | Query encoder variant string, for example `q1-40k` |
+| `mood.quantization` | `int8-float16` for int8 rows with one float16 scale per row. Older exports omit this field. |
+| `mood.vector_sha256` | SHA-256 identifying the input array's shape, dtype and ordered vector bytes. Older exports omit this field. |
 | `mood.runs` | Array of source run id strings |
 | `mood.files` | Object mapping group names to arrays of file records. Groups are `query`, `moodpca` (only when `pca_dims` is not zero), `moodvec` and `moodscale`. All paths start with `shared/query/`. |
 | `previous` | Optional array of file records kept for readers of the previous release |
@@ -105,7 +107,7 @@ header and payload use little-endian order. Floating point numbers use IEEE
 | 32 | variable | Payload |
 
 | Group | Kind | Dtype | `C` | Payload in byte order |
-| --- | ---: | ---: | --- | --- |
+| --- | ---: | ---: | --- |
 | `vec` | 1 | 1 | Full dimension | `R*C` signed int8 coordinates, row by row |
 | `vecscale` | 2 | 2 | 1 | `R` float16 scales in global id order |
 | `vec64` | 3 | 1 | 64 | `64*R` int8 coordinates, then `R` float16 scales |
@@ -246,7 +248,7 @@ complete eligible ranking before author diversity changes the opening.
 | --- | --- | --- |
 | Most logged as read, published before 1950 | First publication year before 1950 | Open Library already read entries |
 | Nepali and South Asian books | The title or first author contains Devanagari, or the subjects match the rule below | Public popularity |
-| Popular books published since 2016 | First publication year of 2016 or later | Open Library reading-log entries |
+| Popular books published since 2016 | First publication year of 2016 or later | Public popularity |
 
 For the regional shelf, use case-insensitive substring matches on the full
 subject list. Accept Nepal, Nepali literature, Hindi literature, Indic
@@ -261,7 +263,7 @@ ranking and skip works already displayed. Read the exported `ids` array for
 the books and order on a particular shelf.
 
 ```json
-[{"title":"Nepali and South Asian books","rule":"The title or first author contains Devanagari, or a subject contains Nepal, Nepali literature, Hindi literature, Indic literature or Kathmandu, or the subjects contain both India and Fiction. Subject matches ignore case and can occur within a longer subject. Books are ranked by public popularity.","ids":[4],"facts":["Subject: Kathmandu Valley"],"ranked_ids":[4]}]
+[{"title":"Nepali and South Asian books","rule":"The title or first author contains Devanagari, or a subject contains Nepal, Kathmandu, Nepali literature, Hindi literature, Indian or Indic literature, or India together with fiction. Subject matches ignore case and can occur within a longer subject. Books are ranked by public popularity.","ids":[4],"facts":["Subject: Kathmandu Valley"],"ranked_ids":[4]}]
 ```
 
 ## Static query encoder
@@ -296,8 +298,8 @@ The `mood` group holds book rows in a separate text space for free-text mood
 search. Both versions use the same files. The rows follow catalogue id order.
 
 `moodpca.<hash>.bin` has `R` components of width `C`, the query encoder
-width. The exporter fits them on the mood book vectors with a fixed seed. To
-project a vector, subtract the mean, take the dot product with each component
+width. The query build fits them on unit mood book vectors with a fixed seed.
+To project a vector, subtract the mean, take the dot product with each component
 row and apply L2 normalisation. A zero vector stays zero. Without `moodpca`,
 only apply L2 normalisation.
 
@@ -307,9 +309,10 @@ only apply L2 normalisation.
 writer projects each unit book vector, then quantises it as for `vec`.
 
 To search, encode the query with the mood `query` group. Project the vector.
-If the result is zero, there is no match. Otherwise multiply each stored row
-by its scale and take the dot product with the projected query. Rank by
-descending score. Lower ids win ties. Remove the books in the reader's profile.
+If the result is zero, there is no match. Otherwise take the dot product of
+each int8 row with the projected query. Accumulate in coordinate order in
+binary64, then multiply by the row's decoded scale. Exclude every profile book
+and rank the remaining rows by descending score. Lower ids win ties.
 
 ## Browser loading order
 
@@ -324,13 +327,15 @@ descending score. Lower ids win ties. Remove the books in the reader's profile.
    whole list after refinement. Keep a single version throughout each pass.
 4. Build popular search first. Add the full search documents in the background.
    Fetch a description when its book opens. Read shelves for the home page,
-   map and clusters for the map, and PCA for session feedback. Fetch the mood
-   group on first use of vibe search. Without `mood`, fetch the selected
-   version's query files.
-5. Cache immutable files by path. On a digest mismatch, reload the manifest
-   once and retry with its file records. On a further failure, show the error
-   and retain the last complete list. On version change, keep the shared ids
-   and discard scores and model buffers from the old version.
+   map and clusters for the map, and PCA for session feedback. A mood search
+   loads the shared encoder, optional projection and row scales on first use.
+   For a nonzero query it verifies and scores one row shard at a time, keeping
+   the best matches across shards. Older releases use the selected version's
+   query files.
+5. Cache immutable files by path. A size or digest mismatch, HTTP 404 or HTTP
+   410 triggers a manifest refresh. If the release is the same, retry the
+   asset once. If it changed, restart the active mood search once with the
+   new manifest, including encoding and ranking.
 
 ## Build inputs and previous releases
 
@@ -340,15 +345,17 @@ All four fields are optional. With no `params`, the exporter reads the latest
 completed hybrid tune. The top-level `mood` object can set `variant`.
 
 The exporter writes the `mood` group once when `artifacts/vectors/mood.npy`
-and `artifacts/query/mood-<variant>/` exist. It uses the latest shipped mood
-query run, else `q1-40k`. The PCA file next to that encoder must have the
-`pca_dims` of the run. Then the versions get no `query` group. Without the
-mood space, each version uses a marked shipped query run, or the only query
-directory when there is one. Set `variant` to select among several candidates.
-Set the top-level `default` to the version the site should open. The fallback
-is `open` when available. In the deployed `/models/manifest.json`, the
-`goodreads` entry has `default` set to `true`. The 18 December evaluation uses
-`open` for M4. See the [evaluation rules](EVALUATION.md#build-the-scoreboard).
+and `artifacts/query/mood-<variant>/` exist. It uses the latest marked mood
+query run measured with the shipped quantisation, else `q1-40k`. The PCA file
+must identify the input vectors by content hash. Refit an older PCA without
+a hash. A cited evaluation must match the vector hash and stored PCA width.
+Then the versions get no `query` group. Without the mood space, each version
+uses a marked shipped query run, or the only query directory when there is
+one. Set `variant` to select among several candidates. Set the top-level
+`default` to the version the site should open. The fallback is `open` when
+available. In the deployed `/models/manifest.json`, the `goodreads` entry
+has `default` set to `true`. The 18 December evaluation uses `open` for M4.
+See the [evaluation rules](EVALUATION.md#build-the-scoreboard).
 
 With `keep_previous`, the manifest includes files unique to the immediately
 preceding manifest. The release lock includes these files so clean deployments

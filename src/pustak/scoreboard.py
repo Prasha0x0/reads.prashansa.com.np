@@ -19,6 +19,7 @@ import polars as pl
 
 from pustak import paths
 from pustak.metrics import bootstrap_diff, holm
+from pustak.mood import QUANTIZATION
 from pustak.runs import iter_runs
 
 type Record = dict[str, Any]
@@ -70,7 +71,10 @@ def _table(title: str, columns: Iterable[str], rows: Iterable[Iterable]) -> list
 def _key(r: Record) -> tuple:
     kind, track, model, cfg = r["kind"], r["track"], r["model"], r["config"]
     if kind == "query":
-        return kind, cfg.get("track"), model, cfg.get("queries"), cfg.get("vectors")
+        return (
+            kind, cfg.get("track"), model, cfg.get("queries"), cfg.get("vectors"),
+            cfg.get("pca_dims"), cfg.get("quantization"), cfg.get("vector_sha256"),
+        )
     key = (kind, track, model)
     if kind == "eval":
         return *key, cfg.get("part"), cfg.get("subset", "all"), cfg.get("seed")
@@ -268,22 +272,31 @@ def _missing_query_fields(r: Record) -> list[str]:
 
 
 def _query(e: Evidence, t: dict, track: str) -> Decision:
-    runs = [
-        r for r in e.of_kind("query")
-        if not _missing_query_fields(r)
-        and r["config"]["track"] == track and r["config"].get("shipped") is True
-        and ("model" not in t or r["model"] == t["model"])
-    ]
-    if runs:
-        # Older releases marked encoders in other vector spaces as shipped. The site
-        # searches in the space of the newest shipped run, so judge that space only.
-        newest = max(runs, key=lambda r: (r["finished"], r["id"]))
-        runs = [r for r in runs if r["config"].get("vectors") == newest["config"].get("vectors")]
-    english = [r for r in runs if r["config"]["queries"] == t["queries"]]
-    if len(english) != 1:
+    export = next((
+        r for r in reversed(e.records) if r["kind"] == "export"
+        and r["model"] == "export-site" and not r.get("error")
+    ), None)
+    if export is None or track not in export["config"].get("versions", []):
+        return False, f"missing exported mood configuration for {track}"
+    mood = export["config"].get("mood")
+    if not isinstance(mood, dict) or (
+        not isinstance(mood.get("variant"), str) or not mood["variant"]
+        or type(mood.get("pca_dims")) is not int or mood["pca_dims"] < 0
+        or mood.get("quantization") != QUANTIZATION
+        or not re.fullmatch("[0-9a-f]{64}", str(mood.get("vector_sha256")))
+    ):
+        return False, "missing exported mood search configuration"
+    model = mood["variant"]
+    by_set = {
+        r["config"]["queries"]: r for r in e.of_kind("query")
+        if not _missing_query_fields(r) and r["track"] == track and r["config"]["track"] == track
+        and r["model"] == model == t.get("model", model)
+        and r["config"].get("shipped") is True and r["config"].get("vectors") == "mood"
+        and all(r["config"].get(k) == mood[k] for k in ("pca_dims", "quantization", "vector_sha256"))
+    }
+    if t["queries"] not in by_set:
         return False, f"missing unique shipped encoder for {t['queries']} on {track}"
-    model = english[0]["model"]
-    m = _metrics(english[0])
+    m = _metrics(by_set[t["queries"]])
     score = _number(m, t["metric"])
     teacher = _number(m, "teacher_" + t["metric"])
     if teacher <= 0:
@@ -294,7 +307,6 @@ def _query(e: Evidence, t: dict, track: str) -> Decision:
         f"(min {t['min_ratio_to_teacher']})"
     ]
     passed = ratio >= t["min_ratio_to_teacher"]
-    by_set = {r["config"]["queries"]: r for r in runs if r["model"] == model}
     for name in t["report_only"]:
         try:
             value = _number(_metrics(by_set.get(name)), "recall@50")
@@ -346,8 +358,6 @@ def _protocol(e: Evidence, track: str, splits: dict) -> Decision:
         cfg = r["config"]
         if cfg.get("part") != "val" or cfg.get("users") not in ("val", "val-subsample"):
             problems.append(f"{r['id']} part {_fmt(cfg.get('part'))}, users {_fmt(cfg.get('users'))}")
-        # Encoder tuning (train-encoder --tune) follows the encoder budget recorded in its own
-        # config (base, pairs, grid), not the per-model trial budget of config/tuning/budget.toml.
         if "base" in cfg and "max_pairs" in cfg:
             continue
         ok, detail = _budget(r, e.budgets.get(track))
@@ -450,9 +460,10 @@ def _site(e: Evidence, t: dict) -> Decision:
         for key in ("s8.ttfr_ms", "s8.first_load_bytes"):
             try:
                 ours, theirs = _number(m, key), _number(_metrics(reference), key)
-                checks.append((ours < theirs, f"{key} {_fmt(ours)} (required < {_fmt(theirs)})"))
+                checks.append((ours < theirs, f"{key} ours {_fmt(ours)}, "
+                               f"reference {_fmt(theirs)} (required < {_fmt(theirs)})"))
             except ValueError:
-                checks.append((False, f"{key} ours {_fmt(m.get(key))}, "
+                checks.append((False, f"{key} ours {_fmt(_metrics(run).get(key))}, "
                                f"reference {_fmt(_metrics(reference).get(key))}"))
         if run and reference:
             for key in ("host", "day", "script"):
@@ -646,13 +657,17 @@ def _report_tables(e: Evidence, tracks: list[str], targets: list[dict]) -> list[
             for r in sorted(sliders, key=lambda r: (r["track"], r["config"]["value"]))
             if r["config"]["slider"] == name
         ]
-        lines.extend(_table(f"Slider ({name})", ("Track", "Value", "NDCG@20", "Long-tail@50",
-                                                "ILD@50"), rows))
+        lines.extend(_table(f"Slider ({name})", ("Track", "Value", "Long-tail input", "Long-tail@50",
+                                                "ILD@50"), rows)
+                     if False else _table(f"Slider ({name})", ("Track", "Value", "NDCG@20",
+                                                               "Long-tail@50", "ILD@50"), rows))
     keys = ("recall@50", "ndcg@20", "teacher_recall@50", "teacher_recall@50_full")
-    lines.extend(_table("Queries", ("Track", "Model", "Queries", "Shipped", *keys, "Vectors"), (
+    lines.extend(_table("Queries", (
+        "Track", "Model", "Queries", "Shipped", *keys, "Vectors", "PCA dims", "Quantization",
+    ), (
         (r["config"]["track"], r["model"], r["config"]["queries"],
          r["config"].get("shipped"), *(_metrics(r).get(k) for k in keys),
-         r["config"].get("vectors"))
+         r["config"].get("vectors"), r["config"].get("pca_dims"), r["config"].get("quantization"))
         for r in e.of_kind("query") if not _missing_query_fields(r)
     )))
     incomplete = [
