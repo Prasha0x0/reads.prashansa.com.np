@@ -3,7 +3,10 @@ from __future__ import annotations
 from collections import Counter
 
 import numpy as np
-from tokenizers import Tokenizer, models
+import pytest
+
+tokenizers = pytest.importorskip("tokenizers")
+Tokenizer, models = tokenizers.Tokenizer, tokenizers.models
 
 from pustak.query import _fit_map, _normalize, _prune_tokenizer, _run_config
 
