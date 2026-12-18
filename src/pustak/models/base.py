@@ -1,10 +1,18 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, Protocol
+from contextlib import AbstractContextManager, nullcontext
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
 from scipy.sparse import csr_matrix
+
+if TYPE_CHECKING:
+    from pustak.splits import Split
+
+
+type RowContext = Callable[[np.ndarray], AbstractContextManager]
 
 
 class Recommender(Protocol):
@@ -41,6 +49,12 @@ def binarize(m: csr_matrix, min_weight: float) -> csr_matrix:
 
 class BaseRecommender:
     name: str
+
+    def prepare(
+        self, split: Split, part: str, split_dir: str | Path | None = None
+    ) -> RowContext:
+        """Return a scoring context that accepts row indices within this part."""
+        return nullcontext
 
     def scores(self, foldin: csr_matrix) -> np.ndarray:
         raise NotImplementedError

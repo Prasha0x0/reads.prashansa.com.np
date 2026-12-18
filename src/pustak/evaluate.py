@@ -4,6 +4,7 @@ import argparse
 import json
 import tomllib
 from collections.abc import Iterable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -51,6 +52,7 @@ def evaluate(
     vecs_ref: np.ndarray | None = None,
     batch: int = 2048,
     users: np.ndarray | None = None,
+    split_dir: Path | str | None = None,
 ) -> EvalResult:
     if part not in ("val", "test") or subset not in ("all", "cold_items"):
         raise ValueError("unknown evaluation part or subset")
@@ -89,10 +91,13 @@ def evaluate(
         for k in ks
     }
     diversity_sum = 0.0
+    prepare = getattr(model, "prepare", None)
+    for_rows = prepare(split, part, split_dir) if rows.size and prepare is not None else nullcontext
     for start in range(0, rows.size, batch):
         section = slice(start, min(start + batch, rows.size))
         selected = rows[section]
-        ranked = model.topk(foldin[selected], cutoff, candidates=split.candidates)
+        with for_rows(selected):
+            ranked = model.topk(foldin[selected], cutoff, candidates=split.candidates)
         picks[section] = ranked
         accuracy = metrics.batch_recall_ndcg(ranked, holdout[selected], ks)
         for key, values in accuracy.items():
@@ -151,7 +156,7 @@ def run_eval(
         model.fit(split.train, **(config | fit_context(split, track, directory) | {"seed": seed}))
     reference = paths.ART / "vectors" / f"{track}-base.npy"
     vecs = np.load(reference, mmap_mode="r", allow_pickle=False) if reference.is_file() else None
-    result = evaluate(model, split, part, subset=subset, vecs_ref=vecs)
+    result = evaluate(model, split, part, subset=subset, vecs_ref=vecs, split_dir=directory)
     if role is None:
         role = "candidate" if model_name in ("pustak-hybrid", "textknn-finetuned") else "baseline"
     metadata = dict(part=part, subset=subset, seed=seed, tune_run=tune_run)

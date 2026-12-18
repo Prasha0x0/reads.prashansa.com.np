@@ -6,7 +6,10 @@ import hashlib
 import json
 import logging
 import math
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +21,7 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 
 from pustak import paths
-from pustak.models.base import BaseRecommender, register
+from pustak.models.base import BaseRecommender, RowContext, register
 from pustak.splits import Split
 
 LOG = logging.getLogger(__name__)
@@ -30,8 +33,12 @@ SCORE_ITEMS = 8192
 MICRO_ELEMENTS = {"cpu": 8_388_608, "cuda": 268_435_456}
 
 
+@cache
+def _warn_missing_interactions() -> None:
+    LOG.warning("SASRec has no interactions parquet. Using CSR item id order.")
+
+
 def _csr_sequences(matrix: csr_matrix, *, training: bool) -> list[list[int]]:
-    LOG.warning("SASRec has no interaction order for these rows. Using CSR item id order.")
     result = []
     for lo, hi in zip(matrix.indptr[:-1], matrix.indptr[1:], strict=True):
         weights = matrix.data[lo:hi]
@@ -69,6 +76,7 @@ def _ordered(
     if not source.is_file():
         source = paths.PROC / filename
     if not source.is_file():
+        _warn_missing_interactions()
         return _csr_sequences(matrix, training=training)
 
     keep = matrix.data >= 3 if training else matrix.data != 0
@@ -81,7 +89,7 @@ def _ordered(
     events = pl.scan_parquet(source)
     if cut is not None:
         if track == "goodreads":
-            events = events.filter(pl.col("ts") < cut)
+            events = events.filter((pl.col("ts") < cut) | pl.col("ts").is_null())
         else:
             events = events.filter((pl.col("seq") < cut) | pl.col("seq").is_null())
     events = events.select(
@@ -256,6 +264,7 @@ def _sample_negatives(positive: Tensor, pool: Tensor, negatives: int) -> Tensor:
 class SASRec(BaseRecommender):
     name = "sasrec"
     RESUMABLE = True
+    EVALUATION_VERSION = 2
 
     def __init__(self) -> None:
         self.rows: np.ndarray | None = None
@@ -263,10 +272,23 @@ class SASRec(BaseRecommender):
         self._sequences: dict[str, list[list[int]]] = {}
         self.track = "goodreads"
 
-    def prepare(self, split: Split, part: str, split_dir: str | Path | None = None) -> None:
+    def prepare(
+        self, split: Split, part: str, split_dir: str | Path | None = None
+    ) -> RowContext:
         if part not in {"val", "test"}:
             raise ValueError("Prepare requires val or test")
         self._sequences[part] = sequences_for(split, part, split_dir, self.track)
+
+        @contextmanager
+        def for_rows(rows: np.ndarray) -> Iterator[None]:
+            previous = self.part, self.rows
+            self.part, self.rows = part, rows
+            try:
+                yield
+            finally:
+                self.part, self.rows = previous
+
+        return for_rows
 
     def fit(
         self,

@@ -78,7 +78,7 @@ def test_tune_never_reads_test(
             self.factors = factors
             fits.append((self, train))
 
-    def score(model: Model, data: GuardedSplit, part: str, *, users: np.ndarray) -> SimpleNamespace:
+    def score(model: Model, data: GuardedSplit, part: str, *, users: np.ndarray, split_dir=None) -> SimpleNamespace:
         assert data is split
         assert part == "val"
         assert not parts

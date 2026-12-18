@@ -217,7 +217,7 @@ def tune(
         if label is not None:
             kwargs["trial"] = label
         model.fit(train, **kwargs)
-        result = evaluate(model, split, "val", users=rows)
+        result = evaluate(model, split, "val", users=rows, split_dir=directory)
         value = float(result.metrics["ndcg@20"])
         if not math.isfinite(value):
             raise ValueError("Validation NDCG@20 must be finite")
@@ -237,6 +237,8 @@ def tune(
             track, model_name, split.sha256, seed, SAMPLE_SEED, subsample,
             list(space.items()), trials, sorted(fixed.items()),
         ]
+        if (version := getattr(factory, "EVALUATION_VERSION", None)) is not None:
+            identity.append(version)
         name = hashlib.sha256(json.dumps(identity, sort_keys=True).encode("utf-8")).hexdigest()
         study = _journal_search(
             paths.ART / f"tune-{track}-{model_name}", name, space, budget, seed, measure, cleanup,
