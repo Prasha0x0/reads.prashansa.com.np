@@ -310,6 +310,27 @@ def mine_hard_negatives(
     return pl.DataFrame(results, schema=schema, orient="row")
 
 
+# The trainer writes trainer_state.json last, after the weights, optimizer and scheduler.
+CHECKPOINT_FILES = ("trainer_state.json",)
+
+
+def complete_checkpoint(scratch: Path) -> str | None:
+    """Return the newest checkpoint that has every file a resume needs; remove partial ones.
+
+    A host can be lost, or a copy can be taken, while the trainer writes a checkpoint.
+    """
+    found = []
+    for path in scratch.glob("checkpoint-*"):
+        step = path.name.removeprefix("checkpoint-")
+        if path.is_dir() and step.isdigit():
+            found.append((int(step), path))
+    for _, path in sorted(found, reverse=True):
+        if all((path / name).is_file() for name in CHECKPOINT_FILES):
+            return str(path)
+        shutil.rmtree(path, ignore_errors=True)
+    return None
+
+
 def _train_epochs(
     model: Any,
     frame: pl.DataFrame,
@@ -328,10 +349,9 @@ def _train_epochs(
         losses,
     )
     from sentence_transformers.training_args import BatchSamplers
-    from transformers.trainer_utils import get_last_checkpoint
 
     scratch.mkdir(parents=True, exist_ok=True)
-    checkpoint = get_last_checkpoint(str(scratch))
+    checkpoint = complete_checkpoint(scratch)
     columns = [key for key in ("anchor", "positive", "negative") if key in frame.columns]
     dataset = Dataset.from_dict({key: frame[key].to_numpy() for key in columns})
 
