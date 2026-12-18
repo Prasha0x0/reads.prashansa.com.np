@@ -65,7 +65,7 @@ files. Here `H` represents a full hash and `h` represents its ten-digit prefix.
   "schema":1,
   "built":"2026-12-17T00:00:00+00:00",
   "catalogue":{"n":1,"files":[{"path":"shared/catalogue.h.0.json","bytes":43,"sha256":"H","start":0,"rows":1}]},
-  "versions":{"open":{"default":true,"dim":384,"params":{"cf":"rp3beta","dim":256,"k_neigh":20,"weights":"binary","min_weight":2,"w_cf":0.5,"w_txt":0.4,"w_pop":0.1},"pop_max":3.2,"files":{"vec":[{"path":"open/vec.h.0.json","sha256":"H","bytes":416,"start":0,"rows":1}]},"runs":["example-run"],"card":"models/cards/encoder-open.md"}},
+  "versions":{"open":{"default":true,"dim":384,"params":{"cf":"rp3beta","dim":256,"k_neigh":20,"weights":"binary","min_weight":2,"w_cf":0.5,"w_txt":0.4,"w_pop":0.1},"pop_max":3.2,"files":{"vec":[{"path":"open/vec.h.0.bin","sha256":"H","bytes":416,"start":0,"rows":1}]},"runs":["example-run"],"card":"models/cards/encoder-open.md"}},
   "previous":[]
 }
 ```
@@ -248,8 +248,8 @@ subject, subjects or script evidence.
 Sort by descending ranking value, then ascending work id. For the opening six,
 skip a work if any credited author already appears. Compare normalised author
 names and treat missing credits as one group. After six, resume the original
-ranking and skip works already displayed. If fewer than six distinct credits
-can be selected, the display list ends there.
+ranking and skip works already displayed. Read the exported `ids` array for
+the books and order on a particular shelf.
 
 ```json
 [{"title":"Nepali and South Asian books","rule":"The title or first author contains Devanagari, or a subject contains Nepal, Nepali literature, Hindi literature, Indic literature or Kathmandu, or the subjects contain both India and Fiction. Subject matches ignore case and can occur within a longer subject. Books are ranked by public popularity.","ids":[4],"facts":["Subject: Kathmandu Valley"],"ranked_ids":[4]}]
@@ -305,8 +305,10 @@ source run ids, or to an object with `runs`, `params`, `variant` and `card`.
 All four fields are optional. With no `params`, the exporter reads the latest
 completed hybrid tune. It uses a marked shipped query run, or the only query
 directory when there is one. Set `variant` to select among several candidates.
-Set the top-level `default` to the track selected by the scoreboard decision.
-The fallback is `open` when available.
+Set the top-level `default` to the version the site should open. The fallback
+is `open` when available. In the deployed `/models/manifest.json`, the
+`goodreads` entry has `default` set to `true`. The 18 December evaluation uses
+`open` for M4. See the [evaluation rules](EVALUATION.md#build-the-scoreboard).
 
 With `keep_previous`, the manifest includes files unique to the immediately
 preceding manifest. The release lock includes these files so clean deployments

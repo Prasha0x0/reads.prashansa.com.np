@@ -16,17 +16,29 @@ The [split implementation](../src/pustak/splits.py) defines the group sizes, cut
 
 ## Tune and measure
 
-Run Bayesian search on a fixed sample of validation readers for each track. Read the standard trial budgets from `config/tuning/budget.toml`. Record the budget and completed trials in the tuning run. If the search space is empty, evaluate the fixed settings and set `space_empty` to true. Keep the training sample fixed across trials that use a sample. Publish each trial.
+Start with the [frozen `open` split](DATA.md#rebuild-the-data) and the [local training environment](../README.md#local-setup). Train the encoder. Export both sets of book vectors before tuning models that use text.
+
+```sh
+uv run pustak train-encoder --track open
+uv run pustak embed --track open --model base
+uv run pustak embed --track open --model finetuned
+```
+
+Use `pustak tune` for the model and track. Run Bayesian search on a fixed sample of validation readers. Read the standard trial budgets from `config/tuning/budget.toml`. Record the budget and completed trials in the tuning run. If the search space is empty, evaluate the fixed settings and set `space_empty` to true. The scoreboard reads this flag from the run metrics or the run configuration. Keep the training sample fixed across trials that use a sample. Publish each trial.
 
 For the hybrid, use validation to choose between `rating` and `binary` profile weights. Rating weights use the strength of the reader's ratings. Binary weights give equal weight to books that meet the collaborative filter's threshold. Select the mode and the other hybrid settings before scoring test readers. The shipped text encoder uses a small fine-tuning budget. The training recipe also supports the full budget. Compare the fine-tuned encoder and the base encoder on the same cold works.
 
-| Baseline | Status |
-| --- | --- |
-| SANSA | `open` uses a resumable tuning search. Its journal preserves completed trials and its run records the search budget. On `goodreads`, SANSA is `not run` because the fit exceeds available memory. |
-| EASE | Both tracks skip EASE. Each frozen candidate set exceeds the EASE limit in `optional_baselines` in the [acceptance rules](../config/acceptance.json). |
-| SASRec | The scoreboard reports SASRec when evaluation runs exist for a listed track. Otherwise it shows `not run`. |
+| Track | Baseline | Test status and reason |
+| --- | --- | --- |
+| `open` | EASE | No test result. The split has 94,756 candidates. The [EASE limit](../config/acceptance.json) is 30,000 works. |
+| `goodreads` | EASE | No test result. The split has 94,923 candidates. The same limit applies. |
+| `open` | SANSA | No test result yet. SANSA runs a resumable 30-trial search. Its journal preserves completed trials. Results appear when the search ends. |
+| `goodreads` | SANSA | No test result. The fit stopped at about 49 GB of memory while forming `XᵀX`. |
+| `goodreads` | SASRec | The [track table](../SCOREBOARD.md#goodreads) gives the test seed count. M1 requires three distinct seeds. |
 
-Fix the best settings before opening the test histories. Fit those settings on the full training set. Record the tuning run id in each test run. Use the same model, track, split digest and winning parameters. Record each seed separately. Repeat neural evaluations with distinct seeds. SASRec must meet the scoreboard's seed requirement to qualify for the baseline comparison.
+Fix the best settings before opening the test histories. Use `pustak evaluate` for baseline tests. Fit those settings on the full training set. Record the tuning run id in each test run. Use the same model, track, split digest and winning parameters. Record each seed separately. Repeat neural evaluations with distinct seeds.
+
+Before you [build the scoreboard](#build-the-scoreboard), locate the finished `measurements/runs/<id>/run.json` for each test. Check for `kind` equal to `eval`, track `open`, the expected model, and `config.part` equal to `test`. Its `config.tune_run` must name the matching validation run. The track table reports the evaluation id. The `per_user.parquet` file in that run supplies the paired scores.
 
 For each reader, calculate recall and normalized discounted cumulative gain (NDCG) at the published cutoffs. At cutoff `k`, a hit is an eligible holdout work among the first `k` picks. Let `relevant` be the number of eligible holdout works for that reader and test subset. **Recall is `hits / min(k, relevant)`.** NDCG gives more weight to hits near the top. Average each reader's scores across seeds. Give each reader equal weight in the model mean.
 
@@ -49,7 +61,7 @@ The [acceptance file](../config/acceptance.json) gives the exact cutoffs, budget
 | M1 | On each track, compare the tuned hybrid with the best eligible tuned baseline on test NDCG. The paired interval must lie above zero. |
 | M2 | On cold works in each track, compare recall for the tuned fine-tuned text model with recall for the tuned base model. The paired interval must lie above zero. |
 | M3 | On each track, compare the gems control at its maximum and minimum settings. Check the minimum increase in long-tail share and the maximum relative NDCG loss. |
-| M4 | On the default track, check how much of the teacher's recall the shipped query encoder retains on English subject queries. Report recall for Nepali and Hindi subject queries and for handwritten queries in each language. |
+| M4 | On the evaluation default track, check how much of the teacher's recall the shipped query encoder retains on English subject queries. Report recall for Nepali and Hindi subject queries and for handwritten queries in each language. |
 | M5 | At the specified session length, Thompson sampling must reach or exceed the no-update hit rate on each track. Include the greedy result. |
 | M6 | Check each split digest against the track registry. Each baseline and candidate test run must identify a matching tuning run. Check validation readers, completed trials, the trial budget and any empty search space. |
 | S1 | Check compressed home page HTML, CSS and JavaScript together. Check fonts separately. Exclude images. The page must make no model requests before interaction. |
@@ -67,6 +79,8 @@ The [acceptance file](../config/acceptance.json) gives the exact cutoffs, budget
 
 For import and query timings, use Chromium on a fixed measurement host. Apply the specified processor and network settings and record them in the run. For Lighthouse, use the standard mobile preset.
 
+Free-runtime verification is pending for the Colab notebooks. R1 needs completed quickstart output on a free CPU runtime and fine-tuning output on a free T4. Save the runtime type and elapsed time with the outputs under `measurements/*_colab/`. Button deployment verification is pending. Save the working copy or the observed failure under `measurements/*_deploy-button/`.
+
 ## Build the scoreboard
 
 From the repository root, run this command.
@@ -75,7 +89,11 @@ From the repository root, run this command.
 uv run pustak scoreboard --check --report SCOREBOARD.md
 ```
 
-Use `--runs DIR` to read another run directory. Use `--acceptance FILE` to select a target file. Omit `--report` to print the report. For each model, track, part, subset and seed, the tables use the latest finished evaluation. Each model row gives the seed count and run ids. The query table keeps the latest run for each track, model and query set. The query acceptance rule uses `default_track` from the acceptance file if present. Otherwise it uses the first track in `tracks`.
+Use `--runs DIR` to read another run directory. Use `--acceptance FILE` to read rules from another acceptance file. The repository rules are in [`config/acceptance.json`](../config/acceptance.json). Use `--report FILE` to choose where to write the scoreboard. Omit `--report` to print it.
+
+For each model, track, part, subset and seed, the tables use the latest finished evaluation. Each model row gives the seed count and run ids. The query table keeps the latest run for each identified track, model and query set. The report lists incomplete query records separately with their run ids and missing fields.
+
+M4 uses `default_track` from the acceptance file if present. Otherwise it uses the first track in `tracks`. The 18 December 2026 evaluation uses `open`. The shipped encoder fell below the required share of teacher recall on English subject queries. The [M4 decision](../SCOREBOARD.md#targets) gives the scores, ratio and threshold. To find the website default, open the site's `/models/manifest.json` and find the version whose `default` field is `true`. The deployed default is `goodreads`.
 
 The comparisons exclude runs marked `historical`. The tuning table uses the latest tuning run for each model and track. The protocol check also checks earlier finished runs. Each test run needs its own matching tuning evidence.
 

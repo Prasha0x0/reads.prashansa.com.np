@@ -119,6 +119,26 @@ def test_m1_uses_track_baselines(tmp_path: Path) -> None:
     assert "itemknn 0.6" in report
 
 
+def test_track_tables_include_each_configured_baseline(tmp_path: Path) -> None:
+    cfg = config(tmp_path, ["M1"], ("open", "goodreads"))
+    expected = json.loads(cfg.read_bytes())["targets"][0]["baselines_by_track"]
+    evaluation(tmp_path, "toppop", [0.25])
+    _, report = build(tmp_path, cfg)
+    for track, models in expected.items():
+        section = report.split(f"## {track}\n", 1)[1].split("\n## ", 1)[0]
+        for model in models:
+            rows = [line for line in section.splitlines() if line.startswith(f"| {model} |")]
+            assert len(rows) == 1
+            cells = [cell.strip() for cell in rows[0].strip("|").split("|")]
+            if track == "open" and model == "toppop":
+                assert cells[2:4] == ["1", "0.25"]
+            else:
+                assert cells[2] == ("0 of 3 seeds" if model == "sasrec" else "0")
+                assert cells[3:] == ["not run"] * 10
+        if "sasrec" not in models:
+            assert "| sasrec |" not in section
+
+
 @pytest.mark.parametrize(
     ("target", "model", "base", "subset"),
     [("M1", "pustak-hybrid", "toppop", "all"),
@@ -187,6 +207,22 @@ def test_d4_budget_audits_every_tune_and_empty_space(tmp_path: Path) -> None:
     assert "trials_done 30, trials_budget 5" in report
 
 
+@pytest.mark.parametrize(("flag", "display", "status"), [(True, "true", "PASS"),
+                                                        (None, "missing", "FAIL")])
+def test_tuning_table_uses_recorded_empty_space(
+    tmp_path: Path, flag: bool | None, display: str, status: str,
+) -> None:
+    cfg = config(tmp_path, ["M6"])
+    run = start_run("tune", "open", "toppop", "baseline", {}, runs_dir=tmp_path / "runs")
+    metrics = {"trials_done": 1, "trials_budget": 30}
+    if flag is not None:
+        metrics["space_empty"] = flag
+    run.log(**metrics)
+    run.finish()
+    _, report = build(tmp_path, cfg)
+    assert f"| open | toppop | 1 | 30 | 30 | {display} | missing | {status} |" in report
+
+
 @pytest.mark.parametrize(("part", "users"), [("val", "test"), ("test", "val-subsample")])
 def test_d5_tune_records_must_name_validation_users(
     tmp_path: Path, part: str, users: str,
@@ -248,6 +284,38 @@ def test_d7_queries_require_shipped_default_encoder_and_all_sets(tmp_path: Path)
     query("subject-ne")
     query("subject-en", recall=0.89)
     assert build(tmp_path, cfg)[0] == 1
+
+
+def test_incomplete_query_runs_keep_their_ids(tmp_path: Path) -> None:
+    cfg = config(tmp_path, ["M4"])
+    target = json.loads(cfg.read_bytes())["targets"][0]
+    for name in [target["queries"], *target["report_only"]]:
+        settings = {"track": "open", "queries": name, "shipped": True}
+        run = start_run("query", "open", "encoder", "candidate", settings,
+                        runs_dir=tmp_path / "runs")
+        run.log(**{"recall@50": 1.0, "teacher_recall@50": 1.0})
+        run.finish()
+
+    records = []
+    for settings, fields in [
+        ({"track": "open"}, "queries"),
+        ({"queries": "subject-en"}, "track"),
+        ({"queries": "subject-en"}, "track"),
+        ({"track": " "}, "track, queries"),
+    ]:
+        run = start_run("query", "open", "encoder", "candidate", {**settings, "shipped": True},
+                        runs_dir=tmp_path / "runs")
+        run.log(**{"recall@50": 0.125})
+        run.finish()
+        records.append((run.id, fields))
+
+    code, report = build(tmp_path, cfg)
+    assert code == 0
+    comparison, incomplete = report.split("## Queries\n", 1)[1].split("## Incomplete query records")
+    assert "| open | encoder | subject-en | true | 1 |" in comparison
+    assert "0.125" not in comparison
+    for rid, fields in records:
+        assert f"| {rid} | encoder | {fields} |" in incomplete
 
 
 def test_m6_reads_splits_json(tmp_path: Path) -> None:

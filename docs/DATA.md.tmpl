@@ -16,7 +16,9 @@ A catalogue item is an Open Library work. Editions that resolve to the same work
 
 The site requests covers from Open Library by cover ID. Publishers and artists hold the image rights. The site can also request a Wikipedia summary. Each summary uses CC BY-SA 4.0 and links to the article and licence.
 
-The public `pustak-books` release includes the catalogue, open interactions, frozen open splits and public popularity counts. The catalogue compilation uses CC0, subject to the source rights above. Goodbooks-derived files use CC BY-SA 4.0. Open Library list baskets and public popularity counts use CC0. For the `goodreads` model, Pustak distributes weights and derived model files for research and personal, non-commercial use. Whether the UCSD terms cover trained weights remains unsettled.
+The public `pustak-books` release includes the catalogue, open interactions, frozen open splits and public popularity counts. The catalogue compilation uses CC0, subject to the source rights above. Goodbooks-derived files use CC BY-SA 4.0. Open Library list baskets and public popularity counts use CC0.
+
+UCSD limits its source data to academic use. Pustak distributes the `goodreads` weights and derived model files for research and personal, non-commercial use. Whether UCSD's terms also apply to those files remains unsettled. See the [UCSD source policy](https://mengtingwan.github.io/data/goodreads.html).
 
 ## Stage the Open Library dumps
 
@@ -43,10 +45,10 @@ When an indexed ISBN or Goodreads ID belongs to several works, the index gives i
 
 ## Select the catalogue
 
-[`config/catalogue.toml`](../config/catalogue.toml) sets the target size, minimum title length, shelf languages, subject terms and shelf cap. The catalogue build recorded {{sb:catalogue.n}} works. Of these, {{sb:catalogue.south_asian}} carry the South Asian flag.
+[`config/catalogue.toml`](../config/catalogue.toml) sets the target size, minimum title length, regional languages, subject terms and priority cap. The catalogue contains {{sb:catalogue.n}} works. The build flagged {{sb:catalogue.south_asian}} under its regional selection rule. The home page selects books separately. It checks the title and first author's name for Devanagari and looks for specified regional subjects.
 
 - **Mapped goodbooks works have first priority.** The build stops if these works alone exceed the target. A mapped work can use its goodbooks title when its Open Library title is empty after cleaning. Other works must meet the minimum title length.
-- **The South Asian shelf has next priority.** A work qualifies by language if it has language-tagged editions and at least as many tagged editions contain a shelf language as contain none. Each edition counts once. The configured codes are `nep`, `hin`, `san`, `mai` and `new`. A work can also qualify if a subject or subject place contains `nepal`, with case ignored. For shelf priority, the work must also have a positive cover ID on the work or an edition, or a work description that contains text after cleaning. The build gives this priority to the highest-ranked qualifying works up to the shelf cap. A flagged work can also enter through goodbooks or the general ranking.
+- **Works with regional evidence have next priority.** A work qualifies by language if it has language-tagged editions and at least as many tagged editions contain a configured language as contain none. Each edition counts once. The configured codes are `nep`, `hin`, `san`, `mai` and `new`. A work can also qualify if a subject or subject place contains `nepal`, with case ignored. For priority, the work must also have a positive cover ID on the work or an edition, or a work description that contains text after cleaning. The build gives this priority to the highest-ranked qualifying works up to the cap. A flagged work can also enter through goodbooks or the general ranking.
 - **Popularity fills the remaining places.** The build ranks works separately by mapped UCSD interaction count when available, distinct Open Library list appearances, and the sum of Open Library ratings and reading-log entries. Each signal ranks positive counts within its own population and gives tied counts their average rank. A missing signal contributes nothing. The build adds the relative ranks and breaks ties by work key.
 
 The build selects extra works before it merges duplicates. To merge works, it requires the same full title and the same first author key after redirects. The title comparison includes the subtitle, applies Unicode NFKC, converts to lowercase and collapses whitespace. The earlier work in selection order keeps its place. It receives the combined counts, identifiers, languages and South Asian flag. The build updates the source maps and lookup tables. List processing uses the same merge map. The build then cuts the catalogue to the target and writes `data/proc/catalogue.parquet`.
@@ -98,13 +100,15 @@ Any violation stops the command. After a successful audit, the command saves the
 
 ## Rebuild the data
 
-Run these commands from the full repository root. Fetch the public inputs first.
+**To reproduce the published `open` evaluation**, start with the [released tables](../data/README.md#released-tables). Use the released catalogue at `data/proc/catalogue.parquet` and the frozen split at `data/proc/split-open/`. Check the downloaded files against the release checksums. For a SHA-256 checksum list in standard format, run `sha256sum --check FILE` in the download directory. Replace `FILE` with the checksum list. The published `open` split digest begins `ab275a5e`. Use the full `open` digest in the release's `config/splits.json` to identify the split.
+
+**To build a new catalogue from public inputs**, run the commands below from the full repository root. Catalogue selection can use mapped UCSD counts when available. A public-only rebuild can therefore select different works and produce a different `open` split.
 
 ```sh
 uv run pustak fetch ol-works ol-editions ol-authors ol-redirects ol-ratings ol-reading-log ol-lists ol-wikidata goodbooks-10k
 ```
 
-For a Goodreads build, read the UCSD terms first. If you accept them, run this command on the build host **before** catalogue selection. For an open-only build, skip it. The presence of mapped UCSD counts can affect which works enter the shared catalogue.
+For a Goodreads build, read the UCSD terms first. If you accept them, run this command on the build host before catalogue selection. Skip it for a public-only build. The UCSD source filenames have no version pins. Keep the download digests with the build.
 
 ```sh
 uv run pustak fetch ucsd-interactions-dated ucsd-books ucsd-book-works ucsd-book-id-map --i-accept-the-ucsd-terms
@@ -128,4 +132,4 @@ uv run pustak splits --track goodreads
 uv run pustak diagnostics --track goodreads
 ```
 
-To use the exact catalogue and open splits from a release, use the released tables listed in the [data directory guide](../data/README.md). To request removal of a record or description, identify the work and the material in the removal form linked from the [project README](../README.md#data-and-licences).
+To request removal of a record or description, identify the work and the material in the removal form linked from the [project README](../README.md#data-and-licences).

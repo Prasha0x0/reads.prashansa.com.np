@@ -23,7 +23,7 @@ Library file -> import Worker -> profile -> scorer Worker -> picks and reasons
 
 ## Build pipeline
 
-Run the commands from the project root. Use `uv run` before `pustak` to use the project environment. Repeat track-specific steps for each model version.
+Run the commands from the project root. Use `uv run` before `pustak` to use the project environment. Repeat track-specific steps for each model version. See the [evaluation procedure](EVALUATION.md#tune-and-measure) for the order of training, tuning and test evaluation.
 
 | Command | What it writes |
 | --- | --- |
@@ -32,9 +32,10 @@ Run the commands from the project root. Use `uv run` before `pustak` to use the 
 | `pustak interactions` | Mapped interactions by track, training baskets from Open Library lists, and the raw ratings order check in `data/proc/order-open.json`. |
 | `pustak splits` | Frozen training, fold-in, holdout, candidate and cold-item sets. `config/splits.json` records the split digest for each track. |
 | `pustak diagnostics` | A run with data summaries for the selected track. |
-| `pustak tune` | Trial records, validation scores and the best settings for each model. Tune models that need trained vectors after `embed`. |
 | `pustak train-encoder` | Text encoder weights in `artifacts/encoder-<track>/`. Training uses book pairs from training readers or training baskets. |
 | `pustak embed` | A vector for each catalogue work in `artifacts/vectors/`. Use `--model base` or `--model finetuned`. |
+| `pustak tune` | Trial records, validation scores and the best settings for each model. Tune models that need vectors after `embed`. |
+| `pustak evaluate` | Evaluation runs with per-reader scores. For each baseline test, record the tuning run id and the split digest. |
 | `pustak hybrid` | Hybrid run records and cached neighbour rows in `artifacts/cf/`. With `--sliders`, it records accuracy, long-tail share and diversity at each control setting. |
 | `pustak query` | A small query encoder in `artifacts/query/` and runs that measure query quality. |
 | `pustak bandit-sim` | The item projection in `artifacts/bandit/` and runs that compare ways to update picks after feedback. |
@@ -59,10 +60,10 @@ The hybrid combines neighbour scores, text similarity and popularity. Validation
 - The browser draws the page before it requests model data. After interaction, it reads `/models/manifest.json` with `cache: "no-store"`. It selects a manifest and version for the request. It checks each part against the byte count and full digest in the manifest.
 - The import Worker reads the library file. It fetches only the ISBN and Goodreads id buckets and key ranges it needs. It tries the title and author map for rows that still lack a match. It returns matched books and rows for the reader to review. The browser loads the first catalogue part and further parts as needed.
 - The scorer Worker starts on demand. It sends the first complete list using the short `vec64` vectors and the selected version's `pop` prior. It then requests full vectors, scales and the neighbour rows for the reader's books.
-- The scorer applies the tuned weights and removes books in the profile. The gems control changes the popularity weight. The variety control spreads picks across less similar books. Each reason names a book that contributed to the score. The scorer replaces the whole first list at once.
+- The scorer applies the tuned weights and removes books in the profile. The gems control changes the popularity weight. The variety control spreads picks across less similar books. Each shelf-based reason names a book that contributed to the score. The scorer replaces the whole first list at once.
 - The search Worker indexes popular titles first and adds the remaining titles in the background. The query Worker loads its encoder on the first free-text mood search and sends a vector to the scorer. A book page loads its description on demand.
 
-The home page uses the same starting shelves for both tracks. Each shelf names its selection rule. Each book shows the catalogue fact that qualifies it. The South Asian shelf accepts a title or author name in Devanagari, or an explicit regional subject. The opening places show distinct authors when enough authors qualify. If too few authors qualify, the shelf can use other qualifying books by the same authors.
+The home page uses the same starting shelves for both tracks. Each shelf names its selection rule. Each book shows the catalogue fact that qualifies it. The South Asian shelf checks the title and first author's name for Devanagari. A specified regional subject also qualifies a book. The opening places show distinct authors when enough authors qualify. Read the exported `ids` array for the books and order on a particular shelf. See the [shelf file format](ARTIFACTS.md#shared-catalogue-and-lookup-files).
 
 The map loads coordinates and cluster labels on demand. Each label uses a short list of terms from its cluster. The layout drops terms that appear in a majority of clusters so that the labels help readers tell regions apart.
 

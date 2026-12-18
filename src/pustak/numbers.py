@@ -164,6 +164,8 @@ def _facts(data: dict, prefix: str = ""):
 def _format(key: str, value: str | float) -> str:
     if isinstance(value, str):
         return value
+    if key in {"catalogue.n", "catalogue.south_asian"}:
+        return f"{value:,.0f}"
     if key.endswith(("_kb", "_kib", "_mib", "_pct", "minutes")):
         return f"{value:.1f}"
     if key.endswith(("_bytes", "_ms", "files", "year", "books")):
