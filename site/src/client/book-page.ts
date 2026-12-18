@@ -1,6 +1,7 @@
 import { coverColour, coverUrl, typographicCover } from '../lib/cover.ts';
 import { loadManifest } from '../lib/manifest.ts';
-import type { CatalogueRow, Settings, Shelf } from '../lib/types.ts';
+import { loadProfile } from '../lib/profile.ts';
+import type { CatalogueRow, Profile, Settings, Shelf } from '../lib/types.ts';
 import { bookLink, lookup } from './catalogue.ts';
 import { score, getSettings, setBookShelf } from './store.ts';
 
@@ -40,7 +41,10 @@ class PustakBook extends HTMLElement {
       const next = (event as CustomEvent<Settings>).detail;
       const old = this.settings;
       this.settings = next;
-      if (this.row && next.noExternal !== old?.noExternal) this.showExternal(this.row, next);
+      if (this.row && next.noExternal !== old?.noExternal) {
+        this.showExternal(this.row, next);
+        void this.showRelated(this.row);
+      }
     }, { signal: life.signal });
     document.addEventListener('pustak:reset-picks', () => {
       if (this.row) void this.showRelated(this.row);
@@ -59,16 +63,17 @@ class PustakBook extends HTMLElement {
     const work = params.get('w');
     const rawId = params.get('id');
     const status = this.field('status');
-    this.field('details').hidden = this.field('actions').hidden = this.field('jacket').hidden = true;
-    this.field('search-link').hidden = true;
+    for (const field of ['details', 'actions', 'jacket', 'description', 'search-link', 'genre', 'why']) {
+      this.field(field).hidden = true;
+    }
     this.field('title').textContent = 'Book details';
     this.field('byline').textContent = '';
-    this.field('genre').hidden = true;
     const missing = () => {
       status.textContent = 'This book could not be found in the catalogue.';
       this.field('search-link').hidden = false;
     };
     if (work === null && rawId === null) {
+      status.textContent = 'Choose a title from a shelf or search for a book.';
       this.field('search-link').hidden = false;
       return;
     }
@@ -91,6 +96,9 @@ class PustakBook extends HTMLElement {
       this.field('title').textContent = row.title;
       document.title = `${row.title} | Pustak`;
       this.field('byline').textContent = byline(row);
+      const why = Array.from((params.get('why') ?? '').replace(/\s+/g, ' ').trim()).slice(0, 80).join('');
+      this.field('why').textContent = why;
+      this.field('why').hidden = !why;
       const genres = row.subjects.filter(term => genre.test(term));
       const tag = genres.find(term => !generic.test(term.trim())) ?? genres[0];
       this.field('genre').textContent = tag ?? '';
@@ -122,15 +130,49 @@ class PustakBook extends HTMLElement {
   }
 
   private bindShelves(row: CatalogueRow, signal: AbortSignal) {
-    for (const button of this.querySelectorAll<HTMLButtonElement>('button[data-shelf]')) {
+    const buttons = this.querySelectorAll<HTMLButtonElement>('button[data-shelf]');
+    let saved: Shelf | undefined;
+    let pending: Shelf | undefined;
+    let revision = 0;
+    const render = () => {
+      for (const button of buttons) {
+        const active = button.dataset.shelf === (pending ?? saved);
+        const want = button.dataset.shelf === 'to_read';
+        button.setAttribute('aria-pressed', String(active));
+        button.disabled = pending !== undefined;
+        button.textContent = active ? (want ? '✓ Saved to Want to read' : '✓ Marked as read') :
+          (want ? 'Want to read' : 'Mark as read');
+      }
+    };
+    const applyProfile = (profile: Profile) => {
+      saved = profile.books.find(book => book.id === row.id)?.shelf;
+      render();
+    };
+    render();
+    document.addEventListener('pustak:profile-changed', event => {
+      ++revision;
+      applyProfile((event as CustomEvent<Profile>).detail);
+    }, { signal });
+    void loadProfile().then(profile => {
+      if (!signal.aborted && revision === 0) applyProfile(profile);
+    }).catch(() => {});
+    for (const button of buttons) {
       button.addEventListener('click', async () => {
+        if (pending !== undefined) return;
+        ++revision;
+        const shelf = button.dataset.shelf as Shelf;
+        pending = shelf;
+        render();
         try {
-          const shelf = button.dataset.shelf as Shelf;
           await setBookShelf(row.id, shelf);
-          if (!signal.aborted) this.field('status').textContent = shelf === 'read' ?
-            'Saved to books you have read.' : 'Saved to books you want to read.';
+          if (signal.aborted) return;
+          saved = shelf;
+          this.field('status').textContent = shelf === 'read' ? 'Marked as read.' : 'Saved to Want to read.';
         } catch {
           if (!signal.aborted) this.field('status').textContent = 'Your shelf could not be saved. Try again.';
+        } finally {
+          pending = undefined;
+          if (!signal.aborted) render();
         }
       }, { signal });
     }
@@ -138,22 +180,28 @@ class PustakBook extends HTMLElement {
 
   private async description(id: number, signal: AbortSignal) {
     const section = this.field('description');
-    section.hidden = true;
+    const preview = section.querySelector('p')!;
+    const disclosure = section.querySelector('details')!;
     try {
       const text = await lookup({ kind: 'description', id }, this.built);
-      if (signal.aborted || !text) return;
-      const preview = section.querySelector('p')!;
-      const disclosure = section.querySelector('details')!;
-      const split = text.length > 320 ? text.lastIndexOf(' ', 320) : -1;
-      preview.textContent = split > 0 ? text.slice(0, split) + '…' : text;
-      disclosure.hidden = split <= 0;
-      disclosure.open = false;
+      if (signal.aborted || !text?.trim()) return;
+      preview.textContent = text.replace(/\s+/g, ' ').trim();
       disclosure.querySelector('p')!.textContent = text;
+      disclosure.open = false;
       section.hidden = false;
+      const measure = () => {
+        if (!disclosure.open) disclosure.hidden = preview.scrollHeight <= preview.clientHeight + 1;
+      };
+      measure();
+      const observer = new ResizeObserver(measure);
+      observer.observe(preview);
+      disclosure.addEventListener('toggle', measure, { signal });
+      signal.addEventListener('abort', () => observer.disconnect(), { once: true });
     } catch {
       if (!signal.aborted) {
-        section.querySelector('p')!.textContent = 'The description could not load.';
-        section.querySelector('details')!.hidden = true;
+        preview.textContent = 'The description could not load.';
+        disclosure.hidden = true;
+        disclosure.open = false;
         section.hidden = false;
       }
     }
@@ -163,8 +211,7 @@ class PustakBook extends HTMLElement {
     const box = this.field('cover');
     box.style.backgroundColor = coverColour(row.title);
     const image = box.querySelector('img')!;
-    const fallback = typographicCover(row.title, row.authors);
-    image.src = fallback;
+    image.src = typographicCover(row.title, row.authors);
     if (local || !row.coverId || row.coverId <= 0) return;
     const rendition = new Image();
     rendition.referrerPolicy = 'no-referrer';
@@ -200,7 +247,7 @@ class PustakBook extends HTMLElement {
       article.textContent = 'Wikipedia';
       const licence = document.createElement('a');
       licence.href = 'https://creativecommons.org/licenses/by-sa/4.0/';
-      licence.textContent = 'CC BY-BY-SA 4.0'.replace('BY-BY', 'BY');
+      licence.textContent = 'CC BY-SA 4.0';
       section.querySelector('p')!.replaceChildren(summary.extract, ' ', article, ' (', licence, ').');
       section.hidden = false;
     } catch {
@@ -227,38 +274,60 @@ class PustakBook extends HTMLElement {
       if (reply.type !== 'similar' || reply.built !== this.built) throw new Error('Catalogue changed.');
       const rows = await lookup({ kind: 'rows', ids: reply.picks.map(p => p.id) }, reply.built);
       if (signal.aborted) return;
-      const items = reply.picks.flatMap(pick => {
+      const books = reply.picks.flatMap(pick => {
         const other = rows.get(pick.id);
-        if (!other || other.id === row.id) return [];
+        return other && other.id !== row.id ? [other] : [];
+      });
+      const allowArt = this.settings?.noExternal === false;
+      let remaining = books.filter(book => allowArt && book.coverId && book.coverId > 0).length;
+      let loaded = 0;
+      list.className = remaining ? 'cover-grid related-covers' : 'related-list';
+      for (const other of books) {
         const item = document.createElement('li');
-        const shared = sharedSubject(row.subjects, other.subjects);
-        const reason = kind === 'cf' ? 'Often read together' : shared ? `Shared subject: ${shared}` : '';
         const link = bookLink(other);
         const caption = document.createElement('span');
         caption.className = 'cover-caption';
         caption.append(...Array.from(link.childNodes));
-        const cover = document.createElement('img');
-        cover.alt = '';
-        cover.width = 144;
-        cover.height = 216;
-        cover.loading = 'lazy';
-        cover.src = typographicCover(other.title, other.authors);
-        link.append(cover, caption);
+        link.append(caption);
+        if (remaining) {
+          const cover = new Image(144, 216);
+          cover.alt = '';
+          cover.referrerPolicy = 'no-referrer';
+          const fallback = typographicCover(other.title, other.authors);
+          link.prepend(cover);
+          if (other.coverId && other.coverId > 0) {
+            const settle = () => {
+              cover.removeEventListener('load', settle);
+              cover.removeEventListener('error', settle);
+              if (signal.aborted) return;
+              if (cover.naturalWidth > 1) ++loaded;
+              else cover.src = fallback;
+              if (--remaining === 0 && !loaded) {
+                list.className = 'related-list';
+                list.querySelectorAll('img').forEach(image => image.remove());
+              }
+            };
+            cover.addEventListener('load', settle, { signal });
+            cover.addEventListener('error', settle, { signal });
+            cover.src = coverUrl(other.coverId, 'M');
+          } else cover.src = fallback;
+        }
         const credit = document.createElement('span');
         credit.className = 'related-credit';
         credit.dir = 'auto';
         credit.textContent = byline(other);
         item.append(link, credit);
+        const shared = sharedSubject(row.subjects, other.subjects);
+        const reason = kind === 'cf' ? 'Often read together' : shared ? `Shared subject: ${shared}` : '';
         if (reason) {
           const explanation = document.createElement('span');
           explanation.className = 'related-reason';
           explanation.textContent = reason;
           item.append(explanation);
         }
-        return [item];
-      });
-      list.replaceChildren(...items);
-      status.textContent = items.length ? '' : 'No related books found.';
+        list.append(item);
+      }
+      status.textContent = books.length ? '' : 'No related books found.';
     } catch {
       if (!signal.aborted) status.textContent = 'Related books could not load. Reload to try again.';
     }

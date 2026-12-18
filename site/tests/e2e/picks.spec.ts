@@ -45,16 +45,31 @@ async function clear(page: Page) {
 
 test.describe.configure({ timeout: 120_000 });
 
-test('import_example_shows_picks_with_reasons', async ({ page }) => {
-  await importExample(page);
-  await expect(page.locator('[data-summary]')).toHaveText(/matched [1-9]\d* of \d+ books/);
-  await expect(page.locator('[data-based]')).toHaveText(/Based on [1-9]\d* matched books?/);
-  const why = cards(page).locator('details').filter({ has: page.locator('li') }).first();
-  await why.locator('summary').click();
-  const reasons = why.locator('li');
-  expect(await reasons.count()).toBeLessThanOrEqual(3);
-  await expect(reasons.first()).toHaveText(/\S+ \((similar in content|readers like you also read it)\)/);
-});
+for (const width of [390, 1280]) {
+  test(`pick reasons open without moving neighbouring books at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await importExample(page);
+    await expect(page.locator('[data-summary]')).toHaveText(/matched [1-9]\d* of \d+ books/);
+    await expect(page.locator('[data-based]')).toHaveText(/Based on [1-9]\d* matched books?/);
+    const card = cards(page).filter({ has: page.locator('.pick-reason', { hasText: /^(Often read with|Similar to) / }) }).first();
+    const why = card.getByRole('button', { name: 'Why this pick' });
+    await why.scrollIntoViewIfNeeded();
+    const before = await why.boundingBox();
+    await why.click();
+    const panel = page.getByRole('dialog', { name: await card.getByRole('link').innerText() });
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole('listitem').first()).toHaveText(await card.locator('.pick-reason').innerText());
+    expect(await panel.getByRole('listitem').count()).toBeLessThanOrEqual(3);
+    const bounds = (await panel.boundingBox())!;
+    if (width === 390) expect(bounds.y + bounds.height).toBeCloseTo(900, 0);
+    else expect(bounds.width).toBeCloseTo(320, 0);
+    expect(await why.boundingBox()).toEqual(before);
+    if (width === 390) await panel.getByRole('button', { name: 'Close' }).click();
+    else await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(why).toBeFocused();
+  });
+}
 
 test('show_more_preserves_order_and_focus', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -73,6 +88,7 @@ test('show_more_preserves_order_and_focus', async ({ page }) => {
 
 test('thumbs_down_removes_and_reorders_under_100ms', async ({ page }) => {
   await importExample(page);
+  const count = await page.locator('[data-based]').innerText();
   const elapsed = await page.evaluate(() => new Promise<number>((resolve, reject) => {
     const grid = document.querySelector('.picks-grid')!;
     const ids = () => [...grid.querySelectorAll('article')].map(card => card.dataset.id);
@@ -90,16 +106,27 @@ test('thumbs_down_removes_and_reorders_under_100ms', async ({ page }) => {
     grid.querySelector<HTMLButtonElement>('[data-action=down]')!.click();
   }));
   expect(elapsed).toBeLessThan(100);
+  await expect(page.locator('.vote-receipt')).toContainText('Less like this selected');
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  await expect(undo).toBeFocused();
+  await undo.click();
+  await expect(undo).toBeHidden();
+  await expect(page.locator('[data-based]')).toHaveText(count);
 });
 
 test('gems_slider_changes_order', async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   const manifest = await (await request.get('/models/manifest.json')).json();
   const versions = Object.values(manifest.versions) as { default: boolean; params: { w_gems?: number } }[];
   const model = versions.find(version => version.default);
   expect(model, 'A default version is required').toBeDefined();
   await importExample(page);
   const before = await order(page);
-  const range = page.getByLabel('Familiar ... Hidden gems');
+  const adjust = page.getByRole('button', { name: 'Adjust picks' });
+  const range = page.getByRole('slider', { name: 'Popularity', includeHidden: true });
+  await expect(page.locator('#gems')).toBeHidden();
+  await adjust.click();
+  await expect(page.getByRole('slider', { name: 'Variety' })).toBeVisible();
   await range.press('End');
   await expect(range).toHaveAttribute('aria-valuetext', 'Hidden gems');
   await expect(page.locator('output[for=gems]')).toHaveText('100%');
@@ -120,6 +147,7 @@ test('clear_profile_removes_everything', async ({ page }) => {
   expect(remaining.caches).toEqual([]);
   await page.reload();
   await expect(page.locator('pustak-profile > details > summary')).toHaveText('Your books (0)');
+  await expect(page.locator('[data-manage]')).toBeHidden();
 });
 
 test('export_profile_json_roundtrip', async ({ page }) => {
@@ -139,10 +167,17 @@ test('starting_shelves_shown_before_input', async ({ page, context }) => {
     if (new URL(request.url()).pathname.startsWith('/models/')) requests.push(request.url());
   });
   await page.goto('/', { waitUntil: 'networkidle' });
-  const first = page.locator('pustak-shelves .shelf a').first();
+  const shelf = page.locator('pustak-shelves .shelf').first();
+  const first = shelf.locator('a').first();
   await expect(first).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Choose a book you liked' })).toBeVisible();
+  await expect(page.locator('[data-manage]')).toBeHidden();
   await expect(page.locator('.picks-panel')).toBeHidden();
   expect(requests).toEqual([]);
+  const rule = shelf.locator('details p');
+  await expect(rule).toBeHidden();
+  await shelf.getByText('How these are chosen').click();
+  await expect(rule).toBeVisible();
   await first.click();
   await expect(page.getByRole('heading', { name: 'Your picks' })).toBeVisible();
   await expect(cards(page).first()).toBeVisible({ timeout: 90_000 });
@@ -188,6 +223,7 @@ test('messy_row_renders', async ({ page, context, request }) => {
   const card = cards(page).first();
   await expect(card.getByRole('link')).toHaveText(title);
   await expect(card.getByText('Author unknown')).toBeVisible();
+  await expect(card.locator('.pick-reason')).toHaveText('Popular with readers');
   await expect(card.locator('img')).toHaveAttribute('src', /^data:image\/svg/);
   expect(await card.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(320);
 });
@@ -202,14 +238,13 @@ test('private_mode_without_indexeddb_still_works', async ({ page }) => {
 });
 
 test('no_external_requests_setting', async ({ page, context }) => {
-  await page.goto('/');
-  await manage(page);
+  await page.goto('/#settings');
   await page.getByLabel('No external requests').check();
   const origin = new URL(page.url()).origin;
   const thirdParties: string[] = [];
   context.on('request', request => {
-    const url = new URL(request.url());
-    if (/^https?:$/.test(url.protocol) && url.origin !== origin) thirdParties.push(url.origin);
+    const url = new URL(request.url()).pathname;
+    if (request.url().startsWith('http') && new URL(request.url()).origin !== origin) thirdParties.push(url);
   });
   await page.getByLabel('Library export').setInputFiles(example);
   await expect(page.locator('pustak-picks')).toHaveAttribute('data-pass', '2', { timeout: 90_000 });
@@ -230,6 +265,9 @@ test('keyboard_only_flow', async ({ page }) => {
     }
     throw Error(`Tab did not reach ${selector}`);
   }
+  // The first key press starts the model load; let it settle before the file dialog opens.
+  await page.keyboard.press('Tab');
+  await page.waitForLoadState('networkidle');
   await tabTo('pustak-import button');
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser', { timeout: 5000 }),
@@ -247,7 +285,17 @@ test('keyboard_only_flow', async ({ page }) => {
   await page.keyboard.press('End');
   await tabTo('.picks-grid [data-action=up]');
   await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeFocused();
   await tabTo('.picks-grid [data-action=book]');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/book\/\?w=OL/);
+});
+
+test('returning_reader_sees_picks_without_interaction', async ({ page }) => {
+  await importExample(page);
+  await page.reload();
+  await expect(page.locator('pustak-picks')).toHaveAttribute('data-pass', /[12]/, { timeout: 90_000 });
+  await expect(cards(page).first()).toBeVisible();
+  const href = await cards(page).first().locator('[data-action=book]').getAttribute('href');
+  expect(href).toMatch(/[?&]why=/);
 });

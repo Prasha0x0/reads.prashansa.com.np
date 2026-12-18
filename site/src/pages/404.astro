@@ -3,10 +3,15 @@ import Base from '../layouts/Base.astro';
 import '../styles/pages.css';
 ---
 <Base title="Page not found" description="Search the catalogue or return to your picks." noindex>
-  <section class="empty-page recovery">
+  <section class="recovery">
     <h1>Page not found</h1>
-    <label for="recovery-query">Search the catalogue</label>
-    <input id="recovery-query" type="search" autocomplete="off" placeholder="Title or author" />
+    <form role="search" action="/">
+      <label for="recovery-query">Search the catalogue</label>
+      <div class="recovery-field">
+        <input id="recovery-query" name="q" type="search" autocomplete="off" placeholder="Title or author" required />
+        <button class="primary" type="submit">Search</button>
+      </div>
+    </form>
     <p role="status" data-recovery-status></p>
     <ul data-recovery-results></ul>
     <a href="/">Back to picks</a>
@@ -26,7 +31,7 @@ import '../styles/pages.css';
     const q = input.value.trim();
     if (q && ready) search?.postMessage({ type: 'query', q, limit: 6 });
   }
-  input.addEventListener('input', () => {
+  function findBooks() {
     ++revision;
     results.replaceChildren();
     status.textContent = '';
@@ -59,5 +64,10 @@ import '../styles/pages.css';
       }
     };
     search.postMessage({ type: 'init' });
+  }
+  input.addEventListener('input', findBooks);
+  input.form!.addEventListener('submit', event => {
+    event.preventDefault();
+    findBooks();
   });
 </script>

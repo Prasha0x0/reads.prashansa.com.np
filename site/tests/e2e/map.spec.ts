@@ -36,9 +36,13 @@ test('map_draws_n_points', async ({ page, request }) => {
   const m = await manifest(request);
   await page.setViewportSize({ width: 390, height: 844 });
   await drawn(page, m.catalogue.n);
-  await expect(page.locator('[data-labels] span:visible')).not.toHaveCount(0);
-  expect(await page.locator('[data-labels] span:visible').count()).toBeLessThanOrEqual(3);
-  await page.getByRole('button', { name: 'Zoom in' }).click();
+  const labels = page.locator('[data-labels] button:visible');
+  await expect(labels).not.toHaveCount(0);
+  expect(await labels.count()).toBeLessThanOrEqual(3);
+  await labels.first().tap();
+  await expect(page.locator('[data-selected]')).toBeVisible();
+  await expect(page.locator('[data-book] strong')).toHaveText(/\S/);
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
   await page.getByRole('button', { name: 'Reset' }).click();
   await page.getByText('Clusters and book counts').click();
   await expect(page.locator('[data-clusters] li').first()).toBeVisible();
@@ -57,8 +61,15 @@ test('tap_selects_book_before_opening', async ({ page, request }) => {
   const scale = 0.92 * Math.min(box.width, box.height) / 65535;
   const x = (id: number) => box.x + box.width / 2 + (binary.readUInt16LE(32 + id * 6) - 32767.5) * scale;
   const y = (id: number) => box.y + box.height / 2 - (binary.readUInt16LE(34 + id * 6) - 32767.5) * scale;
-  const tapX = Math.round(x(0));
-  const tapY = Math.round(y(0));
+  const labels = await page.locator('[data-labels] button:visible').evaluateAll(elements =>
+    elements.map(el => el.getBoundingClientRect().toJSON() as DOMRectInit));
+  let point = 0;
+  while (point < m.catalogue.n && labels.some(label =>
+    Math.round(x(point)) >= label.x! && Math.round(x(point)) <= label.x! + label.width! &&
+    Math.round(y(point)) >= label.y! && Math.round(y(point)) <= label.y! + label.height!)) point++;
+  expect(point).toBeLessThan(m.catalogue.n);
+  const tapX = Math.round(x(point));
+  const tapY = Math.round(y(point));
   let nearest = 0;
   let best = Infinity;
   for (let id = 0; id < m.catalogue.n; id++) {
@@ -71,6 +82,7 @@ test('tap_selects_book_before_opening', async ({ page, request }) => {
   await page.touchscreen.tap(tapX, tapY);
   const detail = page.locator('[data-book]');
   await expect(detail.locator('strong')).toHaveText(/\S/);
+  await expect(detail.locator(':scope > p')).toHaveText(/\S/);
   await expect(detail.locator('summary')).toContainText('books');
   await expect(detail.locator('details p')).not.toBeEmpty();
   const open = detail.getByRole('link', { name: 'Open book' });
@@ -99,10 +111,10 @@ test('no_webgl2_shows_static_png', async ({ page, request }) => {
   expect(model.files.map_png).toHaveLength(1);
   const [record] = model.files.map_png;
   const path = `/models/${record.path}`;
-  expect(record.path).toBe(`${version}/map.${record.sha256.slice(0, 10)}.png`);
+  expect(responseStatus(await request.get(path))).toBe(200);
   const response = await request.get(path);
-  expect(response.ok()).toBeTruthy();
   const bytes = await response.body();
+  expect(record.path).toBe(`${version}/map.${record.sha256.slice(0, 10)}.png`);
   expect(bytes.length).toBe(record.bytes);
   expect(createHash('sha256').update(bytes).digest('hex')).toBe(record.sha256);
   await page.addInitScript(() => {
@@ -121,3 +133,7 @@ test('no_webgl2_shows_static_png', async ({ page, request }) => {
     .toEqual([1024, 1024]);
   await expect(page.locator('#taste-map')).toBeHidden();
 });
+
+function responseStatus(response: { status(): number }) {
+  return response.status();
+}

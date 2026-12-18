@@ -157,8 +157,14 @@ def test_manifest_hashes_match_files(tmp_path, inputs):
     assert "river|a rai" not in json.loads((out / shared["titlekey"]["path"]).read_bytes())
     shelves = json.loads((out / shared["shelves"]["path"]).read_bytes())
     assert [shelf["title"] for shelf in shelves] == [
-        "Most logged as read, published before 1950", "Nepali and South Asian books",
+        "Popular books published before 1950", "Nepali and South Asian books",
         "Popular books published since 2016",
+    ]
+    assert [shelf["rule"] for shelf in shelves] == [
+        "Books that Open Library readers most often marked as read come first.",
+        "Books with a Devanagari title or author, or with Nepal, Kathmandu, Nepali, Hindi "
+        "or Indic literature, or India together with fiction, among their subjects.",
+        "Books with the most entries in Open Library reading logs come first.",
     ]
     assert [shelf["ids"][0] for shelf in shelves] == [0, 71, 71]
     cat = pl.read_parquet(paths.PROC / "catalogue.parquet").sort("id").to_dicts()
@@ -277,7 +283,7 @@ def test_parity_fixtures_written(tmp_path, inputs):
         for i in range(20):
             profile = Profile(np.array([i, i + 1]), np.array([1.0 if i else -1.0, -0.5]))
             scores = fused_scores(profile, matrix, q, scale, pop, full)
-            initial = fused_scores(profile, matrix, short, factors, pop, first)
+            initial = fused_scores(profile, matrix, q, scale, pop, first)
             profiles.append({
                 "items": profile.items.tolist(), "weights": profile.weights.tolist(),
                 "first": ranked_ids(ids, initial, 50).tolist(),

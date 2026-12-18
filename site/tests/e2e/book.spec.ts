@@ -7,6 +7,7 @@ test('book_page_unknown_id_shows_message', async ({ page }) => {
   const book = page.locator('pustak-book');
   await expect(book.getByRole('status').first()).toHaveText('This book could not be found in the catalogue.');
   await expect(book.getByRole('link', { name: 'Search books' })).toHaveAttribute('href', '/#book-search');
-  await expect(book.getByRole('button', { name: "I've read it" })).toHaveCount(0);
+  await expect(book.getByRole('button', { name: 'Mark as read' })).toHaveCount(0);
+  await expect(book.getByRole('button', { name: 'Want to read' })).toHaveCount(0);
   expect(errors).toEqual([]);
 });

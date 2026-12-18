@@ -59,22 +59,26 @@ const current = (href: string) => Astro.url.pathname === href ? 'page' : undefin
               <a href="/how/" aria-current={current('/how/')}>How it works</a>
               <a href="/about/" aria-current={current('/about/')}>About</a>
             </nav>
-            <div class="settings">
-              <pustak-version data-default={preferred}>
-                <label for="reader-version">Version
-                  <select id="reader-version" disabled={!preferred}>
-                    <option value="">{preferred ? `${label(preferred)} (default)` : 'Catalogue pending'}</option>
-                    {Object.keys(versions).map(key => <option value={key}>{label(key)}</option>)}
+            <details class="reader-settings">
+              <summary>Settings</summary>
+              <div class="settings">
+                <pustak-version data-default={preferred}>
+                  <label for="reader-version">Recommendation model
+                    <select id="reader-version" disabled={!preferred}>
+                      <option value="">{preferred ? `${label(preferred)} (default)` : 'Catalogue pending'}</option>
+                      {Object.keys(versions).map(key => <option value={key}>{label(key)}</option>)}
+                    </select>
+                  </label>
+                </pustak-version>
+                <a href="/about/#versions">Terms</a>
+                <label hidden id="theme-label" for="theme">Theme
+                  <select id="theme">
+                    <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
                   </select>
                 </label>
-              </pustak-version>
-              <a href="/about/#versions">Terms</a>
-              <label hidden id="theme-label" for="theme">Theme
-                <select id="theme">
-                  <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
-                </select>
-              </label>
-            </div>
+                <a href="/#settings">Library and privacy settings</a>
+              </div>
+            </details>
           </div>
         </details>
       </div>
@@ -104,15 +108,24 @@ const current = (href: string) => Astro.url.pathname === href ? 'page' : undefin
       import '../client/version-switch.ts';
       import { ready, settings, updateSettings } from '../client/store.ts';
       const menu = document.querySelector<HTMLDetailsElement>('.site-menu')!;
+      const preferences = menu.querySelector<HTMLDetailsElement>('.reader-settings')!;
       const wide = matchMedia('(min-width: 60rem)');
       const sizeMenu = () => { menu.open = wide.matches; };
       sizeMenu();
       wide.addEventListener('change', sizeMenu);
       menu.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && !wide.matches && menu.open) {
-          menu.open = false;
-          menu.querySelector('summary')!.focus();
+        if (event.key !== 'Escape') return;
+        const group = preferences.open ? preferences : !wide.matches && menu.open ? menu : null;
+        if (group) {
+          group.open = false;
+          group.querySelector('summary')!.focus();
         }
+      });
+      document.addEventListener('click', event => {
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        if (!preferences.contains(target) || target.closest('a')) preferences.open = false;
+        if (!wide.matches && (!menu.contains(target) || target.closest('a'))) menu.open = false;
       });
       const theme = document.querySelector<HTMLSelectElement>('#theme')!;
       const syncTheme = () => {

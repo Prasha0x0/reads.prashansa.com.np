@@ -91,15 +91,13 @@ type ShelfItem = tuple[float, int, frozenset[str], str]
 DEVANAGARI = re.compile(r"[\u0900-\u097f]")
 REGIONAL_SUBJECTS = ("nepal", "nepali literature", "hindi literature", "indic literature", "kathmandu")
 SHELF_RULES = (
-    ("Most logged as read, published before 1950",
-     "Works first published before 1950, ranked by Open Library already read entries."),
+    ("Popular books published before 1950",
+     "Books that Open Library readers most often marked as read come first."),
     ("Nepali and South Asian books",
-     "The title or first author contains Devanagari, or a subject contains Nepal, "
-     "Nepali literature, Hindi literature, Indic literature or Kathmandu, or the subjects "
-     "contain both India and Fiction. Subject matches ignore case and can occur within a "
-     "longer subject. Books are ranked by public popularity."),
+     "Books with a Devanagari title or author, or with Nepal, Kathmandu, Nepali, Hindi "
+     "or Indic literature, or India together with fiction, among their subjects."),
     ("Popular books published since 2016",
-     "Works first published in 2016 or later, ranked by Open Library reading-log entries."),
+     "Books with the most entries in Open Library reading logs come first."),
 )
 
 

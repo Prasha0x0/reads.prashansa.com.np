@@ -9,10 +9,15 @@ export interface Cluster {
   terms?: string[];
 }
 
-export function placeLabels(layer: HTMLElement, clusters: Cluster[]) {
+export function placeLabels(layer: HTMLElement, clusters: Cluster[], zoomTo?: (id: number) => void) {
   const labels = [...clusters].sort((a, b) => b.count - a.count || a.id - b.id).map(cluster => {
-    const element = document.createElement('span');
-    element.textContent = cluster.label;
+    const element = document.createElement('button');
+    element.type = 'button';
+    element.setAttribute('aria-label', `Zoom to ${cluster.label}`);
+    const text = document.createElement('span');
+    text.textContent = cluster.label;
+    element.append(text);
+    element.addEventListener('click', () => zoomTo?.(cluster.id));
     layer.append(element);
     return { element, center: cluster.center };
   });

@@ -18,15 +18,17 @@ function display(value: unknown) {
     <p>Choose a book you love or import your library. Your browser compares your shelf with
       the catalogue and ranks books you might like.</p>
     <section>
-      <h2>From a shelf to a pick</h2>
+      <h2>An example from three books</h2>
       <figure class="worked-example">
-        <figcaption>Try a subject match by hand. In this example each liked book contributes
-          a vote to the candidate that shares its subject.</figcaption>
-        <dl>
-          <div><dt>The Secret Garden</dt><dd>Gardens → <cite>The Enchanted April</cite></dd></div>
-          <div><dt>A Room with a View</dt><dd>Travel in Italy → <cite>The Enchanted April</cite></dd></div>
-          <div><dt>Treasure Island</dt><dd>Sea voyages → <cite>Kidnapped</cite></dd></div>
-        </dl>
+        <figcaption>Each book on this sample shelf gives one vote to a pick that shares its subject.</figcaption>
+        <table>
+          <thead><tr><th scope="col">Book on your shelf</th><th scope="col">Connection to a pick</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><cite>The Secret Garden</cite></th><td>Gardens in <cite>The Enchanted April</cite></td></tr>
+            <tr><th scope="row"><cite>A Room with a View</cite></th><td>Travel in Italy in <cite>The Enchanted April</cite></td></tr>
+            <tr><th scope="row"><cite>Treasure Island</cite></th><td>Sea voyages in <cite>Kidnapped</cite></td></tr>
+          </tbody>
+        </table>
         <p><strong>The pick is <cite>The Enchanted April</cite>.</strong> Both the garden
           and the Italian setting connect it to the sample shelf. Only the sea voyage points to
           <cite>Kidnapped</cite>.</p>

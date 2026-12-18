@@ -3,16 +3,12 @@ export function coverUrl(coverId: number, size: 'S' | 'M' | 'L' = 'M'): string {
   return `https://covers.openlibrary.org/b/id/${coverId}-${size}.jpg?default=false`;
 }
 
-function hue(title: string) {
+export function coverColour(title: string): string {
   let hash = 2166136261;
   for (const letter of title.normalize('NFKC')) {
     hash = Math.imul(hash ^ letter.codePointAt(0)!, 16777619);
   }
-  return (hash >>> 0) % 360;
-}
-
-export function coverColour(title: string): string {
-  return `hsl(${hue(title)}, 19%, 83%)`;
+  return `hsl(${(hash >>> 0) % 360}, 44%, 79%)`;
 }
 
 function xml(text: string): string {
@@ -42,16 +38,13 @@ export function typographicCover(title: string, author: string): string {
       line.length > 16 ? ' textLength="192" lengthAdjust="spacingAndGlyphs"' : ''
     }>${xml(line)}</text>`,
   );
-  const credit = author.length > 27 ? author.slice(0, 26) + '…' : author;
+  const letters = Array.from(author);
+  const credit = letters.length > 27 ? letters.slice(0, 26).join('') + '…' : author;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 360">
 <title>${xml(title)}</title>
-<style>
-rect{fill:${coverColour(title)}}g{fill:#292922}path{stroke:#75756b}
-@media(prefers-color-scheme:dark){rect{fill:hsl(${hue(title)},13%,27%)}g{fill:#f6f2e7}path{stroke:#a6a198}}
-</style>
-<rect width="240" height="360"/>
-<path d="M9 0v360M22 275h194" fill="none"/>
-<g font-family="Georgia,serif">${lines.join('')}
+<rect width="240" height="360" fill="${coverColour(title)}"/>
+<path d="M9 0v360M22 275h194" stroke="#54594e" fill="none"/>
+<g fill="#20261f" font-family="Georgia,serif">${lines.join('')}
 <text x="22" y="308" font-family="sans-serif" font-size="18"${
     credit.length > 18 ? ' textLength="192" lengthAdjust="spacingAndGlyphs"' : ''
   }>${xml(credit)}</text></g></svg>`;

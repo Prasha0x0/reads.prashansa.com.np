@@ -1,111 +1,71 @@
 # Evaluation
 
-The test represents a new reader who imports a library. The model sees part of that
-library. It ranks books for the reader. The test checks where the remaining books appear
-in the list. Run each test separately on the `open` and `goodreads` tracks.
+The test represents a new reader who imports a library. The model sees part of the library and ranks books for that reader. The test checks where the reader's remaining books appear in the list. Run each test separately on `open` and `goodreads`.
 
 ## Prepare the data
 
-1. Group readers by history length. Use a fixed seed to assign readers to training,
-   validation and test groups in an 80/10/10 split. Each reader belongs to one group.
-2. For `goodreads`, use the update date. Use the date added if the update date is
-   unavailable. For `open`, check the order of the raw ratings file before using row
-   position as time. Count blocks of consecutive rows from the same reader. If there
-   are fewer than 1.5 blocks per reader, use the fallback below. Keep the order check.
-3. For an ordered track, set one time cut at the 90th percentile of rows with a time.
-   Treat open to-read entries as earlier than the cut. Train on earlier interactions
-   from training readers. Discard their later interactions. For each validation or test
-   reader, use earlier interactions as the known library (fold-in). Keep negative
-   feedback there. For the answer set (holdout), use positive interactions at or after
-   the cut. Exclude works the reader saw before the cut. A rating of four or five, or
-   a read shelf entry without a rating, counts as positive. Exclude entries marked
-   as unfinished (`dnf`) from positives.
-4. For the `open` fallback, use all training histories. For each evaluation reader,
-   select one fifth of the positive interactions at random with a fixed seed. Use these
-   as the holdout and the rest as fold-in. This test cannot measure prediction across a
-   global time cut. State this limit with the results.
-5. Map list entries to works. Use each Open Library list as a training basket on `open`.
-   Select two percent of observed works uniformly with a fixed seed for the cold-item
-   test. Remove these works from training and fold-in, including training baskets.
-6. Rank every work seen in training and every selected cold work. Mask each work in the
-   reader's fold-in. Drop holdout works outside the candidate set. Keep readers with at
-   least five fold-in works and one eligible holdout work. Record exclusions in the split
-   run. For the cold test, restrict the holdout to cold works and keep the same ranking
-   set. A separate evaluation over the full catalogue remains to be done.
-7. Save the split files. Record each track's SHA-256 digest in `config/splits.json`.
-   Use the same split and candidate set for every model compared on that track.
+- Group readers by history length. Use a fixed seed to assign each reader to a training, validation or test group. The groups do not overlap.
+- For `goodreads`, use the update date. Use the date added if the update date is unavailable. For `open`, use row position in the raw ratings file as a time order. The order check counts blocks of consecutive rows from the same reader. Keep its result in `data/proc/order-open.json`.
+- For each ordered track, use a global time cut. Count `open` to-read entries as earlier than the cut. Train on earlier interactions from training readers. Discard their later interactions. For each validation or test reader, use the earlier interactions as the known library (fold-in). Keep negative feedback there. Use later positive interactions, including those at the cut, as the answer set (holdout). Exclude works that the reader saw before the cut. High ratings and read shelf entries without ratings count as positive. Exclude entries marked as unfinished (`dnf`) from positives.
+- If an `open` source fails the order check, the fallback uses all training histories. For each evaluation reader, it samples positives for the holdout with a fixed seed and uses the rest as fold-in. Report the use of this fallback because it cannot measure prediction across a global time cut.
+- Map list entries to works. Use each Open Library list as a training basket on `open`. Sample observed works uniformly with a fixed seed for the cold-item test. Remove these works from training and fold-in, including training baskets.
+- Rank every work seen in training and every selected cold work. Mask the reader's fold-in works. Drop holdout works outside the candidate set. Keep readers who meet the minimum fold-in size and have an eligible holdout work. Record exclusions in the split run. For the cold test, restrict the holdout to cold works and keep the same ranking set.
+- Save the split files. Record each track's split digest in `config/splits.json`. Use the same split and candidate set for every ranking model compared on that track.
+
+The [split implementation](../src/pustak/splits.py) defines the group sizes, cut, fallback sample, positive rating threshold and minimum history.
 
 ## Tune and measure
 
-Use Bayesian search on one fixed sample of up to 10,000 validation readers per track.
-Read the trial budget from `config/tuning/budget.toml`. Complete 30 trials per model
-on `open` and 20 on `goodreads`. If the search space is empty, run one trial and set
-`space_empty` to true. For GPU models on `goodreads`, use the same fixed fifth of
-training readers during the search. Publish each trial.
+Run Bayesian search on a fixed sample of validation readers for each track. Read the standard trial budgets from `config/tuning/budget.toml`. Record the budget and completed trials in the tuning run. If the search space is empty, evaluate the fixed settings and set `space_empty` to true. Keep the training sample fixed across trials that use a sample. Publish each trial.
 
-Fix the best settings before opening the test histories. Fit those settings on the
-full training set. Record the tuning run id in each test run. Use the same model,
-track, split digest and winning parameters. Record the seed separately. Use at least
-three seeds for neural models. M1 requires three distinct SASRec seeds on a track
-that lists SASRec.
+For the hybrid, use validation to choose between `rating` and `binary` profile weights. Rating weights use the strength of the reader's ratings. Binary weights give equal weight to books that meet the collaborative filter's threshold. Select the mode and the other hybrid settings before scoring test readers. The shipped text encoder uses a small fine-tuning budget. The training recipe also supports the full budget. Compare the fine-tuned encoder and the base encoder on the same cold works.
 
-Calculate recall and normalized discounted cumulative gain (NDCG) at ranks 20 and 50
-for each reader. Recall divides the number of hits by the smaller of the cutoff and
-the holdout size. NDCG gives more weight to hits near the top. For each reader, take
-the mean score across seeds. Give each reader equal weight in the model mean.
+| Baseline | Status |
+| --- | --- |
+| SANSA | `open` uses a resumable tuning search. Its journal preserves completed trials and its run records the search budget. On `goodreads`, SANSA is `not run` because the fit exceeds available memory. |
+| EASE | Both tracks skip EASE. Each frozen candidate set exceeds the EASE limit in `optional_baselines` in the [acceptance rules](../config/acceptance.json). |
+| SASRec | The scoreboard reports SASRec when evaluation runs exist for a listed track. Otherwise it shows `not run`. |
 
-At rank 50, report the share of works reached, the Gini coefficient of pick counts,
-the mean popularity of picks and the share outside the most popular fifth of works.
-Report novelty as mean negative log base two popularity probability. For diversity,
-subtract the mean cosine similarity between pairs of picks from one. Use the same
-reference vectors for every model.
+Fix the best settings before opening the test histories. Fit those settings on the full training set. Record the tuning run id in each test run. Use the same model, track, split digest and winning parameters. Record each seed separately. Repeat neural evaluations with distinct seeds. SASRec must meet the scoreboard's seed requirement to qualify for the baseline comparison.
 
-For each track and test subset, select the listed tuned baseline with the highest
-mean NDCG at rank 20. Match each model's scores to that baseline by reader id. Both
-models must cover the same readers and use the same split digest. Subtract the
-baseline score from the model score for each reader. Sample the paired differences
-with replacement 10,000 times with seed zero. Report the mean difference and its
-2.5th and 97.5th bootstrap percentiles.
+For each reader, calculate recall and normalized discounted cumulative gain (NDCG) at the published cutoffs. At cutoff `k`, a hit is an eligible holdout work among the first `k` picks. Let `relevant` be the number of eligible holdout works for that reader and test subset. **Recall is `hits / min(k, relevant)`.** NDCG gives more weight to hits near the top. Average each reader's scores across seeds. Give each reader equal weight in the model mean.
 
-For each comparison, count the share of bootstrap means at or below zero and the share
-at or above zero. Double the smaller share and cap the result at one. Apply the Holm
-correction across the comparisons on each track. The reference row has a difference
-of zero. M1 and M2 use the lower limit of the paired interval.
+At the longer cutoff, report catalogue coverage, the Gini coefficient of pick counts, mean popularity and long-tail share. Long-tail share counts picks outside the most popular group of works. Report novelty as the mean information content of the picks' popularity probabilities, in bits. Report diversity as the mean cosine distance between pairs of picks. Use the same reference vectors for every model.
 
-Publish the gems and variety curves with accuracy, long-tail share and diversity.
-For queries, publish recall and NDCG on subject queries and on judged handwritten
-queries in English, Nepali and Hindi. For session feedback, simulate a positive
-response when a pick is in the reader's test holdout. Report hit rates after five,
-ten and twenty steps for no update, greedy update and Thompson sampling.
+For each track and test subset, select the eligible tuned baseline with the highest mean NDCG at the comparison cutoff. Match scores by reader id. Both models must cover the same readers and use the same split digest. Subtract the baseline score from the model score for each reader. Resample these paired differences with replacement and a fixed seed. Report the mean difference and its bootstrap percentile interval.
+
+For each comparison, calculate a two-sided probability from the shares of bootstrap means on either side of zero, including ties on each side. Apply the Holm correction across comparisons on each track. The reference row compares the baseline with itself. The hybrid and cold-item acceptance rules use the lower limit of the paired interval.
+
+Publish the gems and variety curves with accuracy, long-tail share and diversity. For queries, publish recall and NDCG on subject queries and judged handwritten queries in English, Nepali and Hindi. Rank the same book vectors with the shipped query encoder and its teacher.
+
+For session feedback, give each policy the same readers, candidate lists and fixed offsets. Each offset is the book's fused score standardized across the reader's shortlist. The no-update policy uses the offset alone. The greedy policy adds the estimated mean correction. Thompson sampling adds a sampled correction. Both update policies start with a zero-mean prior and learn from the full feedback reward. A pick in the reader's holdout earns positive feedback. Other picks earn negative feedback. Hide each pick after showing it. Report the share of readers with a hit by each measured step.
 
 ## Acceptance rules
 
-These values are limits for the tests. Measured results belong in `SCOREBOARD.md`.
+The [acceptance file](../config/acceptance.json) gives the exact cutoffs, budgets, limits and comparison rules. Measured results belong in `SCOREBOARD.md`.
 
 | Id | Rule |
 | --- | --- |
-| M1 | On each track, compare the tuned hybrid with the best listed tuned baseline on test NDCG@20. The lower limit of the paired difference must exceed zero. |
-| M2 | On cold works in each track, compare the tuned fine-tuned text encoder with the tuned base encoder on Recall@50. The lower limit of the paired difference must exceed zero. |
-| M3 | At maximum gems, long-tail share must reach twice its value at zero on each track. The relative NDCG loss at rank 20 must be at most 25 percent. |
-| M4 | On the default track, the shipped encoder must keep at least 90 percent of the teacher's recall on English subject queries at rank 50. The same encoder must report recall at rank 50 for Nepali and Hindi subject queries and for all three handwritten sets. These five sets have no minimum score. |
-| M5 | After ten steps, Thompson sampling must reach or exceed the no-update hit rate on each track. Include the greedy result. |
-| M6 | Check each split digest against the track registry. Each baseline and candidate test run must identify a matching tuning run. Each tuning run must use the validation part and validation readers. Check its completed trials and budget against the track budget. An empty search space requires one completed trial. |
-| S1 | On first load, compressed home page HTML, CSS and JavaScript together must fit in 60 KiB. Fonts must fit in 80 KiB. Exclude images. Count zero model requests before interaction. |
-| S2 | Run mobile Lighthouse on `/`, `/book/`, `/map/` and `/how/`. Each page must score at least 95 for performance and SEO, and 100 for accessibility and best practices. |
-| S3a | Import the 500-book example. First picks must appear within 15 seconds with a cold cache and two seconds with a warm cache. |
-| S3b | Full-quality picks must appear within three seconds with a warm cache. Record the cold time. |
-| S4 | Once the encoder loads, a vibe query must finish within 300 milliseconds. |
-| S5 | Keep each build file below 25 MiB and each model part at or below 20 MiB. Allow at most 15,000 files and 300,000,000 bytes in total. Omit `route`, `routes`, `custom_domain` and `run_worker_first` from the site configuration. Keep model files out of the Git index. |
-| S6 | Check the request log during import, recommendations, map use and query search. Allow only the configured cover and redirect hosts, and Wikipedia on a book page. With external requests off, allow zero third-party hosts. |
-| S7 | After one visit, the scripted session must work offline. |
+| M1 | On each track, compare the tuned hybrid with the best eligible tuned baseline on test NDCG. The paired interval must lie above zero. |
+| M2 | On cold works in each track, compare recall for the tuned fine-tuned text model with recall for the tuned base model. The paired interval must lie above zero. |
+| M3 | On each track, compare the gems control at its maximum and minimum settings. Check the minimum increase in long-tail share and the maximum relative NDCG loss. |
+| M4 | On the default track, check how much of the teacher's recall the shipped query encoder retains on English subject queries. Report recall for Nepali and Hindi subject queries and for handwritten queries in each language. |
+| M5 | At the specified session length, Thompson sampling must reach or exceed the no-update hit rate on each track. Include the greedy result. |
+| M6 | Check each split digest against the track registry. Each baseline and candidate test run must identify a matching tuning run. Check validation readers, completed trials, the trial budget and any empty search space. |
+| S1 | Check compressed home page HTML, CSS and JavaScript together. Check fonts separately. Exclude images. The page must make no model requests before interaction. |
+| S2 | Run mobile Lighthouse on `/`, `/book/`, `/map/` and `/how/`. Check performance, SEO, accessibility and best practices for each page. |
+| S3a | Import the specified example library. Check the time to first picks with a cold cache and with a warm cache. |
+| S3b | Check the time to full-quality picks with a warm cache. Record the cold time. |
+| S4 | Check how long a vibe query takes after the encoder loads. |
+| S5 | Check the largest build file, largest model part, file count and total bytes. Omit `route`, `routes`, `custom_domain` and `run_worker_first` from the site configuration. Keep model files out of the Git index. |
+| S6 | Check the request log during import, recommendations, map use and query search. Allow only the configured cover and redirect hosts, and Wikipedia on a book page. With external requests off, the browser must contact no third-party hosts. |
+| S7 | After a visit, the scripted session must work offline. |
 | S8 | Measure both sites with the same script on the same host and day. Pustak must use fewer first-load bytes and take less time to give the first recommendation. |
-| R1 | Save evidence that fine-tuning finished on a free Colab T4 within 45 minutes and that quickstart finished on a free CPU runtime. |
+| R1 | Save evidence that fine-tuning finishes within the notebook time limit on the specified free runtime. Also save evidence that quickstart finishes on its specified free runtime. |
 | R2 | Save evidence of a working Deploy button copy. If deployment fails, record the failure and give the manual procedure in the README. |
 | R3 | Check metric claims in the configured documents, cards, deck sources and site data against the report or run metrics at the published precision. Review claims the script cannot read. |
 
-For S3a, S3b and S4, use Chromium on the fixed measurement host. Apply fourfold CPU
-throttling and the Fast 4G network preset. Record the preset values in the run.
-For S2, use the standard mobile Lighthouse preset.
+For import and query timings, use Chromium on a fixed measurement host. Apply the specified processor and network settings and record them in the run. For Lighthouse, use the standard mobile preset.
 
 ## Build the scoreboard
 
@@ -115,23 +75,10 @@ From the repository root, run this command.
 uv run pustak scoreboard --check --report SCOREBOARD.md
 ```
 
-Use `--runs DIR` to read another run directory. Use `--acceptance FILE` to select a
-target file. Omit `--report` to print the report. For each model, track, part, subset
-and seed, the tables use the latest finished evaluation. Each model row gives the
-seed count and run ids. The query table keeps the latest run for each track, model
-and query set. M4 uses `default_track` from the acceptance file if present.
-Otherwise it uses the first track in `tracks`.
+Use `--runs DIR` to read another run directory. Use `--acceptance FILE` to select a target file. Omit `--report` to print the report. For each model, track, part, subset and seed, the tables use the latest finished evaluation. Each model row gives the seed count and run ids. The query table keeps the latest run for each track, model and query set. The query acceptance rule uses `default_track` from the acceptance file if present. Otherwise it uses the first track in `tracks`.
 
-Historical runs do not enter the comparisons. The tuning table uses the trial counts
-from the latest tuning run for each model and track. M6 also checks earlier finished
-runs. A later tuning run cannot repair missing evidence in an earlier test run.
+The comparisons exclude runs marked `historical`. The tuning table uses the latest tuning run for each model and track. The protocol check also checks earlier finished runs. Each test run needs its own matching tuning evidence.
 
-Read the target lines at the end. Each failure gives its scope and the evidence
-that decided it. Missing evidence fails the target. To record a deferral, put the
-target id and a nonempty reason in `config/deferred.json`, as a JSON object mapping
-ids to reasons. The command returns zero when each target passes or has a recorded
-deferral. Check each deferred line before citing the summary.
+Read the target lines at the end. Each failure gives its scope and the evidence that decided it. Missing evidence fails the target. To record a deferral, put the target id and a nonempty reason in `config/deferred.json`, as a JSON object mapping ids to reasons. The command succeeds when each target passes or has a recorded deferral. Check each deferred line before citing the summary.
 
-Targets may only become stricter. Keep the original floor in
-`tests/fixtures/acceptance-floor.json`. Record the reason for each change here and in
-the project ledger. Regenerate the report after changing the runs or the rules.
+Targets may only become stricter. Keep the original floor in `tests/fixtures/acceptance-floor.json`. Record the reason for each change here and in the project ledger. Regenerate the report after changing the runs or the rules.

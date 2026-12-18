@@ -281,12 +281,19 @@ async function measureMoods(page) {
   return durations;
 }
 
-async function visitBookAndMap(page) {
-  const first = page.locator('.picks-grid article').first();
-  const link = first.getByRole('link').first();
-  const book = await link.getAttribute('href');
+async function firstPick(page) {
+  const first = page.locator('pustak-picks[data-pass] .picks-grid article').first();
+  await first.waitFor({ timeout: 120_000 });
+  const book = await first.getByRole('link').first().getAttribute('href');
   const id = await first.getAttribute('data-id');
   if (!book || !/^\d+$/.test(id ?? '')) throw new Error('First pick has no book link or numeric id.');
+  return { book, id };
+}
+
+// Read the first pick while the picks are on screen: a mood search replaces them, and the home
+// page loads no models again until the reader interacts.
+async function visitBookAndMap(page, pick) {
+  const { book, id } = pick ?? await firstPick(page);
   checkResponse(await page.goto(book, { waitUntil: 'networkidle' }));
   checkResponse(await page.goto('/map/'));
   await page.waitForFunction(() => window.__pustakMap?.count > 0);
@@ -325,8 +332,9 @@ async function siteRun(browser, baseURL, file, add) {
     const warm = await importLibrary(page, file);
     add('s3a.warm_ms', warm.first);
     add('s3b.warm_ms', warm.second);
+    const pick = await firstPick(page);
     for (const duration of await measureMoods(page)) add('s4.vibe_ms', duration);
-    const book = await visitBookAndMap(page);
+    const book = await visitBookAndMap(page, pick);
     add('s6.third_party_hosts', [...hosts].sort());
     return book;
   });

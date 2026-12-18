@@ -8,6 +8,10 @@ class Shelves extends HTMLElement {
     this.listeners?.abort();
     this.listeners = new AbortController();
     const { signal } = this.listeners;
+    // The page policy blocks inline style attributes; set the fallback jacket colour from here.
+    for (const jacket of this.querySelectorAll<HTMLElement>('[data-ground]')) {
+      jacket.style.setProperty('--cover-ground', jacket.dataset.ground ?? '');
+    }
     const links = [...this.querySelectorAll<HTMLAnchorElement>('a[data-shelf-id]')];
     if (!links.length) return;
 

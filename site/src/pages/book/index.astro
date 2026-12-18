@@ -15,25 +15,26 @@ const available = existsSync(resolve('public/models/manifest.json'));
         <div class="work-identity">
           <h1 data-title dir="auto">Book details</h1>
           <p data-byline dir="auto"></p>
+          <p data-why dir="auto" hidden></p>
           <p data-genre hidden></p>
         </div>
         <div class="actions" data-actions hidden>
-          <button class="primary" type="button" data-shelf="read">I've read it</button>
-          <button type="button" data-shelf="to_read">Want to read</button>
+          <button class="primary" type="button" data-shelf="to_read">Want to read</button>
+          <button type="button" data-shelf="read">Mark as read</button>
         </div>
+        <section class="work-description" data-description hidden>
+          <h2>Description</h2>
+          <p class="description-preview" dir="auto"></p>
+          <details>
+            <summary><span class="more">Read full description</span><span class="less">Read less</span></summary>
+            <p dir="auto"></p>
+          </details>
+        </section>
       </div>
       <p data-status role="status">Choose a title from a shelf or search for a book.</p>
       <a class="button" data-search-link href="/#book-search">Search books</a>
       <div data-details hidden>
         <div class="work-notes">
-          <section data-description hidden>
-            <h2>Description</h2>
-            <p class="description-preview"></p>
-            <details>
-              <summary><span class="more">Read more</span><span class="less">Read less</span></summary>
-              <p></p>
-            </details>
-          </section>
           <details class="subjects">
             <summary>Subjects</summary>
             <p data-subjects class="muted"></p>
@@ -43,12 +44,12 @@ const available = existsSync(resolve('public/models/manifest.json'));
         <section data-cf>
           <h2>Readers also loved</h2>
           <p class="shelf-method">These neighbours come from patterns in readers’ shelves and ratings.</p>
-          <p role="status"></p><ul class="cover-grid"></ul>
+          <p role="status"></p><ul class="related-list"></ul>
         </section>
         <section data-text>
           <h2>Similar in content</h2>
           <p class="shelf-method">These books have similar catalogue descriptions or subjects.</p>
-          <p role="status"></p><ul class="cover-grid"></ul>
+          <p role="status"></p><ul class="related-list"></ul>
         </section>
       </div>
     </article>

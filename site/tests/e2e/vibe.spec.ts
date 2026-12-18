@@ -10,7 +10,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 async function enterMood(page: Page, words: string) {
-  const input = page.getByRole('combobox', { name: 'A book you love, or what you are in the mood for' });
+  const input = page.getByRole('combobox', { name: 'Search by book or mood' });
   await input.fill(words);
   const option = page.getByRole('option', { name: 'Find books in this mood', exact: true });
   await expect(option).toBeVisible({ timeout: 30_000 });

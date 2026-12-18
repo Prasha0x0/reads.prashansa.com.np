@@ -24,22 +24,25 @@ import '../../styles/pages.css';
       </div>
       <details class="map-help">
         <summary>Map controls</summary>
-        <p id="map-help">Drag to pan. Scroll or pinch to zoom. With the map focused, use the
-          arrow keys to pan and + or - to zoom. Tap a point or press Enter to select a book.
-          Choose Open book to read its details.</p>
+        <p id="map-help">Drag to pan. Scroll or pinch to zoom. Choose a cluster name to zoom
+          to its books. With the map focused, use the arrow keys to pan and + or - to zoom.
+          Tap a point or press Enter to select a book.</p>
       </details>
+      <h2 class="map-prompt">Find a title or tap a cluster</h2>
     </div>
     <p data-status role="status"></p>
-    <div data-stage hidden>
-      <canvas id="taste-map" tabindex="0" role="application" aria-label="Interactive taste map"
-        aria-describedby="map-help">Explore the cluster list below.</canvas>
-      <div data-labels aria-hidden="true"></div>
-      <i data-selected hidden aria-hidden="true"></i>
-      <div class="center-mark" aria-hidden="true"></div>
+    <div class="map-view">
+      <div data-stage hidden>
+        <canvas id="taste-map" tabindex="0" role="application" aria-label="Interactive taste map"
+          aria-describedby="map-help">Explore the cluster list below.</canvas>
+        <div data-labels></div>
+        <i data-selected hidden aria-hidden="true"></i>
+        <div class="center-mark" aria-hidden="true"></div>
+      </div>
+      <div data-book role="status" aria-live="polite"></div>
     </div>
     <img hidden id="map-fallback" alt="Static map of the catalogue, with a dot for each book and clusters in shades of grey."
       width="1024" height="1024" />
-    <div data-book role="status"></div>
     <details data-cluster-list hidden>
       <summary>Clusters and book counts</summary>
       <ul data-clusters></ul>

@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+import { coverColour } from '../lib/cover.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -32,38 +33,41 @@ for (const file of files) {
     <header class="home-head">
       <div class="reader-line">
         <h1 id="home-title" tabindex="-1">What will you read next?</h1>
-        <span class="hint" data-based hidden></span>
-        <a href="#unmatched" data-review hidden></a>
-        <button type="button" data-manage aria-expanded="false" aria-controls="library-extra" hidden>Manage library</button>
+        <button class="adjust" type="button" aria-controls="pick-adjustments" aria-expanded="false">Adjust picks</button>
       </div>
       <pustak-search data-available={String(available)} data-mood>
         <form role="search">
-          <label for="book-search">A book you love, or what you are in the mood for</label>
+          <label for="book-search">Search by book or mood</label>
           <div class="find-row">
-            <input id="book-search" type="search" placeholder="Search books or a mood" autocomplete="off" required />
+            <input id="book-search" type="search" placeholder="Search by book or mood" autocomplete="off" required />
             <button class="primary" type="submit"><svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg>Search</button>
           </div>
         </form>
         <p role="status"></p><ul hidden></ul>
       </pustak-search>
+      <div class="library-line">
+        <span class="hint" data-based hidden></span>
+        <a href="#unmatched" data-review hidden></a>
+        <button type="button" data-manage aria-expanded="false" aria-controls="library" hidden>Manage library</button>
+      </div>
       <div class="library-tools" id="library">
         <div class="actions">
           <pustak-import>
-            <button class="primary" type="button" aria-describedby="import-help"><svg class="icon" aria-hidden="true"><use href="#icon-upload"/></svg>Import your library</button>
+            <button class="primary" type="button" aria-describedby="import-help"><svg class="icon" aria-hidden="true"><use href="#icon-upload"/></svg>Import library</button>
             <input hidden type="file" accept=".csv,.tsv,.txt,.json" aria-label="Library export"
               title="Goodreads, StoryGraph, LibraryThing and Open Library exports" aria-describedby="import-help" />
-            <p class="hint" id="import-help">Your library file stays in this browser. Works with Goodreads, StoryGraph, LibraryThing and Open Library exports.</p>
+            <p class="hint" id="import-help">Your file stays in this browser.</p>
             <span role="status"></span>
           </pustak-import>
-          <pustak-pick-few class="starter-only"><button type="button" aria-pressed="false">Pick a few books</button></pustak-pick-few>
         </div>
         <div class="library-extra" id="library-extra">
+          <pustak-pick-few><button type="button" aria-pressed="false">Pick a few books</button></pustak-pick-few>
           <pustak-profile aria-label="Your library">
             <p data-summary role="status"></p>
             <details><summary>Your books</summary><ul data-books></ul></details>
             <div data-unmatched id="unmatched"></div>
           </pustak-profile>
-          <pustak-settings id="settings" aria-label="Settings">
+          <pustak-settings id="settings" aria-label="Settings" tabindex="-1">
             <label><input id="external-requests" type="checkbox" aria-describedby="external-help" /> No external requests</label>
             <p id="external-help" class="hint">Open Library can see which covers your browser requests. This setting also turns off Wikipedia requests on book pages.</p>
             <label>Theme <select><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
@@ -83,17 +87,19 @@ for (const file of files) {
             <summary>Goodreads terms</summary>
             <p>The Goodreads weights come from academic-use data and are released for research and personal, non-commercial use under the <a href="/about/#goodreads">Goodreads caveat</a>.</p>
           </details>}
+          <button type="button" data-close-library>Close library controls</button>
         </div>
       </div>
       <noscript><p>Turn on JavaScript to search or import books. You can browse the starting shelves below.</p></noscript>
     </header>
     <section class="picks-panel" aria-label="Picks" id="picks-heading">
       <div data-personal-picks>
-        <pustak-sliders>
+        <pustak-sliders id="pick-adjustments">
           {(['gems', 'varied'] as const).map((name, i) => <div>
-            <label for={name}><span>{i ? 'Focused' : 'Familiar'}</span><span>{i ? 'Varied' : 'Hidden gems'}</span></label>
+            <label for={name}>{i ? 'Variety' : 'Popularity'}</label>
+            <div class="endpoints" aria-hidden="true"><span>{i ? 'Focused' : 'Familiar'}</span><span>{i ? 'Varied' : 'Hidden gems'}</span></div>
             <input id={name} name={name} type="range" min="0" max="1" step=".05" value="0"
-              aria-label={i ? 'Focused ... Varied' : 'Familiar ... Hidden gems'} aria-valuetext={i ? 'Focused' : 'Familiar'} />
+              aria-valuetext={i ? 'Focused' : 'Familiar'} />
             <output hidden for={name}>0%</output>
           </div>)}
         </pustak-sliders>
@@ -104,11 +110,13 @@ for (const file of files) {
       </pustak-vibe>
     </section>
     <section class="shelves-panel" aria-labelledby="shelves-heading">
-      <h2 id="shelves-heading">Starting shelves</h2>
-      <p class="starter-only">Pick a book you liked to get your first picks.</p>
+      <h2 id="shelves-heading">Choose a book you liked</h2>
       <pustak-shelves>
         {shelves.map(shelf => <section class="shelf">
-          <h3>{shelf.title}</h3><p>{shelf.rule}</p>
+          <div class="shelf-head">
+            <h3>{/before 1950/i.test(shelf.title) ? 'Popular books published before 1950' : shelf.title}</h3>
+            <details><summary>How these are chosen</summary><p>{shelf.rule}</p></details>
+          </div>
           <ul class="cover-grid">{shelf.ids.slice(0, 6).map(id => {
             const book = books.get(id);
             if (!book) return null;
@@ -116,7 +124,7 @@ for (const file of files) {
             const author = book.authors?.trim() || 'Author unknown';
             return <li>
               <a dir="auto" aria-label={title} data-shelf-id={id} href={`/book/?w=${encodeURIComponent(book.work)}`}>
-                <span class="jacket" aria-hidden="true" data-title={title}>
+                <span class="jacket" aria-hidden="true" data-title={title} data-ground={coverColour(title)}>
                   <img alt="" width="160" height="240" loading="lazy" decoding="async"
                     data-cover={String(book.coverId ?? '')} data-title={title} data-author={author} />
                 </span>
@@ -146,16 +154,24 @@ for (const file of files) {
 
   const home = document.querySelector<HTMLElement>('.home')!;
   const heading = document.getElementById('home-title')!;
+  const shelvesHeading = document.getElementById('shelves-heading')!;
   const based = home.querySelector<HTMLElement>('[data-based]')!;
   const review = home.querySelector<HTMLAnchorElement>('[data-review]')!;
   const manage = home.querySelector<HTMLButtonElement>('[data-manage]')!;
-  manage.hidden = false;
+  const adjust = home.querySelector<HTMLButtonElement>('.adjust')!;
+  adjust.onclick = () => {
+    adjust.setAttribute('aria-expanded', String(home.toggleAttribute('data-adjusting')));
+  };
 
   function openLibrary(open: boolean) {
     home.toggleAttribute('data-managing', open);
     manage.setAttribute('aria-expanded', String(open));
   }
   manage.onclick = () => openLibrary(!home.hasAttribute('data-managing'));
+  home.querySelector<HTMLButtonElement>('[data-close-library]')!.onclick = () => {
+    openLibrary(false);
+    (manage.hidden ? heading : manage).focus();
+  };
 
   function followLibraryLink() {
     const id = location.hash.slice(1);
@@ -168,7 +184,7 @@ for (const file of files) {
         group.open = true;
         group.querySelector('summary')?.focus();
       }
-    }
+    } else if (id === 'settings') target.focus();
     target.scrollIntoView({ block: 'nearest' });
   }
   review.onclick = event => {
@@ -177,14 +193,17 @@ for (const file of files) {
     followLibraryLink();
   };
   window.addEventListener('hashchange', followLibraryLink);
-  let hasResults = false;
+  document.querySelector('a[href="/#settings"]')?.addEventListener('click', () => {
+    if (location.hash === '#settings') followLibraryLink();
+  });
   function sync() {
-    const personal = Boolean(profile.books.length || summary || hasResults);
+    const personal = Boolean(profile.books.length || summary);
     const entering = personal && !home.hasAttribute('data-personal');
     const focusPicks = entering && Boolean(document.activeElement?.closest('.library-tools,pustak-shelves'));
     home.toggleAttribute('data-personal', personal);
-    manage.setAttribute('aria-controls', personal ? 'library' : 'library-extra');
+    manage.hidden = !personal;
     heading.textContent = personal ? 'Your picks' : 'What will you read next?';
+    shelvesHeading.textContent = personal ? 'Starting shelves' : 'Choose a book you liked';
     based.hidden = !personal;
     const count = profile.books.length;
     based.textContent = `Based on ${count} matched ${count === 1 ? 'book' : 'books'}`;
@@ -192,10 +211,14 @@ for (const file of files) {
     review.hidden = !missing;
     review.textContent = `Review ${missing} unmatched`;
     if (entering) openLibrary(false);
+    if (!personal) {
+      home.removeAttribute('data-adjusting');
+      adjust.setAttribute('aria-expanded', 'false');
+    }
     if (focusPicks) heading.focus();
   }
-  document.addEventListener('pustak:profile-changed', sync);
-  document.addEventListener('pustak:picks', () => { hasResults = true; sync(); });
-  document.addEventListener('pustak:reset-picks', () => { hasResults = false; sync(); });
+  for (const event of ['profile-changed', 'picks', 'reset-picks']) {
+    document.addEventListener(`pustak:${event}`, sync);
+  }
   void ready.then(() => { sync(); followLibraryLink(); });
 </script>

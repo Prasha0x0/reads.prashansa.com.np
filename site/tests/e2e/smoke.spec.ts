@@ -36,8 +36,25 @@ test('home stays idle until a reader interacts', async ({ page, context }) => {
   });
   await page.goto('/', { waitUntil: 'networkidle' });
   await page.evaluate(() => new Promise<void>(resolve => requestIdleCallback(() => resolve())));
-  await expect(page.getByRole('combobox', {
-    name: 'A book you love, or what you are in the mood for',
-  })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Search by book or mood' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Import library' })).toBeVisible();
+  await expect(page.getByText('Your file stays in this browser.', { exact: true })).toBeVisible();
   expect(models).toEqual([]);
+});
+
+test('header settings groups model, terms and theme', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  const header = page.locator('.site-head');
+  const model = header.getByLabel('Recommendation model');
+  await expect(model).toBeHidden();
+  const toggle = header.locator('.reader-settings > summary');
+  await toggle.press('Enter');
+  await expect(model).toBeVisible();
+  await expect(header.getByRole('link', { name: 'Terms', exact: true })).toBeVisible();
+  await header.getByLabel('Theme').selectOption('dark');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.keyboard.press('Escape');
+  await expect(model).toBeHidden();
+  await expect(toggle).toBeFocused();
 });
