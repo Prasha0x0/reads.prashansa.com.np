@@ -334,7 +334,7 @@ class PustakMap extends HTMLElement {
       this.renderer?.fly(selected);
       try {
         const { built } = await loadManifest();
-        const rows = await lookup({ kind: 'rows', ids }, this.renderer ? undefined : undefined);
+        const rows = await lookup({ kind: 'rows', ids }, built);
         if (session.signal.aborted || request !== token) return;
         const titles = document.createElement('ul');
         titles.setAttribute('aria-label', 'Representative titles');
