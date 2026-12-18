@@ -170,7 +170,23 @@ def cli_evaluate(argv: list[str]) -> int:
     parser.add_argument("--part", required=True, choices=("val", "test"))
     parser.add_argument("--subset", default="all", choices=("all", "cold_items"))
     parser.add_argument("--config", type=Path)
+    parser.add_argument("--tune-run", help="Use the best settings of this tune run (for extra seeds)")
+    parser.add_argument("--seed", type=int, help="Model seed for this evaluation")
     args = parser.parse_args(argv)
+    if args.tune_run is not None:
+        if args.config is not None:
+            parser.error("--tune-run and --config cannot be used together")
+        from pustak.runs import iter_runs
+
+        tunes = [r for r in iter_runs() if r["id"] == args.tune_run]
+        if not tunes or tunes[0]["kind"] != "tune" or tunes[0]["model"] != args.model:
+            parser.error(f"no tune run {args.tune_run} for {args.model}")
+        params = dict(tunes[0]["metrics"]["best_params"])
+        print(run_eval(
+            args.model, args.track, args.part, params, subset=args.subset,
+            seed=args.seed, tune_run=args.tune_run,
+        ))
+        return 0
     config = {}
     if args.config is not None:
         suffix = args.config.suffix.lower()
