@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type APIRequestContext, type BrowserContext } from '@playwright/test';
-import type { Manifest, ReaderBook } from '../../src/lib/types';
+import type { Manifest, ReaderBook, StandardEbooksSource } from '../../src/lib/types';
 
 const work = 'OL123W';
 const edition: ReaderBook = {
@@ -66,7 +66,7 @@ test.describe('reader fixture', () => {
     const arrival = page.getByRole('heading', { name: 'Arrival' });
     await expect(arrival).toBeFocused();
     await expect(page.getByRole('link', { name: 'Source repository commit' }))
-      .toHaveAttribute('href', new RegExp(`${edition.source.commit}$`));
+      .toHaveAttribute('href', new RegExp(`${(edition.source as StandardEbooksSource).commit}$`));
     await expect(page.getByText('Rights of the contributors.')).toBeVisible();
     await page.evaluate(() => window.scrollTo({ top: 900, behavior: 'instant' }));
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(900);

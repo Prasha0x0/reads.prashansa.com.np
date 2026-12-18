@@ -106,19 +106,28 @@ export type ReaderBlock =
   | { t: "verse"; runs: ReaderRun[][] }
   | { t: "hr"; runs: [] };
 
+export interface StandardEbooksSource {
+  name: "Standard Ebooks";
+  url: string;
+  repo: string;
+  commit: string;
+  license: string;
+}
+
+export interface GutenbergSource {
+  name: "Project Gutenberg";
+  ebook: number;
+  url: string;
+  license: string;
+}
+
 export interface ReaderBook {
   schema: 1;
   work: string;
   title: string;
   authors: string[];
   language: string;
-  source: {
-    name: "Standard Ebooks";
-    url: string;
-    repo: string;
-    commit: string;
-    license: string;
-  };
+  source: StandardEbooksSource | GutenbergSource;
   chapters: { id: string; title: string; blocks: ReaderBlock[] }[];
   end: { colophon: ReaderBlock[]; uncopyright: ReaderBlock[] };
 }

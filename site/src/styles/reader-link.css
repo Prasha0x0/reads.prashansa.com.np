@@ -1,0 +1,14 @@
+a.card-read[data-action='read'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin-inline-start: .25rem;
+  vertical-align: middle;
+  font: inherit;
+  font-size: var(--small);
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}

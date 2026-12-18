@@ -8,7 +8,12 @@ import '../../styles/pages.css';
     <p>Each point is a book. Nearby books share subjects or have similar descriptions.</p>
   </div>
   <pustak-map>
-    <div data-controls hidden>
+    <script is:inline>
+      if (typeof WebGL2RenderingContext === 'undefined') {
+        document.currentScript.parentElement.setAttribute('data-preview-only', '');
+      }
+    </script>
+    <div data-controls>
       <div class="map-search">
         <label for="find-map-book">Find a book</label>
         <input id="find-map-book" type="search" autocomplete="off" />
@@ -45,18 +50,29 @@ import '../../styles/pages.css';
       </div>
       <div data-book role="status" aria-live="polite"></div>
     </div>
-    <details data-cluster-list hidden>
-      <summary>Clusters and book counts</summary>
-      <ul data-clusters></ul>
-    </details>
+    <div class="cluster-list-slot">
+      <details data-cluster-list hidden>
+        <summary>Clusters and book counts</summary>
+        <ul data-clusters></ul>
+      </details>
+    </div>
     <noscript><p>Enable JavaScript to explore the map, or browse the <a href="/#shelves-heading">starting shelves</a>.</p></noscript>
   </pustak-map>
 </Base>
 <style>
+  pustak-map[data-preview-only] [data-controls] { display: none; }
+  @media (scripting: none) {
+    pustak-map [data-controls], .cluster-list-slot { display: none; }
+  }
   pustak-map [data-status], pustak-map [data-status]:empty {
     min-height: 1lh;
     margin: 0;
   }
+  @media (max-width: 30rem) {
+    pustak-map [data-status], pustak-map [data-status]:empty { min-height: 2lh; }
+  }
+  .cluster-list-slot { display: flow-root; min-height: calc(44px + 2rem); }
+  pustak-map[data-preview-only] .cluster-list-slot { display: none; }
   #map-fallback {
     position: absolute;
     inset: 0;
@@ -110,17 +126,6 @@ import '../../styles/pages.css';
   }
   pustak-map [data-labels] :global(button.map-cluster-target:focus) {
     z-index: 2;
-  }
-  pustak-map [data-stage][data-static-only] {
-    height: auto;
-    border: 0;
-    background: transparent;
-  }
-  [data-static-only] #map-fallback {
-    position: static;
-    display: block;
-    width: min(100%, 1024px);
-    height: auto;
   }
 </style>
 <script>

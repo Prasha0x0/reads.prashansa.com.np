@@ -45,6 +45,7 @@ const available = existsSync(resolve('public/models/manifest.json'));
               <p data-subjects></p>
             </details>
           </div>
+          <p class="no-facts">No catalogue facts are available for this book.</p>
         </div>
         <div class="description-slot" data-pending>
           <div class="book-placeholder" aria-hidden="true"></div>
@@ -61,9 +62,6 @@ const available = existsSync(resolve('public/models/manifest.json'));
       <p data-status role="status">Choose a title from a shelf or search for a book.</p>
       <a class="button" data-search-link href="/#book-search">Search books</a>
       <div data-details>
-        <div class="work-notes">
-          <section class="work-wiki" data-wiki hidden><h2>From Wikipedia</h2><p dir="auto"></p></section>
-        </div>
         <section data-cf>
           <h2>Readers also loved</h2>
           <p class="shelf-method">These neighbours come from patterns in readers’ shelves and ratings.</p>
@@ -74,6 +72,9 @@ const available = existsSync(resolve('public/models/manifest.json'));
           <p class="shelf-method">These books have similar catalogue descriptions or subjects.</p>
           <p role="status"></p><ul class="related-list" data-pending></ul>
         </section>
+        <div class="work-notes">
+          <section class="work-wiki" data-wiki hidden><h2>From Wikipedia</h2><p dir="auto"></p></section>
+        </div>
       </div>
     </article>
   </pustak-book>
@@ -85,18 +86,16 @@ const available = existsSync(resolve('public/models/manifest.json'));
   .book-page .work-identity [data-why] {
     white-space: normal; overflow: visible; text-overflow: clip;
   }
-  @media (width < 45rem) {
-    .book-page .work-heading {
-      grid-template-areas: "jacket identity" "actions actions" "facts facts" "about about";
-    }
-    .book-page .work-identity [data-why] {
-      max-block-size: 2lh; overflow-y: auto;
-    }
-  }
   .book-page .action-slot { min-height: 44px; }
   .book-page .description-slot {
-    min-height: calc(4lh + 2.5rem + 44px); max-width: 65ch; width: 100%;
+    --summary-height: calc(4lh + 2.5rem + 44px);
+    min-height: var(--summary-height); max-width: 65ch; width: 100%;
   }
+  .book-page .description-slot .work-wiki {
+    max-height: var(--summary-height);
+    overflow: auto;
+  }
+  .book-page .no-facts { display: none; margin: 0; }
   .book-page .book-placeholder, .book-page ul[data-pending]::before {
     display: block; border-radius: var(--jacket); background: var(--sage);
   }
@@ -111,8 +110,39 @@ const available = existsSync(resolve('public/models/manifest.json'));
     content: ''; width: 100%; height: clamp(14rem, 66vw, 21rem);
     background: repeating-linear-gradient(to right, var(--sage) 0 calc(50% - .5rem), transparent calc(50% - .5rem) 50%);
   }
-  .book-page [data-details] [role=status], .book-page > [data-status] {
+  .book-page [data-details] [role=status],
+  .book-page > [data-status], .book-page > [data-status]:empty {
     min-height: 1lh; margin-block: .4rem;
+  }
+  @media (width < 45rem) {
+    .book-page .work-heading {
+      grid-template-areas: "jacket identity" "actions actions" "facts facts" "about about";
+    }
+    .book-page .work-identity h1 { min-height: 2lh; }
+    .book-page .work-identity [data-why] {
+      max-block-size: 2lh; overflow-y: auto;
+    }
+    /* Allow a row for the optional edition link and a two-line label on a shelf button. */
+    .book-page .action-slot { min-height: calc(44px + .5rem + 3.5rem); }
+    .book-page [data-read-edition] { margin-bottom: .5rem; }
+    .book-page [data-actions] {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem;
+    }
+    .book-page [data-actions] > * {
+      box-sizing: border-box; min-width: 0; min-height: 3.5rem;
+      padding-inline: .3rem; white-space: normal; overflow-wrap: anywhere;
+    }
+    .book-page .facts-slot {
+      min-height: calc(3lh + 1.5rem + 44px);
+    }
+    .book-page .work-facts dl {
+      display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .75rem;
+    }
+    .book-page .work-facts [data-fact-subjects]:first-child,
+    .book-page [data-fact-year][hidden] + [data-fact-subjects] { grid-column: 1 / -1; }
+    pustak-book[data-state='ready'] .book-page .facts-slot:has(> [data-facts][hidden]),
+    pustak-book[data-state='ready'] .book-page [data-facts][hidden] + .no-facts { display: block; }
+    .book-page > [data-status], .book-page > [data-status]:empty { min-height: 2lh; }
   }
   pustak-book[data-state='lookup'] [data-search-link] { display: none; }
   pustak-book[data-state='empty'] :is(.jacket-slot, .facts-slot, .action-slot, .description-slot, [data-details]) {

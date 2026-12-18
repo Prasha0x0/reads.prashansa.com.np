@@ -1,6 +1,8 @@
-import type { CatalogueRow, ProfileBook, ReadingShelf } from '../lib/types.ts';
+import type { CatalogueRow, ProfileBook, ReaderManifest, ReadingShelf } from '../lib/types.ts';
 import { goodreadsCSV, identifiers, readingShelf, shelfKeys, shelfNames } from '../lib/shelves.ts';
 import { typographicCover } from '../lib/cover.ts';
+import { loadManifest } from '../lib/manifest.ts';
+import { appendReaderLink } from './reader-link.ts';
 import {
   moveToShelf, profile, rateBook, ready, removeFromShelf, shelfDetails, storageMode, type UndoShelf,
 } from './store.ts';
@@ -11,10 +13,12 @@ const retry = root.querySelector<HTMLButtonElement>('[data-retry]')!;
 const undo = root.querySelector<HTMLButtonElement>('[data-undo]')!;
 const status = root.querySelector<HTMLElement>('[data-status]')!;
 const rows = new Map<number, CatalogueRow>();
+let reader: ReaderManifest | undefined;
 let reverse: UndoShelf | undefined;
 let undoId: number | undefined;
 let busy = false;
 let loading = false;
+let loadRevision = 0;
 let listed: ProfileBook[] = [];
 
 function control(id: number, action: string) {
@@ -36,6 +40,7 @@ function rowView(book: ProfileBook, shelf: ReadingShelf) {
   link.textContent = title;
   const byline = document.createElement('small');
   byline.textContent = [book.authors, book.year].filter(value => value != null && value !== '').join(' · ');
+  appendReaderLink(byline, reader, rows.get(book.id)?.work, title);
   caption.append(link, byline);
   const controls = document.createElement('div');
   controls.className = 'shelf-controls';
@@ -65,7 +70,7 @@ function render() {
   const focusId = focus?.closest<HTMLElement>('[data-id]')?.dataset.id;
   listed = profile.books.filter(book => readingShelf(book)).map(book => {
     const row = rows.get(book.id);
-    return row ? { ...book, ...shelfDetails(row) } : book;
+    return row && !book.title ? { ...book, ...shelfDetails(row) } : book;
   });
   for (const key of shelfKeys) {
     const section = root.querySelector<HTMLElement>(`[data-list="${key}"]`)!;
@@ -89,19 +94,29 @@ function render() {
 }
 
 async function loadTitles() {
-  if (loading) return;
-  const missing = profile.books.filter(book => readingShelf(book) && !book.title && !rows.has(book.id));
-  if (!missing.length) return;
+  const ticket = ++loadRevision;
+  const books = profile.books.filter(book => readingShelf(book));
   loading = true;
-  render();
   try {
-    const { getRows } = await import('../lib/catalogue.ts');
-    for (const [id, row] of await getRows(missing.map(book => book.id))) rows.set(id, row);
+    if (!books.length) return;
+    const manifest = await loadManifest();
+    if (ticket !== loadRevision) return;
+    reader = manifest.reader;
+    const resolveWork = Object.keys(reader?.books ?? {}).length > 0;
+    const missing = books.filter(book => !rows.has(book.id) && (!book.title || resolveWork));
+    if (missing.length) {
+      const { getRows } = await import('../lib/catalogue.ts');
+      const found = await getRows(missing.map(book => book.id));
+      if (ticket !== loadRevision) return;
+      for (const [id, row] of found) rows.set(id, row);
+    }
   } catch {
-    // The reader can still move a saved ID while catalogue files are unavailable.
+    // Saved shelf details remain available when catalogue files cannot load.
   } finally {
-    loading = false;
-    render();
+    if (ticket === loadRevision) {
+      loading = false;
+      render();
+    }
   }
 }
 
@@ -175,10 +190,6 @@ download.onclick = () => {
 };
 
 void ready.then(() => {
-  render();
+  document.addEventListener('pustak:profile-changed', () => void loadTitles());
   void loadTitles();
-  document.addEventListener('pustak:profile-changed', () => {
-    render();
-    void loadTitles();
-  });
 });

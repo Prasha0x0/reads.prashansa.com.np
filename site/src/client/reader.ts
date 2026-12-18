@@ -111,10 +111,16 @@ function link(label: string, url: string) {
 function showCredits(edition: ReaderBook) {
   const { source, end } = edition;
   const sources = document.createElement('p');
-  sources.append(link('Edition page', source.url), ' · ',
-    link('Source repository commit', `https://github.com/standardebooks/${source.repo}/commit/${source.commit}`));
+  if (source.name === 'Standard Ebooks') {
+    sources.append(link('Edition page', source.url), ' · ', link('Source repository commit',
+      `https://github.com/standardebooks/${source.repo}/commit/${source.commit}`));
+  } else {
+    sources.append(link(`Project Gutenberg ebook ${source.ebook}`, source.url));
+  }
+  const editionLabel = source.name === 'Standard Ebooks'
+    ? 'Standard Ebooks edition' : 'Text from Project Gutenberg';
   credits.replaceChildren(textElement('h2', 'Edition credits'), textElement('p', edition.title),
-    textElement('p', edition.authors.join(', ')), textElement('p', 'Standard Ebooks edition'),
+    textElement('p', edition.authors.join(', ')), textElement('p', editionLabel),
     sources, textElement('p', source.license), textElement('p', 'Converted to reader format by Pustak.'),
     textElement('h3', 'Colophon'), renderBlocks(end.colophon),
     textElement('h3', 'Uncopyright'), renderBlocks(end.uncopyright));
@@ -188,7 +194,7 @@ async function openWork() {
     const savedBook = await remember(`/models/${record.path}`, bytes);
     if (active !== generation) return;
     if (!savedMap || !savedBook) offlineNotice = ' Offline storage is unavailable.';
-    storageKey = `pustak-reader:${work}:${edition.source.commit}`;
+    storageKey = `pustak-reader:${work}:${edition.source.name === 'Standard Ebooks' ? edition.source.commit : `pg${edition.source.ebook}`}`;
     const position = restore(edition);
     book = edition;
     root.lang = edition.language;

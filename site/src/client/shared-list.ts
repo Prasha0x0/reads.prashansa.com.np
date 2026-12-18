@@ -56,7 +56,7 @@ async function render() {
         for (const id of ids) {
           const row = rows.get(id);
           if (!row || !keys.includes(row.work)) continue;
-          const { card } = bookCard({ ...row, year: null });
+          const { card } = bookCard({ ...row, year: null }, manifest.reader);
           const button = document.createElement('button');
           button.textContent = 'Save to Want to read';
           button.onclick = () => void save(row, button);

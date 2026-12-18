@@ -1,5 +1,5 @@
 import type { CatalogueRow, ProfileBook, Reason } from '../lib/types.ts';
-import { ManifestChanged } from '../lib/manifest.ts';
+import { loadManifest, ManifestChanged } from '../lib/manifest.ts';
 import { bookCard } from './book-card.ts';
 import { lookup } from './catalogue.ts';
 import type { ShareBook } from './share-picks.ts';
@@ -144,7 +144,7 @@ class Picks extends HTMLElement {
       void activate();
     };
     for (const name of ['pointerdown', 'keydown', 'click', 'change']) {
-      window.addEventListener(name, interaction, { signal, capture: true });
+      window.addEventListener(name, interaction, true);
     }
     void ready.then(() => {
       if ((profile.books.length || summary) && !signal.aborted) interaction();
@@ -305,7 +305,9 @@ class Picks extends HTMLElement {
         ids.add(pick.id);
         for (const reason of pick.reasons) ids.add(reason.book);
       }
-      const rows = await lookup({ kind: 'rows', ids: [...ids] }, result.built);
+      const [rows, manifest] = await Promise.all([
+        lookup({ kind: 'rows', ids: [...ids] }, result.built), loadManifest(),
+      ]);
       if (!current()) return;
       const own = new Map(profile.books.map(book => [book.id, book]));
       const picks = new Map(result.picks.map(pick => [pick.id, pick]));
@@ -315,7 +317,7 @@ class Picks extends HTMLElement {
       for (const pick of result.picks) {
         const row = rows.get(pick.id);
         if (!row || own.has(row.id)) continue;
-        const { card, link, title } = bookCard(row);
+        const { card, link, title } = bookCard(row, manifest.reader);
         this.shareBooks.set(card, { work: row.work, title, author: row.authors?.trim() || 'Author unknown' });
         const reasons = pick.reasons.filter(reason => {
           const source = own.get(reason.book);

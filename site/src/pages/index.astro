@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import { coverColour, typographicCover } from '../lib/cover.ts';
+import '../styles/reader-link.css';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -62,7 +63,7 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
             <button class="primary" type="button" aria-describedby="import-help"><svg class="icon" aria-hidden="true"><use href="#icon-upload"/></svg>Import library</button>
             <input hidden type="file" accept=".csv,.tsv,.txt,.json" aria-label="Library export"
               title="Goodreads, StoryGraph, LibraryThing and Open Library exports" aria-describedby="import-help" />
-            <p class="hint" id="import-help">Your file stays in this browser.</p>
+            <p class="hint" id="import-help" class="hint">Your file stays in this browser.</p>
             <span role="status"></span>
           </pustak-import>
           <pustak-pick-few><button type="button" aria-pressed="false">Pick a few books</button></pustak-pick-few>
@@ -136,7 +137,11 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
                   </span>
                   <span class="cover-caption">{title}</span>
                 </a>
-                <span class="pick-meta" dir="auto">{author}{book.year != null && ` · ${book.year}`}</span>
+                <span class="pick-meta" dir="auto">{author}{book.year != null && ` · ${book.year}`}
+                  {Object.hasOwn(manifest?.reader?.books ?? {}, book.work) &&
+                    <a class="card-read" data-action="read" data-astro-prefetch="false"
+                      href={`/read/#w=${encodeURIComponent(book.work)}`} aria-label={`Read ${title}`}>Read</a>}
+                </span>
                 {shelf.fact?.[id] && <small>{shelf.fact[id]}</small>}
               </li>;
             })}

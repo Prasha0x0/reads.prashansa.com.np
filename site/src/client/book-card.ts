@@ -1,11 +1,12 @@
 import { coverColour } from '../lib/cover.ts';
-import type { CatalogueRow } from '../lib/types.ts';
+import type { CatalogueRow, ReaderManifest } from '../lib/types.ts';
+import { appendReaderLink } from './reader-link.ts';
 
 export function bookCard(row: CatalogueRow & {
   displayTitle?: string | null;
   titleEn?: string | null;
   englishTitle?: string | null;
-}) {
+}, reader?: ReaderManifest) {
   const title = row.displayTitle?.trim() || row.titleEn?.trim() || row.englishTitle?.trim()
     || row.title?.trim() || 'Untitled book';
   const author = row.authors?.trim() || 'Author unknown';
@@ -45,6 +46,7 @@ export function bookCard(row: CatalogueRow & {
   byline.className = 'pick-meta';
   byline.dir = 'auto';
   byline.textContent = row.year == null ? author : `${author} · ${row.year}`;
+  appendReaderLink(byline, reader, row.work, title);
   const head = document.createElement('div');
   head.className = 'pick-head';
   head.append(heading, byline);

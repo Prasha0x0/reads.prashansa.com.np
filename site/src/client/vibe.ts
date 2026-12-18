@@ -3,7 +3,7 @@ import { bookCard } from './book-card.ts';
 import { lookup } from './catalogue.ts';
 import { profile, ready, settings, score as requestScore } from './store.ts';
 import { loadManifest } from '../lib/manifest.ts';
-import type { CatalogueRow, Pick, Version } from '../lib/types.ts';
+import type { CatalogueRow, Pick, ReaderManifest, Version } from '../lib/types.ts';
 
 const PAGE_SIZE = 12;
 
@@ -24,6 +24,7 @@ export class PustakVibe extends HTMLElement {
   private lifetime?: AbortController;
   private encoder?: Worker;
   private results: CatalogueRow[] = [];
+  private reader?: ReaderManifest;
   private home?: HTMLElement;
 
   connectedCallback() {
@@ -51,6 +52,7 @@ export class PustakVibe extends HTMLElement {
 
   private clearResults() {
     this.results = [];
+    this.reader = undefined;
     this.querySelector('ol')!.replaceChildren();
     this.querySelector<HTMLButtonElement>('[data-more]')!.hidden = true;
   }
@@ -86,7 +88,7 @@ export class PustakVibe extends HTMLElement {
     const page = document.createDocumentFragment();
     let first: HTMLAnchorElement | undefined;
     for (const row of rows) {
-      const { card, link } = bookCard(row);
+      const { card, link } = bookCard(row, this.reader);
       const item = document.createElement('li');
       item.append(card);
       page.append(item);
@@ -159,7 +161,8 @@ export class PustakVibe extends HTMLElement {
     this.home?.querySelector<HTMLElement>('#home-title')?.focus();
     try {
       await ready;
-      const version = settings.version ?? Object.entries((await loadManifest()).versions)
+      const manifest = await loadManifest();
+      const version = settings.version ?? Object.entries(manifest.versions)
         .find(([, entry]) => entry?.default)?.[0];
       if (version !== 'open' && version !== 'goodreads') throw new Error('Choose an available version.');
       const exclude = profile.books.map(book => book.id);
@@ -191,6 +194,7 @@ export class PustakVibe extends HTMLElement {
         if (!row) throw new Error('A book could not be loaded. Try again.');
         return row;
       });
+      this.reader = manifest.reader;
       this.appendPage();
       status.textContent = 'Matched by meaning, not by title';
     } catch (error) {

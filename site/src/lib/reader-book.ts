@@ -25,16 +25,7 @@ function blocks(value: unknown): value is ReaderBlock[] {
   });
 }
 
-type GutenbergSource = {
-  name: 'Project Gutenberg';
-  ebook: number;
-  url: string;
-  license: string;
-};
-
-type Edition = Omit<ReaderBook, 'source'> & {
-  source: ReaderBook['source'] | GutenbergSource;
-};
+type Edition = ReaderBook;
 
 function validSource(source: unknown): boolean {
   if (!object(source) || !label(source.license) || !label(source.url)) return false;

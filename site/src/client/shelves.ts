@@ -1,4 +1,6 @@
+import { loadManifest } from '../lib/manifest.ts';
 import { lookup } from './catalogue.ts';
+import { appendReaderLink } from './reader-link.ts';
 import { addBook, profile } from './store.ts';
 
 class Shelves extends HTMLElement {
@@ -65,7 +67,7 @@ class StartingShelves extends HTMLElement {
         const result = await readCatalogue({ type: 'shelves' });
         if (result.type !== 'shelves') throw new Error();
         const ids = result.shelves.flatMap(shelf => shelf.books.map(book => book.id));
-        const rows = await lookup({ kind: 'rows', ids });
+        const [rows, manifest] = await Promise.all([lookup({ kind: 'rows', ids }), loadManifest()]);
         if (signal.aborted) return;
         const fragment = document.createDocumentFragment();
         for (const [index, shelf] of result.shelves.entries()) {
@@ -100,6 +102,7 @@ class StartingShelves extends HTMLElement {
               const author = document.createElement('span');
               author.className = 'pick-meta';
               author.textContent = row.authors || 'Author unknown';
+              appendReaderLink(author, manifest.reader, row.work, row.title);
               item.append(link, author);
             } else item.append(link);
             grid.append(item);
