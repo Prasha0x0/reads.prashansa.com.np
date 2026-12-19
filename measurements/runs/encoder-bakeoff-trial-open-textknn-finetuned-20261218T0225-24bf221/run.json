@@ -1,0 +1,39 @@
+{
+  "kind": "encoder-bakeoff-trial",
+  "track": "open",
+  "model": "textknn-finetuned",
+  "role": "candidate",
+  "config": {
+    "base": "bekko",
+    "bases": [
+      "bekko",
+      "granite"
+    ],
+    "batch_size": 128,
+    "epochs": 1,
+    "hard_negatives": false,
+    "lr": 2e-05,
+    "max_pairs": 150000,
+    "max_pairs_per_user": 32,
+    "max_seq_length": 256,
+    "max_shared_readers": 2,
+    "pairs": 150000,
+    "part": "val",
+    "seed": 20261217
+  },
+  "config_sha256": "24bf2215b571f7153bfb05326fe1d3c08837fe757de418e7921b2070494139e8",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "de160f3b6568",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": {
+    "training": 20261217
+  },
+  "started": "2026-12-18T02:25:57.495507+00:00",
+  "metrics": {},
+  "id": "encoder-bakeoff-trial-open-textknn-finetuned-20261218T0225-24bf221",
+  "error": "ValueError: Unrecognized processing class in /home/agent/reads/artifacts/encoder-bakeoff-trial-open-8cc3ae0cfaa55d1c9d203163e0da4604ea807efb4ea127e80626e8c13ed67e6a/encoder-ckpt/checkpoint-600. Can't instantiate a processor, a tokenizer, an image processor, a video processor or a feature extractor for this model. Make sure the repository contains the files of at least one of those processing classes.",
+  "finished": "2026-12-18T02:26:29.597523+00:00",
+  "duration_s": 32.102016
+}

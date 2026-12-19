@@ -7,29 +7,29 @@
   <line x1="80" y1="252" x2="712" y2="252" class="axis" />
   <text x="20" y="58">NDCG@20</text>
   <text x="360" y="302">Long-tail share</text>
-  <text x="108.0" y="272" text-anchor="middle">0.0049</text>
-  <text x="682.0" y="272" text-anchor="middle">0.0356</text>
-  <text x="70" y="229.0" text-anchor="end">0.0742</text>
-  <text x="70" y="89.0" text-anchor="end">0.0786</text>
-  <polyline points="108.0,85.0 120.47202797202799,101.71167160556836 150.14685314685318,128.90165427563156 260.3881118881119,154.29063978321295 682.0,225.0" class="series" />
-  <circle cx="108.0" cy="85.0" r="4" class="dot">
-    <title>0: Long-tail share 0.0049, NDCG@20 0.0786</title>
+  <text x="108.0" y="272" text-anchor="middle">0.0038</text>
+  <text x="682.0" y="272" text-anchor="middle">0.0076</text>
+  <text x="70" y="229.0" text-anchor="end">0.0795</text>
+  <text x="70" y="89.0" text-anchor="end">0.0820</text>
+  <polyline points="108.0,114.06433334782501 200.02404809619236,106.22205691232054 370.2685370741483,85.0 549.7154308617235,142.72855352667867 682.0,225.0" class="series" />
+  <circle cx="108.0" cy="114.06433334782501" r="4" class="dot">
+    <title>0: Long-tail share 0.0038, NDCG@20 0.0815</title>
   </circle>
-  <text x="114.0" y="78.0">0</text>
-  <circle cx="120.47202797202799" cy="101.71167160556836" r="4" class="dot">
-    <title>0.25: Long-tail share 0.0055, NDCG@20 0.0780</title>
+  <text x="114.0" y="107.06433334782501">0</text>
+  <circle cx="200.02404809619236" cy="106.22205691232054" r="4" class="dot">
+    <title>0.25: Long-tail share 0.0044, NDCG@20 0.0816</title>
   </circle>
-  <text x="126.47202797202799" y="94.71167160556836">0.25</text>
-  <circle cx="150.14685314685318" cy="128.90165427563156" r="4" class="dot">
-    <title>0.5: Long-tail share 0.0071, NDCG@20 0.0772</title>
+  <text x="206.02404809619236" y="99.22205691232054">0.25</text>
+  <circle cx="370.2685370741483" cy="85.0" r="4" class="dot">
+    <title>0.5: Long-tail share 0.0055, NDCG@20 0.0820</title>
   </circle>
-  <text x="156.14685314685318" y="121.90165427563156">0.5</text>
-  <circle cx="260.3881118881119" cy="154.29063978321295" r="4" class="dot">
-    <title>0.75: Long-tail share 0.0130, NDCG@20 0.0764</title>
+  <text x="376.2685370741483" y="78.0">0.5</text>
+  <circle cx="549.7154308617235" cy="142.72855352667867" r="4" class="dot">
+    <title>0.75: Long-tail share 0.0067, NDCG@20 0.0810</title>
   </circle>
-  <text x="266.3881118881119" y="147.29063978321295">0.75</text>
+  <text x="555.7154308617235" y="135.72855352667867">0.75</text>
   <circle cx="682.0" cy="225.0" r="4" class="dot">
-    <title>1: Long-tail share 0.0356, NDCG@20 0.0742</title>
+    <title>1: Long-tail share 0.0076, NDCG@20 0.0795</title>
   </circle>
   <text x="688.0" y="218.0">1</text>
 </svg>

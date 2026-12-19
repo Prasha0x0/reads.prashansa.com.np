@@ -1,0 +1,52 @@
+{
+  "kind": "tune",
+  "track": "open",
+  "model": "textknn-base",
+  "role": "baseline",
+  "config": {
+    "fixed": {},
+    "part": "val",
+    "sampled_val_rows": 2586,
+    "space": {
+      "neg_weight": {
+        "high": 1.0,
+        "low": 0.0,
+        "type": "float"
+      },
+      "to_read_weight": {
+        "high": 1.0,
+        "low": 0.0,
+        "type": "float"
+      }
+    },
+    "subsample": 10000,
+    "train_user_fraction": 1.0,
+    "trials": 30,
+    "users": "val-subsample"
+  },
+  "config_sha256": "1bb8f6ff3393d882773b7bf0d329d89e0a12ff4d30ce992c5ed9f5c58f9f9cb9",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "f1083769d64d",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": {
+    "sampler": 0,
+    "subsample": 20261217
+  },
+  "started": "2026-12-17T20:52:01.294428+00:00",
+  "metrics": {
+    "best_ndcg@20": 0.0048838533325681185,
+    "best_params": {
+      "neg_weight": 0.28852620519816485,
+      "to_read_weight": 0.18802295135830982
+    },
+    "trials_done": 30,
+    "trials_budget": 30,
+    "space_empty": false,
+    "search_seconds": 103.33808796600351
+  },
+  "id": "tune-open-textknn-base-20261217T2052-1bb8f6f",
+  "finished": "2026-12-17T20:52:01.568303+00:00",
+  "duration_s": 0.273875
+}

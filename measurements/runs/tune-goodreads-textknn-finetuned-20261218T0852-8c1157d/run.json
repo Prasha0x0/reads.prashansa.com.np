@@ -1,0 +1,65 @@
+{
+  "kind": "tune",
+  "track": "goodreads",
+  "model": "textknn-finetuned",
+  "role": "candidate",
+  "config": {
+    "base": "granite",
+    "batch_size": 128,
+    "epochs": 2,
+    "hard_negatives": true,
+    "lr": 2e-05,
+    "max_pairs": 150000,
+    "max_pairs_per_user": 32,
+    "max_seq_length": 256,
+    "max_shared_readers": 2,
+    "part": "val",
+    "sampled_val_rows": 10000,
+    "seed": 20261217,
+    "space": {
+      "epochs": [
+        1,
+        2
+      ],
+      "lr": [
+        1e-05,
+        3e-05
+      ],
+      "max_seq_length": [
+        128,
+        256
+      ],
+      "pairs_per_user": [
+        20,
+        50
+      ]
+    },
+    "subsample": 10000,
+    "train_user_fraction": 0.2,
+    "trials": 4,
+    "users": "val-subsample"
+  },
+  "config_sha256": "8c1157d9bce92624f8da02da797259c9dc9fa42dca418b89db0ce135ab38b5ca",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "de160f3b6568",
+  "data_versions": {},
+  "split_sha256": "1953efa6616ab448147b36a8f4b5f0c62f3057f866a6efbca219b576bf27a1dd",
+  "seeds": {
+    "training": 20261217,
+    "subsample": 20261217
+  },
+  "started": "2026-12-18T08:52:01.915951+00:00",
+  "metrics": {
+    "best_ndcg@20": 0.024418294551968575,
+    "best_params": {
+      "epochs": 1,
+      "lr": 3e-05,
+      "max_pairs_per_user": 50,
+      "max_seq_length": 128
+    }
+  },
+  "id": "tune-goodreads-textknn-finetuned-20261218T0852-8c1157d",
+  "finished": "2026-12-18T08:52:01.922359+00:00",
+  "duration_s": 0.006408
+}

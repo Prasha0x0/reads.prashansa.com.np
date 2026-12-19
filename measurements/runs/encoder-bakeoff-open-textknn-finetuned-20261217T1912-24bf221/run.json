@@ -1,0 +1,39 @@
+{
+  "kind": "encoder-bakeoff",
+  "track": "open",
+  "model": "textknn-finetuned",
+  "role": "candidate",
+  "config": {
+    "base": "bekko",
+    "bases": [
+      "bekko",
+      "granite"
+    ],
+    "batch_size": 128,
+    "epochs": 1,
+    "hard_negatives": false,
+    "lr": 2e-05,
+    "max_pairs": 150000,
+    "max_pairs_per_user": 32,
+    "max_seq_length": 256,
+    "max_shared_readers": 2,
+    "pairs": 150000,
+    "part": "val",
+    "seed": 20261217
+  },
+  "config_sha256": "24bf2215b571f7153bfb05326fe1d3c08837fe757de418e7921b2070494139e8",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "de160f3b6568",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": {
+    "training": 20261217
+  },
+  "started": "2026-12-17T19:12:39.451210+00:00",
+  "metrics": {},
+  "id": "encoder-bakeoff-open-textknn-finetuned-20261217T1912-24bf221",
+  "error": "ModuleNotFoundError: No module named 'datasets'",
+  "finished": "2026-12-17T19:13:21.549199+00:00",
+  "duration_s": 42.097989
+}

@@ -1,0 +1,70 @@
+{
+  "kind": "export",
+  "track": "all",
+  "model": "export-site",
+  "role": "measure",
+  "config": {
+    "mood": {
+      "dim": 128,
+      "pca_dims": 128,
+      "quantization": "int8-float16",
+      "runs": [
+        "query-goodreads-t1-20261218T2114-a0f39a9"
+      ],
+      "variant": "t1",
+      "vector_sha256": "7873d1dbb52cf75546c1814bcfa6ad70e3e804a75cdf4e9b616b20d3a72486f6"
+    },
+    "vectors": {
+      "goodreads": "finetuned",
+      "open": "finetuned"
+    },
+    "versions": [
+      "open",
+      "goodreads"
+    ]
+  },
+  "config_sha256": "7a0f7d7eb935525db17d45dd1ec48c5f4f25677bc1b244c5ff1c1863cb12dd0d",
+  "git_commit": "3cbe3d2c9f66339665b9038d3282eb278249c739",
+  "git_dirty": true,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": null,
+  "seeds": {},
+  "started": "2026-12-18T21:23:05.346552+00:00",
+  "metrics": {
+    "file_group_bytes": {
+      "cf": 10784825,
+      "clusters": 19561,
+      "map": 1268965,
+      "pca64": 199744,
+      "vec": 76800192,
+      "vec64": 13200064,
+      "vecscale": 400064,
+      "catalogue": 16680719,
+      "desc": 42675156,
+      "gr": 3988808,
+      "isbn": 11991984,
+      "pop": 400064,
+      "dense-scale": 33824,
+      "dense": 7667744,
+      "emb-1": 9748640,
+      "emb": 20971424,
+      "moodpca": 198176,
+      "moodscale": 200032,
+      "moodvec": 12800032,
+      "norm": 6944,
+      "query": 594,
+      "scale": 160032,
+      "tokenizer": 4031714,
+      "book": 49995361,
+      "search-full": 5175478,
+      "search-top5k": 259473,
+      "shelves": 61977,
+      "titlekey": 4665778
+    },
+    "bytes": 294387369
+  },
+  "id": "export-all-export-site-20261218T2123-7a0f7d7",
+  "finished": "2026-12-18T21:23:05.362828+00:00",
+  "duration_s": 0.016276
+}

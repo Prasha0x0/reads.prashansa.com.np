@@ -7,29 +7,29 @@
   <line x1="80" y1="252" x2="712" y2="252" class="axis" />
   <text x="20" y="58">NDCG@20</text>
   <text x="360" y="302">ILD</text>
-  <text x="108.0" y="272" text-anchor="middle">0.7653</text>
-  <text x="682.0" y="272" text-anchor="middle">0.7671</text>
-  <text x="70" y="229.0" text-anchor="end">0.0784</text>
-  <text x="70" y="89.0" text-anchor="end">0.0787</text>
-  <polyline points="108.0,147.58681651555912 158.68260352068822,201.16233281196634 236.05920193456714,85.0 372.2365841723833,161.13727333865802 682.0,225.0" class="series" />
-  <circle cx="108.0" cy="147.58681651555912" r="4" class="dot">
-    <title>0: ILD 0.7653, NDCG@20 0.0786</title>
+  <text x="108.0" y="272" text-anchor="middle">0.2055</text>
+  <text x="682.0" y="272" text-anchor="middle">0.2064</text>
+  <text x="70" y="229.0" text-anchor="end">0.0812</text>
+  <text x="70" y="89.0" text-anchor="end">0.0815</text>
+  <polyline points="108.0,104.0955136221016 158.23455806017202,91.18752316394037 241.19473971722533,85.0 372.30770008486604,135.74513790618073 682.0,225.0" class="series" />
+  <circle cx="108.0" cy="104.0955136221016" r="4" class="dot">
+    <title>0: ILD 0.2055, NDCG@20 0.0815</title>
   </circle>
-  <text x="114.0" y="140.58681651555912">0</text>
-  <circle cx="158.68260352068822" cy="201.16233281196634" r="4" class="dot">
-    <title>0.25: ILD 0.7655, NDCG@20 0.0785</title>
+  <text x="114.0" y="97.0955136221016">0</text>
+  <circle cx="158.23455806017202" cy="91.18752316394037" r="4" class="dot">
+    <title>0.25: ILD 0.2056, NDCG@20 0.0815</title>
   </circle>
-  <text x="164.68260352068822" y="194.16233281196634">0.25</text>
-  <circle cx="236.05920193456714" cy="85.0" r="4" class="dot">
-    <title>0.5: ILD 0.7657, NDCG@20 0.0787</title>
+  <text x="164.23455806017202" y="84.18752316394037">0.25</text>
+  <circle cx="241.19473971722533" cy="85.0" r="4" class="dot">
+    <title>0.5: ILD 0.2057, NDCG@20 0.0815</title>
   </circle>
-  <text x="242.05920193456714" y="78.0">0.5</text>
-  <circle cx="372.2365841723833" cy="161.13727333865802" r="4" class="dot">
-    <title>0.75: ILD 0.7661, NDCG@20 0.0785</title>
+  <text x="247.19473971722533" y="78.0">0.5</text>
+  <circle cx="372.30770008486604" cy="135.74513790618073" r="4" class="dot">
+    <title>0.75: ILD 0.2059, NDCG@20 0.0814</title>
   </circle>
-  <text x="378.2365841723833" y="154.13727333865802">0.75</text>
+  <text x="378.30770008486604" y="128.74513790618073">0.75</text>
   <circle cx="682.0" cy="225.0" r="4" class="dot">
-    <title>1: ILD 0.7671, NDCG@20 0.0784</title>
+    <title>1: ILD 0.2064, NDCG@20 0.0812</title>
   </circle>
   <text x="688.0" y="218.0">1</text>
 </svg>

@@ -1,0 +1,35 @@
+{
+  "kind": "query",
+  "track": "open",
+  "model": "teacher",
+  "role": "baseline",
+  "config": {
+    "candidate_count": 94756,
+    "queries": "handwritten-hi",
+    "shipped": false,
+    "source": "encoder-open",
+    "track": "open",
+    "vectors": "finetuned"
+  },
+  "config_sha256": "dcac11a3212e3ff14d5fb715a623caaa7bc6bc6d7040dc48692bd88f5509e497",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": [
+    0
+  ],
+  "started": "2026-12-18T04:06:59.742001+00:00",
+  "metrics": {
+    "recall@50": 0.1273779315647828,
+    "ndcg@20": 0.1252435191354818,
+    "teacher_recall@50": 0.1273779315647828,
+    "n_queries": 17,
+    "n_unjudged": 3,
+    "size_bytes": 458269693
+  },
+  "id": "query-open-teacher-20261218T0406-dcac11a",
+  "finished": "2026-12-18T04:06:59.751262+00:00",
+  "duration_s": 0.009261
+}

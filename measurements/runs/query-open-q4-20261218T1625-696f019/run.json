@@ -1,0 +1,148 @@
+{
+  "kind": "query",
+  "track": "open",
+  "model": "q4",
+  "role": "candidate",
+  "config": {
+    "pca_dims": 128,
+    "quantization": "int8-float16",
+    "shipped": false,
+    "source": "encoder-mood",
+    "stage": "build",
+    "track": "open",
+    "vector_sha256": "7873d1dbb52cf75546c1814bcfa6ad70e3e804a75cdf4e9b616b20d3a72486f6",
+    "vectors": "mood"
+  },
+  "config_sha256": "696f0192764002ba97b15eecaddcdb4358539585e5866ae1b767a1542a4a527c",
+  "git_commit": "9b9528009c66ac2cc2f02f60dc9fa0ecb87d1634",
+  "git_dirty": true,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": [
+    0
+  ],
+  "started": "2026-12-18T16:25:26.520299+00:00",
+  "metrics": {
+    "size_bytes": 18537039,
+    "file_bytes": {
+      "tokenizer": 3096828,
+      "emb": 15360000,
+      "scale": 80000,
+      "metadata": 211
+    },
+    "vocab": 40000,
+    "pca_variance_kept": 0.7132118248652388,
+    "training_texts": 132042,
+    "freeform_texts_added": 59997,
+    "training_pairs": 90559,
+    "training_books": 28314,
+    "dev_topics": 384,
+    "dev_freeform": 384,
+    "dev_cosines": [
+      {
+        "epoch": 0,
+        "topic": 0.676151692867279,
+        "freeform": 0.6791600584983826,
+        "score": 0.6776558756828308
+      },
+      {
+        "epoch": 3,
+        "topic": 0.793627917766571,
+        "freeform": 0.8526948094367981,
+        "score": 0.8231613636016846
+      },
+      {
+        "epoch": 6,
+        "topic": 0.7969951629638672,
+        "freeform": 0.8575758337974548,
+        "score": 0.827285498380661
+      },
+      {
+        "epoch": 9,
+        "topic": 0.7982473373413086,
+        "freeform": 0.8592754006385803,
+        "score": 0.8287613689899445
+      },
+      {
+        "epoch": 12,
+        "topic": 0.7990372776985168,
+        "freeform": 0.8602425456047058,
+        "score": 0.8296399116516113
+      },
+      {
+        "epoch": 15,
+        "topic": 0.7989661693572998,
+        "freeform": 0.860744297504425,
+        "score": 0.8298552334308624
+      },
+      {
+        "epoch": 18,
+        "topic": 0.7990137934684753,
+        "freeform": 0.8610154986381531,
+        "score": 0.8300146460533142
+      }
+    ],
+    "selected_epoch": 18,
+    "judgements_sha256": "c0c33e531f6290b0c278727806d3fe363b75189eee46c5d4e300d31f98e4cd14",
+    "bytes_int8": 15360000,
+    "counts": {
+      "training_texts": 132042,
+      "freeform_texts_added": 59997,
+      "training_pairs": 90559,
+      "training_books": 28314,
+      "dev_topics": 384,
+      "dev_freeform": 384,
+      "dev_cosines": [
+        {
+          "epoch": 0,
+          "topic": 0.676151692867279,
+          "freeform": 0.6791600584983826,
+          "score": 0.6776558756828308
+        },
+        {
+          "epoch": 3,
+          "topic": 0.793627917766571,
+          "freeform": 0.8526948094367981,
+          "score": 0.8231613636016846
+        },
+        {
+          "epoch": 6,
+          "topic": 0.7969951629638672,
+          "freeform": 0.8575758337974548,
+          "score": 0.827285498380661
+        },
+        {
+          "epoch": 9,
+          "topic": 0.7982473373413086,
+          "freeform": 0.8592754006385803,
+          "score": 0.8287613689899445
+        },
+        {
+          "epoch": 12,
+          "topic": 0.7990372776985168,
+          "freeform": 0.8602425456047058,
+          "score": 0.8296399116516113
+        },
+        {
+          "epoch": 15,
+          "topic": 0.7989661693572998,
+          "freeform": 0.860744297504425,
+          "score": 0.8298552334308624
+        },
+        {
+          "epoch": 18,
+          "topic": 0.7990137934684753,
+          "freeform": 0.8610154986381531,
+          "score": 0.8300146460533142
+        }
+      ],
+      "selected_epoch": 18,
+      "judgements_sha256": "c0c33e531f6290b0c278727806d3fe363b75189eee46c5d4e300d31f98e4cd14",
+      "bytes_int8": 15360000
+    }
+  },
+  "id": "query-open-q4-20261218T1625-696f019",
+  "finished": "2026-12-18T16:25:26.531307+00:00",
+  "duration_s": 0.011008
+}

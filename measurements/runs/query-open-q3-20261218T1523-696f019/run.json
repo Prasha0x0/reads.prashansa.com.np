@@ -1,0 +1,52 @@
+{
+  "kind": "query",
+  "track": "open",
+  "model": "q3",
+  "role": "candidate",
+  "config": {
+    "pca_dims": 128,
+    "quantization": "int8-float16",
+    "shipped": false,
+    "source": "encoder-mood",
+    "stage": "build",
+    "track": "open",
+    "vector_sha256": "7873d1dbb52cf75546c1814bcfa6ad70e3e804a75cdf4e9b616b20d3a72486f6",
+    "vectors": "mood"
+  },
+  "config_sha256": "696f0192764002ba97b15eecaddcdb4358539585e5866ae1b767a1542a4a527c",
+  "git_commit": "488c928a4f2cd1470d3b9e4634ea3d492747c9ce",
+  "git_dirty": true,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": [
+    0
+  ],
+  "started": "2026-12-18T15:23:48.126990+00:00",
+  "metrics": {
+    "size_bytes": 12571222,
+    "file_bytes": {
+      "tokenizer": 1908919,
+      "emb": 10606848,
+      "scale": 55244,
+      "metadata": 211
+    },
+    "vocab": 27622,
+    "pca_variance_kept": 0.7132118248652388,
+    "training_texts": 77008,
+    "training_pairs": 99829,
+    "training_books": 29783,
+    "judgements_sha256": "c0c33e531f6290b0c278727806d3fe363b75189eee46c5d4e300d31f98e4cd14",
+    "bytes_int8": 10606848,
+    "counts": {
+      "training_texts": 77008,
+      "training_pairs": 99829,
+      "training_books": 29783,
+      "judgements_sha256": "c0c33e531f6290b0c278727806d3fe363b75189eee46c5d4e300d31f98e4cd14",
+      "bytes_int8": 10606848
+    }
+  },
+  "id": "query-open-q3-20261218T1523-696f019",
+  "finished": "2026-12-18T15:23:48.135371+00:00",
+  "duration_s": 0.008381
+}

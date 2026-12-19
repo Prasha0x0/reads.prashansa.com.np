@@ -1,0 +1,33 @@
+{
+  "kind": "layout",
+  "track": "goodreads",
+  "model": "layout",
+  "role": "measure",
+  "config": {
+    "chosen_method": "umap",
+    "methods": [
+      "umap",
+      "alt"
+    ],
+    "sample": 10000,
+    "vectors": "finetuned"
+  },
+  "config_sha256": "af2e1fb1d995a05a900f72c3a7e9ad0ae9dac3eea5e39fb4f1705a8a268d4d78",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": null,
+  "seeds": {
+    "seed": 0
+  },
+  "started": "2026-12-18T01:53:46.636259+00:00",
+  "metrics": {
+    "umap.trustworthiness": 0.9294516853482786,
+    "alt.trustworthiness": 0.7643913490792634,
+    "chosen_method": "umap"
+  },
+  "id": "layout-goodreads-layout-20261218T0153-af2e1fb",
+  "finished": "2026-12-18T01:53:46.639463+00:00",
+  "duration_s": 0.003204
+}

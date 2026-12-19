@@ -1,0 +1,99 @@
+{
+  "kind": "tune",
+  "track": "goodreads",
+  "model": "pustak-hybrid",
+  "role": "candidate",
+  "config": {
+    "fixed": {
+      "cf": "rp3beta",
+      "vectors": "finetuned"
+    },
+    "part": "val",
+    "sampled_val_rows": 10000,
+    "space": {
+      "dim": {
+        "choices": [
+          64,
+          128,
+          256,
+          384
+        ],
+        "type": "categorical"
+      },
+      "k_neigh": {
+        "choices": [
+          20,
+          30,
+          50
+        ],
+        "type": "categorical"
+      },
+      "min_weight": {
+        "choices": [
+          2,
+          3,
+          4
+        ],
+        "type": "categorical"
+      },
+      "w_cf": {
+        "high": 1.0,
+        "low": 0.0,
+        "type": "float"
+      },
+      "w_pop": {
+        "high": 0.5,
+        "low": 0.0,
+        "type": "float"
+      },
+      "w_txt": {
+        "high": 1.0,
+        "low": 0.0,
+        "type": "float"
+      },
+      "weights": {
+        "choices": [
+          "rating",
+          "binary"
+        ],
+        "type": "categorical"
+      }
+    },
+    "subsample": 10000,
+    "train_user_fraction": 1.0,
+    "trials": 20,
+    "users": "val-subsample"
+  },
+  "config_sha256": "8a7ef0c68a06307b431f0032abe3da74605167b2c7f650f46f1e5a5d1e52739a",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "f1083769d64d",
+  "data_versions": {},
+  "split_sha256": "1953efa6616ab448147b36a8f4b5f0c62f3057f866a6efbca219b576bf27a1dd",
+  "seeds": {
+    "sampler": 0,
+    "subsample": 20261217
+  },
+  "started": "2026-12-17T23:56:01.217548+00:00",
+  "metrics": {
+    "best_ndcg@20": 0.09645800092332064,
+    "best_params": {
+      "w_cf": 0.08712929970154071,
+      "w_txt": 0.02021839744032572,
+      "w_pop": 0.416309922773969,
+      "k_neigh": 50,
+      "dim": 64,
+      "weights": "rating",
+      "min_weight": 2,
+      "vectors": "finetuned",
+      "cf": "rp3beta"
+    },
+    "trials_done": 20,
+    "trials_budget": 20,
+    "space_empty": false,
+    "search_seconds": 1248.9465123089976
+  },
+  "id": "tune-goodreads-pustak-hybrid-20261217T2356-8a7ef0c",
+  "finished": "2026-12-17T23:56:01.225339+00:00",
+  "duration_s": 0.007791
+}

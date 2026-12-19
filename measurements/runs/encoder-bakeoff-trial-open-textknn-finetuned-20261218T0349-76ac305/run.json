@@ -1,0 +1,43 @@
+{
+  "kind": "encoder-bakeoff-trial",
+  "track": "open",
+  "model": "textknn-finetuned",
+  "role": "candidate",
+  "config": {
+    "base": "granite",
+    "bases": [
+      "bekko",
+      "granite"
+    ],
+    "batch_size": 128,
+    "epochs": 1,
+    "hard_negatives": false,
+    "lr": 2e-05,
+    "max_pairs": 150000,
+    "max_pairs_per_user": 32,
+    "max_seq_length": 256,
+    "max_shared_readers": 2,
+    "pairs": 150000,
+    "part": "val",
+    "seed": 20261217
+  },
+  "config_sha256": "76ac3051d69df3118d3fc1da57cb2d86bef45aa3f78acdfee744a10cb538a6bb",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "de160f3b6568",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": {
+    "training": 20261217
+  },
+  "started": "2026-12-18T03:49:26.060489+00:00",
+  "metrics": {
+    "ndcg@20": 0.025435850766112152,
+    "cold_recall@50": 0.06566951580536672,
+    "val_users": 2586,
+    "cold_val_users": 585
+  },
+  "id": "encoder-bakeoff-trial-open-textknn-finetuned-20261218T0349-76ac305",
+  "finished": "2026-12-18T04:19:27.633310+00:00",
+  "duration_s": 1801.572821
+}

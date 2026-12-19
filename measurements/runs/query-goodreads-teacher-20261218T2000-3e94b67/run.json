@@ -1,0 +1,41 @@
+{
+  "kind": "query",
+  "track": "goodreads",
+  "model": "teacher",
+  "role": "baseline",
+  "config": {
+    "candidate_count": 100000,
+    "pca_dims": 128,
+    "quantization": "int8-float16",
+    "queries": "handwritten-hi",
+    "shipped": false,
+    "source": "encoder-mood",
+    "t1_vocab": 60000,
+    "track": "goodreads",
+    "vector_sha256": "7873d1dbb52cf75546c1814bcfa6ad70e3e804a75cdf4e9b616b20d3a72486f6",
+    "vectors": "mood"
+  },
+  "config_sha256": "3e94b674f6064423d80ec08107552d5dc83b3ca645d309187acd43f4a7964b83",
+  "git_commit": "36879c7a1dde1e9d50a431e6c2d7a66d8aeb94f4",
+  "git_dirty": true,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "1953efa6616ab448147b36a8f4b5f0c62f3057f866a6efbca219b576bf27a1dd",
+  "seeds": [
+    0
+  ],
+  "started": "2026-12-18T20:00:32.746544+00:00",
+  "metrics": {
+    "recall@50": 0.15259803921568627,
+    "ndcg@20": 0.10920127306110604,
+    "teacher_recall@50": 0.15259803921568627,
+    "teacher_recall@50_full": 0.12411764705882355,
+    "teacher_ndcg@20_full": 0.11978451441031363,
+    "n_queries": 17,
+    "n_unjudged": 3,
+    "size_bytes": 458269693
+  },
+  "id": "query-goodreads-teacher-20261218T2000-3e94b67",
+  "finished": "2026-12-18T20:00:32.754858+00:00",
+  "duration_s": 0.008314
+}

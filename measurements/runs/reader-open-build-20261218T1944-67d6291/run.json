@@ -1,0 +1,34 @@
+{
+  "kind": "reader",
+  "track": "open",
+  "model": "build",
+  "role": "data",
+  "config": {
+    "schema": 1
+  },
+  "config_sha256": "67d6291b301412df4a6ca7808aeafac9d0587b06ece3c68e72bab0157cd9d52c",
+  "git_commit": "36879c7a1dde1e9d50a431e6c2d7a66d8aeb94f4",
+  "git_dirty": true,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": null,
+  "seeds": {},
+  "started": "2026-12-18T19:44:00.806861+00:00",
+  "metrics": {
+    "books": 154,
+    "bytes": 69981907,
+    "gutenberg": 87,
+    "skipped": {
+      "body table": 23,
+      "endnotes": 49,
+      "empty body chapter": 2,
+      "edition exceeds 1 MiB": 28,
+      "body image limit": 3,
+      "missing edition identifier or language": 1,
+      "shared byte limit": 155
+    }
+  },
+  "id": "reader-open-build-20261218T1944-67d6291",
+  "finished": "2026-12-18T19:44:20.578698+00:00",
+  "duration_s": 19.771837
+}

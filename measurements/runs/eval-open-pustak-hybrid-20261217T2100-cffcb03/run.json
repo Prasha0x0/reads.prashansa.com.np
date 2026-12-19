@@ -1,0 +1,43 @@
+{
+  "kind": "eval",
+  "track": "open",
+  "model": "pustak-hybrid",
+  "role": "candidate",
+  "config": {
+    "cf": "rp3beta",
+    "dim": 384,
+    "k_neigh": 50,
+    "part": "test",
+    "seed": 0,
+    "subset": "all",
+    "tune_run": "tune-open-pustak-hybrid-20261217T2059-dade658",
+    "vectors": "base",
+    "w_cf": 0.08872026765466431,
+    "w_pop": 0.16701949552749198,
+    "w_txt": 0.5053053904241607
+  },
+  "config_sha256": "cffcb03d902059c764151a6cc86a5058f1d6b08b4d52220e5afc3aa7a1427e2d",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "f1083769d64d",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": {},
+  "started": "2026-12-17T21:00:29.130805+00:00",
+  "metrics": {
+    "recall@20": 0.09420986183370797,
+    "recall@50": 0.15631694836057408,
+    "ndcg@20": 0.07603445069768615,
+    "ndcg@50": 0.09765106871765585,
+    "n_users": 2606,
+    "coverage@50": 0.07377,
+    "gini@50": 0.985297744742901,
+    "avg_pop@50": 4324.7655487336915,
+    "long_tail@50": 0.020729086722947047,
+    "novelty@50": 5.690412936581761,
+    "ild@50": 0.7494252583696596
+  },
+  "id": "eval-open-pustak-hybrid-20261217T2100-cffcb03",
+  "finished": "2026-12-17T21:00:29.137873+00:00",
+  "duration_s": 0.007068
+}

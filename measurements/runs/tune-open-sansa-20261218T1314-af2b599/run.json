@@ -1,0 +1,63 @@
+{
+  "kind": "tune",
+  "track": "open",
+  "model": "sansa",
+  "role": "baseline",
+  "config": {
+    "fixed": {},
+    "part": "val",
+    "sampled_val_rows": 2586,
+    "space": {
+      "l2": {
+        "high": 2000.0,
+        "log": true,
+        "low": 1.0,
+        "type": "float"
+      },
+      "min_weight": {
+        "choices": [
+          2,
+          3,
+          4
+        ],
+        "type": "categorical"
+      },
+      "weight_matrix_density": {
+        "high": 0.001,
+        "log": true,
+        "low": 1e-06,
+        "type": "float"
+      }
+    },
+    "subsample": 10000,
+    "train_user_fraction": 1.0,
+    "trials": 30,
+    "users": "val-subsample"
+  },
+  "config_sha256": "af2b599f4eefcf9f6e5e6b1ab706ef3a976f44d10858ebe5b8b63d4581549706",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "87be87ac659d",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": {
+    "sampler": 0,
+    "subsample": 20261217
+  },
+  "started": "2026-12-18T13:14:17.869149+00:00",
+  "metrics": {
+    "best_ndcg@20": 0.0807197303723685,
+    "best_params": {
+      "l2": 1158.0373098782097,
+      "weight_matrix_density": 3.892939929809016e-05,
+      "min_weight": 2
+    },
+    "trials_done": 30,
+    "trials_budget": 30,
+    "space_empty": false,
+    "search_seconds": 39212.374378134
+  },
+  "id": "tune-open-sansa-20261218T1314-af2b599",
+  "finished": "2026-12-18T13:14:18.551457+00:00",
+  "duration_s": 0.682308
+}

@@ -1,0 +1,59 @@
+{
+  "kind": "query",
+  "track": "open",
+  "model": "q3",
+  "role": "candidate",
+  "config": {
+    "candidate_count": 100000,
+    "pca_dims": 128,
+    "quantization": "int8-float16",
+    "queries": "handwritten-hi",
+    "shipped": false,
+    "source": "encoder-mood",
+    "track": "open",
+    "vector_sha256": "7873d1dbb52cf75546c1814bcfa6ad70e3e804a75cdf4e9b616b20d3a72486f6",
+    "vectors": "mood"
+  },
+  "config_sha256": "0a1d3c69f46eaa8c484f42f6097c732e6db48bf33252bf0c150337b2bc78e6de",
+  "git_commit": "488c928a4f2cd1470d3b9e4634ea3d492747c9ce",
+  "git_dirty": true,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": [
+    0
+  ],
+  "started": "2026-12-18T15:43:37.421807+00:00",
+  "metrics": {
+    "recall@20": 0.0,
+    "ndcg@20": 0.0,
+    "recall@50": 0.0,
+    "ndcg@50": 0.0,
+    "teacher_recall@50": 0.15300269127258748,
+    "teacher_ndcg@20": 0.10641617424475983,
+    "overlap@50": 0.0011764705882352942,
+    "teacher_top50_ndcg@20": 0.005271605129608439,
+    "n_queries": 17,
+    "n_unjudged": 3,
+    "recall@20_full": 0.0,
+    "ndcg@20_full": 0.0,
+    "recall@50_full": 0.0,
+    "ndcg@50_full": 0.0,
+    "teacher_recall@50_full": 0.12482891195693965,
+    "teacher_ndcg@20_full": 0.11930111282705298,
+    "overlap@50_full": 0.0,
+    "teacher_top50_ndcg@20_full": 0.0,
+    "size_bytes": 12571222,
+    "file_bytes": {
+      "tokenizer": 1908919,
+      "emb": 10606848,
+      "scale": 55244,
+      "metadata": 211
+    },
+    "vocab": 27622,
+    "pca_variance_kept": 0.7132118248652388
+  },
+  "id": "query-open-q3-20261218T1543-0a1d3c6",
+  "finished": "2026-12-18T15:43:37.431010+00:00",
+  "duration_s": 0.009203
+}

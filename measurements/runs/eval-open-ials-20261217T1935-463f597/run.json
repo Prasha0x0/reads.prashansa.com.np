@@ -1,0 +1,40 @@
+{
+  "kind": "eval",
+  "track": "open",
+  "model": "ials",
+  "role": "baseline",
+  "config": {
+    "alpha": 22.176159608449552,
+    "factors": 256,
+    "iterations": 10,
+    "min_weight": 2,
+    "part": "test",
+    "regularization": 1.0420652251870834,
+    "seed": 0,
+    "subset": "all",
+    "tune_run": "tune-open-ials-20261217T1934-4e75f9f"
+  },
+  "config_sha256": "463f597052e54ece2b4ebd428902618a2acbd22a899a623e7ce69c0b10f90de4",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": {},
+  "started": "2026-12-17T19:35:18.728398+00:00",
+  "metrics": {
+    "recall@20": 0.09213335059600342,
+    "recall@50": 0.1526348102889263,
+    "ndcg@20": 0.07489099399296027,
+    "ndcg@50": 0.09619436920023683,
+    "n_users": 2606,
+    "coverage@50": 0.06414,
+    "gini@50": 0.9796673300076746,
+    "avg_pop@50": 2769.0268687643897,
+    "long_tail@50": 0.0,
+    "novelty@50": 5.9606331410395885
+  },
+  "id": "eval-open-ials-20261217T1935-463f597",
+  "finished": "2026-12-17T19:35:18.732908+00:00",
+  "duration_s": 0.00451
+}

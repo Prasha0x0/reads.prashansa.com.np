@@ -1,0 +1,66 @@
+{
+  "kind": "query",
+  "track": "goodreads",
+  "model": "t1",
+  "role": "candidate",
+  "config": {
+    "pca_dims": 128,
+    "quantization": "int8-float16",
+    "shipped": false,
+    "source": "encoder-mood",
+    "stage": "build",
+    "t1_vocab": 60000,
+    "track": "goodreads",
+    "vector_sha256": "7873d1dbb52cf75546c1814bcfa6ad70e3e804a75cdf4e9b616b20d3a72486f6",
+    "vectors": "mood"
+  },
+  "config_sha256": "b28212c2642aac1a81aaca535ffada935f1b1ae91deeae2fa5a8b38db9b9d82c",
+  "git_commit": "36879c7a1dde1e9d50a431e6c2d7a66d8aeb94f4",
+  "git_dirty": true,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "1953efa6616ab448147b36a8f4b5f0c62f3057f866a6efbca219b576bf27a1dd",
+  "seeds": [
+    0
+  ],
+  "started": "2026-12-18T19:37:37.912958+00:00",
+  "metrics": {
+    "size_bytes": 33633871,
+    "file_bytes": {
+      "tokenizer": 2764669,
+      "emb": 20971424,
+      "emb-1": 2068640,
+      "scale": 120032,
+      "dense": 7667744,
+      "dense-scale": 33824,
+      "norm": 6944,
+      "metadata": 594
+    },
+    "vocab": 60000,
+    "pca_variance_kept": 0.7132118248652388,
+    "forced_chars": 20722,
+    "forced_bytes": 255,
+    "devanagari_tokens": 116,
+    "packed_backbone_cosine": 0.99970543384552,
+    "min_packed_backbone_cosine": 0.9995068907737732,
+    "check_texts": 64,
+    "tokenizer_id_match_rate": 0.703125,
+    "packed_teacher_cosine": 0.9532591104507446,
+    "min_packed_teacher_cosine": 0.6731717586517334,
+    "counts": {
+      "vocab": 60000,
+      "forced_chars": 20722,
+      "forced_bytes": 255,
+      "devanagari_tokens": 116,
+      "packed_backbone_cosine": 0.99970543384552,
+      "min_packed_backbone_cosine": 0.9995068907737732,
+      "check_texts": 64,
+      "tokenizer_id_match_rate": 0.703125,
+      "packed_teacher_cosine": 0.9532591104507446,
+      "min_packed_teacher_cosine": 0.6731717586517334
+    }
+  },
+  "id": "query-goodreads-t1-20261218T1937-b28212c",
+  "finished": "2026-12-18T19:37:37.919763+00:00",
+  "duration_s": 0.006805
+}

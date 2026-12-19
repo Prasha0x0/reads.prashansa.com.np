@@ -1,0 +1,37 @@
+{
+  "kind": "tune",
+  "track": "open",
+  "model": "toppop",
+  "role": "baseline",
+  "config": {
+    "part": "val",
+    "sampled_val_rows": 2586,
+    "space": {},
+    "subsample": 10000,
+    "train_user_fraction": 1.0,
+    "trials": 30,
+    "users": "val-subsample"
+  },
+  "config_sha256": "0ece63372dcfc7564965ef59f6148d159f94c6a03f341e075ce94ad79fc03113",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": {
+    "sampler": 0,
+    "subsample": 20261217
+  },
+  "started": "2026-12-17T19:01:10.970450+00:00",
+  "metrics": {
+    "best_ndcg@20": 0.03355471774422883,
+    "best_params": {},
+    "trials_done": 1,
+    "trials_budget": 30,
+    "space_empty": true,
+    "search_seconds": 0.8170913920002931
+  },
+  "id": "tune-open-toppop-20261217T1901-0ece633",
+  "finished": "2026-12-17T19:01:10.977936+00:00",
+  "duration_s": 0.007486
+}

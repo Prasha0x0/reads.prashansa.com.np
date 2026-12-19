@@ -1,0 +1,61 @@
+{
+  "kind": "query",
+  "track": "goodreads",
+  "model": "q1-40k",
+  "role": "candidate",
+  "config": {
+    "shipped": false,
+    "source": "encoder-goodreads",
+    "stage": "build",
+    "track": "goodreads",
+    "vectors": "finetuned"
+  },
+  "config_sha256": "98ee395a24d4820529c7337195730d1394b6eb3ecfda45e07f6bcede9728a1bf",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "1953efa6616ab448147b36a8f4b5f0c62f3057f866a6efbca219b576bf27a1dd",
+  "seeds": [
+    0
+  ],
+  "started": "2026-12-18T04:15:01.064410+00:00",
+  "metrics": {
+    "size_bytes": 18382058,
+    "file_bytes": {
+      "tokenizer": 2941842,
+      "emb": 15360000,
+      "scale": 80000,
+      "metadata": 216
+    },
+    "vocab": 40000,
+    "forced_chars": 20721,
+    "forced_bytes": 255,
+    "devanagari_tokens": 105,
+    "aligned_teacher_cosine": 0.8652678438372124,
+    "pruned_teacher_cosine": 0.7840007934310718,
+    "packed_teacher_cosine": 0.7839927200792052,
+    "mean_cosine_vs_unpruned": 0.9058424433311592,
+    "raw_teacher_cosine": 0.7122142133131073,
+    "bytes_int8": 15360000,
+    "calibration_texts": 66335,
+    "check_texts": 1869,
+    "counts": {
+      "vocab": 40000,
+      "forced_chars": 20721,
+      "forced_bytes": 255,
+      "devanagari_tokens": 105,
+      "aligned_teacher_cosine": 0.8652678438372124,
+      "pruned_teacher_cosine": 0.7840007934310718,
+      "packed_teacher_cosine": 0.7839927200792052,
+      "mean_cosine_vs_unpruned": 0.9058424433311592,
+      "raw_teacher_cosine": 0.7122142133131073,
+      "bytes_int8": 15360000,
+      "calibration_texts": 66335,
+      "check_texts": 1869
+    }
+  },
+  "id": "query-goodreads-q1-40k-20261218T0415-98ee395",
+  "finished": "2026-12-18T04:15:01.068996+00:00",
+  "duration_s": 0.004586
+}

@@ -16,7 +16,9 @@ A catalogue item is an Open Library work. Editions that resolve to the same work
 
 The site requests covers from Open Library by cover ID. Publishers and artists hold the image rights. The site can also request a Wikipedia summary. Each summary uses CC BY-SA 4.0 and links to the article and licence.
 
-The public `pustak-books` release includes the catalogue, open interactions, frozen open splits and public popularity counts. The catalogue compilation uses CC0, subject to the source rights above. Goodbooks-derived files use CC BY-SA 4.0. Open Library list baskets and public popularity counts use CC0. For the `goodreads` model, Pustak distributes weights and derived model files for research and personal, non-commercial use. Whether the UCSD terms cover trained weights remains unsettled.
+The public `pustak-books` release includes the catalogue, open interactions, frozen open splits and public popularity counts. The catalogue compilation uses CC0, subject to the source rights above. Goodbooks-derived files use CC BY-SA 4.0. Open Library list baskets and public popularity counts use CC0.
+
+UCSD limits its source data to academic use. Pustak distributes the `goodreads` weights and derived model files for research and personal, non-commercial use. Whether UCSD's terms also apply to those files remains unsettled. See the [UCSD source policy](https://mengtingwan.github.io/data/goodreads.html).
 
 ## Stage the Open Library dumps
 
@@ -43,13 +45,17 @@ When an indexed ISBN or Goodreads ID belongs to several works, the index gives i
 
 ## Select the catalogue
 
-[`config/catalogue.toml`](../config/catalogue.toml) sets the target size, minimum title length, shelf languages, subject terms and shelf cap. The catalogue build recorded 100000.0000 works. Of these, 4985.0000 carry the South Asian flag.
+[`config/catalogue.toml`](../config/catalogue.toml) sets the target size, minimum title length, regional languages, subject terms and priority cap. The catalogue contains 100,000 works. Its regional selection rule flags 4,985 works. The home page selects books separately. It checks the title and first author's name for Devanagari and looks for specified regional subjects.
 
 - **Mapped goodbooks works have first priority.** The build stops if these works alone exceed the target. A mapped work can use its goodbooks title when its Open Library title is empty after cleaning. Other works must meet the minimum title length.
-- **The South Asian shelf has next priority.** A work qualifies by language if it has language-tagged editions and at least as many tagged editions contain a shelf language as contain none. Each edition counts once. The configured codes are `nep`, `hin`, `san`, `mai` and `new`. A work can also qualify if a subject or subject place contains `nepal`, with case ignored. For shelf priority, the work must also have a positive cover ID on the work or an edition, or a work description that contains text after cleaning. The build gives this priority to the highest-ranked qualifying works up to the shelf cap. A flagged work can also enter through goodbooks or the general ranking.
+- **Works with regional evidence have next priority.** A work qualifies by language if it has language-tagged editions and at least as many tagged editions contain a configured language as contain none. Each edition counts once. The configured codes are `nep`, `hin`, `san`, `mai` and `new`. A work can also qualify if a subject or subject place contains `nepal`, with case ignored. For priority, the work must also have a positive cover ID on the work or an edition, or a work description that contains text after cleaning. The build gives this priority to the highest-ranked qualifying works up to the cap. A flagged work can also enter through goodbooks or the general ranking.
 - **Popularity fills the remaining places.** The build ranks works separately by mapped UCSD interaction count when available, distinct Open Library list appearances, and the sum of Open Library ratings and reading-log entries. Each signal ranks positive counts within its own population and gives tied counts their average rank. A missing signal contributes nothing. The build adds the relative ranks and breaks ties by work key.
 
 The build selects extra works before it merges duplicates. To merge works, it requires the same full title and the same first author key after redirects. The title comparison includes the subtitle, applies Unicode NFKC, converts to lowercase and collapses whitespace. The earlier work in selection order keeps its place. It receives the combined counts, identifiers, languages and South Asian flag. The build updates the source maps and lookup tables. List processing uses the same merge map. The build then cuts the catalogue to the target and writes `data/proc/catalogue.parquet`.
+
+For site covers, `pustak.catalogue.choose_covers()` selects one cover per work. It prefers a positive cover ID from any English-tagged edition. Within each language priority, it prefers the cover that the most distinct editions use. The newest known publication year among those editions breaks a tie. Further ties favour the catalogue cover, then the smaller cover ID. Work and catalogue covers provide fallbacks. The function writes `id`, `cover_id` and `source` to `data/proc/covers-choice.parquet`. A work without a cover has a null `cover_id`. Rebuilding `catalogue.parquet` clears this cache.
+
+`pustak export-site` applies reviewed corrections after selecting the cover and cleaning the English display title. Each table in [`config/display-overrides.toml`](../config/display-overrides.toml) uses an Open Library work key, such as `[OL239940W]`. Set `title_en` for an English display title, `author_en` for a byline, or `cover_id` for a jacket. A positive integer selects that cover. Zero gives the exported row a null cover ID so the site uses its typographic jacket. Include a short `why` note explaining the correction. An unknown field or a work key absent from the catalogue stops the export.
 
 ## Enrich works from Wikidata
 
@@ -63,9 +69,9 @@ For the publication year, enrichment prefers the earliest valid original publica
 
 ### Open
 
-Goodbooks supplies the reader histories. Its ratings sample covers ten thousand popular books, collected in 2017. Each ratings row retains its physical position in `ratings.csv` before any filter or join. A rating gives the work the `read` shelf. A `to_read.csv` entry has no rating or time. The build maps source book IDs to catalogue IDs and drops entries outside the catalogue.
+Goodbooks supplies the reader histories. Its ratings sample covers ten thousand popular books and dates from 2017. Each ratings row retains its physical position in `ratings.csv` before any filter or join. A rating gives the work the `read` shelf. A `to_read.csv` entry has no rating or time. The build maps source book IDs to catalogue IDs and drops entries outside the catalogue.
 
-Open Library ratings and reading-log entries supply **counts per work** for catalogue ranking and public popularity. They supply no reader histories to the split. Open Library lists serve a different purpose. The build follows each list reference through redirects, edition links and catalogue merges. It removes repeated works within a list and keeps lists with multiple distinct catalogue works. Each retained list becomes a training basket with a local basket ID.
+Open Library ratings and reading-log entries supply **counts per work** for catalogue ranking and public popularity. They supply no reader histories to the split. The build follows each list reference through redirects, edition links and catalogue merges. It removes repeated works within a list and keeps lists with multiple distinct catalogue works. Each retained list becomes a training basket with a local basket ID.
 
 ### Goodreads
 
@@ -81,7 +87,7 @@ Pustak uses **strong generalisation**. Each reader belongs to a single group for
 
 The split applies the cut before it combines repeated reader-work pairs. Within each period, a rating takes precedence over a competing unrated to-read entry. The split then keeps the latest remaining entry. Training uses early entries from training readers. For a rated work, the rating supplies its weight. For an unrated work, the shelf supplies its weight.
 
-**Fold-in and holdout.** Fold-in is the history the model can use for an evaluation reader. It includes early entries, including dislikes. Holdout contains later positive works absent from that reader's fold-in. A high rating that meets the threshold in [`splits.py`](../src/pustak/splits.py) or an unrated `read` entry qualifies. A `dnf` entry cannot qualify. If the open order check fails, training uses the full histories of training readers. For each evaluation reader, a seeded draw selects holdout works from timed positives and leaves the other entries in fold-in.
+**Fold-in and holdout.** Fold-in is the history the model can use for an evaluation reader. It includes early entries, including dislikes. SASRec reads this history in time order during evaluation. Holdout contains later positive works absent from that reader's fold-in. A high rating that meets the threshold in [`splits.py`](../src/pustak/splits.py) or an unrated `read` entry qualifies. A `dnf` entry cannot qualify. If the open order check fails, training uses the full histories of training readers. For each evaluation reader, a seeded draw selects holdout works from timed positives and leaves the other entries in fold-in.
 
 **Cold works and candidates.** The split draws a uniform sample without replacement from observed works, including works in open baskets. These are the cold works. It removes them from training histories, training baskets and fold-in. Open list baskets form extra training rows. The candidate set for a track contains all works left in its training matrix plus its sampled cold works. Evaluation masks each reader's fold-in works and drops holdout works outside the candidate set. A reader must retain the minimum fold-in history and an eligible holdout. The split records how many readers and holdout entries each filter removes.
 
@@ -90,7 +96,7 @@ The split applies the cut before it combines repeated reader-work pairs. Within 
 `pustak splits` runs the leakage audit before it saves a split. The audit checks the following conditions on the split itself.
 
 - Training readers and evaluation readers must be disjoint. Validation and test readers must also be disjoint.
-- For a dated split, stored times must match the number of matrix entries. Training times cover the reader rows. List basket rows have no times. Training and fold-in entries must precede the cut. Holdout entries must be at or after it.
+- For a dated split, stored times must match the number of matrix entries. Training times cover the reader rows. List basket rows have no times. Training and fold-in entries must precede the cut. Holdout entries must be disjoint from the early period.
 - Cold works must be absent from training, including basket rows, and from fold-in.
 - Every retained holdout work must belong to the track's candidate set.
 
@@ -98,16 +104,18 @@ Any violation stops the command. After a successful audit, the command saves the
 
 ## Rebuild the data
 
-Run these commands from the full repository root. Fetch the public inputs first.
+**To reproduce the published `open` evaluation**, start with the [released tables](../data/README.md#released-tables). Use the released catalogue at `data/proc/catalogue.parquet` and the frozen split at `data/proc/split-open/`. Check the downloaded files against the release checksums. For a SHA-256 checksum list in standard format, run `sha256sum --check FILE` in the download directory. Replace `FILE` with the checksum list. The published `open` split digest begins `ab275a5e`. Use the full `open` digest in the release's `config/splits.json` to identify the split.
+
+**To build a new catalogue from public inputs**, run the commands below from the full repository root. Catalogue selection can use mapped UCSD counts when available. A public-only rebuild can therefore select different works and produce a different `open` split.
 
 ```sh
 uv run pustak fetch ol-works ol-editions ol-authors ol-redirects ol-ratings ol-reading-log ol-lists ol-wikidata goodbooks-10k
 ```
 
-For a Goodreads build, read the UCSD terms first. If you accept them, run this command on the build host **before** catalogue selection. For an open-only build, skip it. The presence of mapped UCSD counts can affect which works enter the shared catalogue.
+For a Goodreads build, read the UCSD terms first. If you accept them, run this command on the build host before catalogue selection. Skip it for a public-only build. The UCSD source filenames have no version pins. Keep the download digests with the build.
 
 ```sh
-uv run pustak fetch ucsd-interactions-dated ucsd-books ucsd-book-works ucsd-book-id-map --i-accept-the-ucsd-terms
+uv run pustak fetch ucsd-interactions-dated ucsd-books ucsd-work-records ucsd-book-works ucsd-book-id-map --i-accept-the-ucsd-terms
 ```
 
 Build and enrich the shared catalogue. Then build the open interactions, freeze the open split and run diagnostics.
@@ -128,4 +136,4 @@ uv run pustak splits --track goodreads
 uv run pustak diagnostics --track goodreads
 ```
 
-To use the exact catalogue and open splits from a release, use the released tables listed in the [data directory guide](../data/README.md). To request removal of a record or description, identify the work and the material in the removal form linked from the [project README](../README.md#data-and-licences).
+To request removal of a record or description, identify the work and the material in the removal form linked from the [project README](../README.md#data-and-licences).

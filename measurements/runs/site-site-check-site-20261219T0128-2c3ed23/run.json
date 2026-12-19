@@ -1,0 +1,29 @@
+{
+  "kind": "site",
+  "track": "site",
+  "model": "check-site",
+  "role": "measure",
+  "config": {
+    "dist": "/tmp/clean/site/dist",
+    "models": "/tmp/clean/site/public/models"
+  },
+  "config_sha256": "2c3ed23442c2eee58c0103ca83951da52f886edfdde27c394a5f2332c98d1701",
+  "git_commit": "eeb99ee1c826a3e8955f8e28424385cedbf1f17f",
+  "git_dirty": true,
+  "host": "87be87ac659d",
+  "data_versions": {},
+  "split_sha256": null,
+  "seeds": {},
+  "started": "2026-12-19T01:28:40.405226+00:00",
+  "metrics": {
+    "s5.ok": true,
+    "s5.problems": [],
+    "s5.files": 466,
+    "s5.bytes": 294965198,
+    "s5.max_file_bytes": 20971424,
+    "s5.max_model_part_bytes": 20971424
+  },
+  "id": "site-site-check-site-20261219T0128-2c3ed23",
+  "finished": "2026-12-19T01:28:40.411071+00:00",
+  "duration_s": 0.005845
+}

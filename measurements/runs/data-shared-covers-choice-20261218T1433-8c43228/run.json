@@ -1,0 +1,25 @@
+{
+  "kind": "data",
+  "track": "shared",
+  "model": "covers-choice",
+  "role": "data",
+  "config": {
+    "catalogue": "/home/ubuntu/reads/data/proc/catalogue.parquet",
+    "editions": "/home/ubuntu/reads/data/proc/ol/editions.parquet",
+    "work_covers": true
+  },
+  "config_sha256": "8c43228a7b5a315f4bfaae0e28426b082577232559829b2961a3295474dbaae5",
+  "git_commit": "f4b82e7f310a7c23586ff1f62956ced0f756b361",
+  "git_dirty": true,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": null,
+  "seeds": {},
+  "started": "2026-12-18T14:33:03.835992+00:00",
+  "metrics": {
+    "rows": 100000
+  },
+  "id": "data-shared-covers-choice-20261218T1433-8c43228",
+  "finished": "2026-12-18T14:33:25.044724+00:00",
+  "duration_s": 21.208732
+}

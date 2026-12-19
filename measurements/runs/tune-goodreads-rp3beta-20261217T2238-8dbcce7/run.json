@@ -1,0 +1,67 @@
+{
+  "kind": "tune",
+  "track": "goodreads",
+  "model": "rp3beta",
+  "role": "baseline",
+  "config": {
+    "part": "val",
+    "sampled_val_rows": 10000,
+    "space": {
+      "alpha": {
+        "high": 1.5,
+        "low": 0.3,
+        "type": "float"
+      },
+      "beta": {
+        "high": 1.0,
+        "low": 0.0,
+        "type": "float"
+      },
+      "k": {
+        "high": 1000,
+        "log": true,
+        "low": 20,
+        "type": "int"
+      },
+      "min_weight": {
+        "choices": [
+          2,
+          3,
+          4
+        ],
+        "type": "categorical"
+      }
+    },
+    "subsample": 10000,
+    "train_user_fraction": 1.0,
+    "trials": 20,
+    "users": "val-subsample"
+  },
+  "config_sha256": "8dbcce76d5c75735c892c659811c760a52426499b1ffb21a9b0d5bd3d0e415a0",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "1953efa6616ab448147b36a8f4b5f0c62f3057f866a6efbca219b576bf27a1dd",
+  "seeds": {
+    "sampler": 0,
+    "subsample": 20261217
+  },
+  "started": "2026-12-17T22:38:43.472848+00:00",
+  "metrics": {
+    "best_ndcg@20": 0.09412858218103647,
+    "best_params": {
+      "alpha": 0.7961619543360159,
+      "beta": 0.652346755361561,
+      "k": 765,
+      "min_weight": 4
+    },
+    "trials_done": 20,
+    "trials_budget": 20,
+    "space_empty": false,
+    "search_seconds": 7063.267821944999
+  },
+  "id": "tune-goodreads-rp3beta-20261217T2238-8dbcce7",
+  "finished": "2026-12-17T22:38:43.490644+00:00",
+  "duration_s": 0.017796
+}

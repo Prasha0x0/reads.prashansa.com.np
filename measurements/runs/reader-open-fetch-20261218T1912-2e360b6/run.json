@@ -1,0 +1,22 @@
+{
+  "kind": "reader",
+  "track": "open",
+  "model": "fetch",
+  "role": "data",
+  "config": {
+    "source": "gutenberg"
+  },
+  "config_sha256": "2e360b65878d486c3cde4e2c8c32cc5715ce1ca283b083e7f5711c587c4deadb",
+  "git_commit": "bd5e708c89b261d5221c6b000031f01fe6687903",
+  "git_dirty": true,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": null,
+  "seeds": {},
+  "started": "2026-12-18T19:12:38.498818+00:00",
+  "metrics": {},
+  "id": "reader-open-fetch-20261218T1912-2e360b6",
+  "error": "MirrorUnavailable: Could not verify 1140.txt on a configured mirror",
+  "finished": "2026-12-18T19:27:58.572645+00:00",
+  "duration_s": 920.073827
+}

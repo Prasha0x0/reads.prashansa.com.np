@@ -1,0 +1,39 @@
+{
+  "kind": "eval",
+  "track": "open",
+  "model": "rp3beta",
+  "role": "baseline",
+  "config": {
+    "alpha": 0.44733764071047283,
+    "beta": 0.615643313738724,
+    "k": 22,
+    "min_weight": 2,
+    "part": "val",
+    "seed": 0,
+    "subset": "all",
+    "tune_run": "tune-open-rp3beta-20261217T1921-7c5a170"
+  },
+  "config_sha256": "acf786d4c8d1abf8fb42d38e208a89d2935ed8dac3349615bd5f17f299cb8d4e",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": {},
+  "started": "2026-12-17T19:22:01.270776+00:00",
+  "metrics": {
+    "recall@20": 0.08921100223135875,
+    "recall@50": 0.14381901301336975,
+    "ndcg@20": 0.07610704030838708,
+    "ndcg@50": 0.09503136508307965,
+    "n_users": 2586,
+    "coverage@50": 0.076,
+    "gini@50": 0.9836433341067286,
+    "avg_pop@50": 4116.422003093581,
+    "long_tail@50": 0.022188708430007732,
+    "novelty@50": 5.873497017518913
+  },
+  "id": "eval-open-rp3beta-20261217T1922-acf786d",
+  "finished": "2026-12-17T19:22:01.275543+00:00",
+  "duration_s": 0.004767
+}

@@ -1,0 +1,38 @@
+{
+  "kind": "slider",
+  "track": "goodreads",
+  "model": "pustak-hybrid",
+  "role": "candidate",
+  "config": {
+    "cf": "rp3beta",
+    "dim": 64,
+    "k_neigh": 50,
+    "min_support": 3,
+    "min_weight": 2,
+    "part": "test",
+    "slider": "varied",
+    "value": 0.0,
+    "vectors": "finetuned",
+    "w_cf": 0.09044128813401994,
+    "w_gems": 0.04,
+    "w_pop": 0.4490779983291313,
+    "w_txt": 0.4120653329832085,
+    "weights": "binary"
+  },
+  "config_sha256": "1ee73ded5497f3e158840c47e50cbaf18f36e570bef58af0ffb17d35dfb16db7",
+  "git_commit": "eeb99ee1c826a3e8955f8e28424385cedbf1f17f",
+  "git_dirty": true,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "1953efa6616ab448147b36a8f4b5f0c62f3057f866a6efbca219b576bf27a1dd",
+  "seeds": {},
+  "started": "2026-12-18T17:45:00.881256+00:00",
+  "metrics": {
+    "ndcg@20": 0.10043932306913159,
+    "long_tail@50": 0.03782964573474869,
+    "ild@50": 0.2022637757189875
+  },
+  "id": "slider-goodreads-pustak-hybrid-20261218T1745-1ee73de",
+  "finished": "2026-12-18T17:45:00.891027+00:00",
+  "duration_s": 0.009771
+}

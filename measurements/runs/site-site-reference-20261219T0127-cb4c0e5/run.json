@@ -1,0 +1,35 @@
+{
+  "kind": "site",
+  "track": "site",
+  "model": "reference",
+  "role": "measure",
+  "config": {
+    "day": "2026-12-19",
+    "host": "87be87ac659d",
+    "profile": {
+      "cpu_throttling_rate": 4,
+      "download_bytes_per_second": 1012500,
+      "latency_ms": 165,
+      "preset": "DevTools Fast 4G",
+      "upload_bytes_per_second": 168750
+    },
+    "runs": 5,
+    "script": "site/tests/measure.mjs",
+    "url": "https://movie-recommendation-system-topaz.vercel.app"
+  },
+  "config_sha256": "cb4c0e5328895f61622d1e623fac695b3853ee8ac39902b152d8a9708582c34a",
+  "git_commit": "eeb99ee1c826a3e8955f8e28424385cedbf1f17f",
+  "git_dirty": true,
+  "host": "87be87ac659d",
+  "data_versions": {},
+  "split_sha256": null,
+  "seeds": {},
+  "started": "2026-12-19T01:27:19.745012+00:00",
+  "metrics": {
+    "s8.first_load_bytes": 2301256,
+    "s8.ttfr_ms": 2740.4499559999967
+  },
+  "id": "site-site-reference-20261219T0127-cb4c0e5",
+  "finished": "2026-12-19T01:27:19.751468+00:00",
+  "duration_s": 0.006456
+}

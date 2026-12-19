@@ -1,0 +1,38 @@
+{
+  "kind": "eval",
+  "track": "goodreads",
+  "model": "textknn-base",
+  "role": "baseline",
+  "config": {
+    "neg_weight": 0.5351487226263032,
+    "part": "val",
+    "seed": 0,
+    "subset": "all",
+    "to_read_weight": 0.005141851912642213,
+    "tune_run": "tune-goodreads-textknn-base-20261218T1002-a87743c"
+  },
+  "config_sha256": "ac977bee637b8a7d19d80a6e72e591b16773531d15b128e64bb3b01a34e92bff",
+  "git_commit": "b30f9866f9f4bcb1911e4d209b93a4dbd253565f",
+  "git_dirty": true,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "1953efa6616ab448147b36a8f4b5f0c62f3057f866a6efbca219b576bf27a1dd",
+  "seeds": {},
+  "started": "2026-12-18T10:03:24.393542+00:00",
+  "metrics": {
+    "recall@20": 0.00683465538784272,
+    "recall@50": 0.012497712089993186,
+    "ndcg@20": 0.00477689960987314,
+    "ndcg@50": 0.006493107215144086,
+    "n_users": 31163,
+    "coverage@50": 0.35025,
+    "gini@50": 0.9703587174918974,
+    "avg_pop@50": 1729.6406257420658,
+    "long_tail@50": 0.6228488913134166,
+    "novelty@50": 11.163320777891924,
+    "ild@50": 0.1529141129122133
+  },
+  "id": "eval-goodreads-textknn-base-20261218T1003-ac977be",
+  "finished": "2026-12-18T10:03:24.410775+00:00",
+  "duration_s": 0.017233
+}

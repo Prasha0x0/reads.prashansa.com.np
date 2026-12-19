@@ -1,0 +1,38 @@
+{
+  "kind": "eval",
+  "track": "open",
+  "model": "sansa",
+  "role": "baseline",
+  "config": {
+    "l2": 1158.0373098782097,
+    "min_weight": 2,
+    "part": "val",
+    "seed": 0,
+    "subset": "all",
+    "tune_run": "tune-open-sansa-20261218T1314-af2b599",
+    "weight_matrix_density": 3.892939929809016e-05
+  },
+  "config_sha256": "c8aa03b1c98ccafeaf65c1b64ee3e7922a44dacd5d24e227cb809f28bebe1232",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "87be87ac659d",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": {},
+  "started": "2026-12-18T13:36:26.816832+00:00",
+  "metrics": {
+    "recall@20": 0.09417812768816487,
+    "recall@50": 0.1527032466289823,
+    "ndcg@20": 0.0807197303723685,
+    "ndcg@50": 0.10070934023150609,
+    "n_users": 2586,
+    "coverage@50": 0.06985,
+    "gini@50": 0.9807933778808972,
+    "avg_pop@50": 2971.5113070378966,
+    "long_tail@50": 0.0003866976024748647,
+    "novelty@50": 6.07444516364141
+  },
+  "id": "eval-open-sansa-20261218T1336-c8aa03b",
+  "finished": "2026-12-18T13:36:26.835123+00:00",
+  "duration_s": 0.018291
+}

@@ -1,0 +1,95 @@
+{
+  "kind": "tune",
+  "track": "goodreads",
+  "model": "sasrec",
+  "role": "baseline",
+  "config": {
+    "fixed": {},
+    "part": "val",
+    "sampled_val_rows": 10000,
+    "space": {
+      "blocks": {
+        "choices": [
+          1,
+          2,
+          3
+        ],
+        "type": "categorical"
+      },
+      "dim": {
+        "choices": [
+          64,
+          128,
+          256
+        ],
+        "type": "categorical"
+      },
+      "dropout": {
+        "high": 0.5,
+        "low": 0.0,
+        "type": "float"
+      },
+      "heads": {
+        "choices": [
+          1,
+          2,
+          4
+        ],
+        "type": "categorical"
+      },
+      "lr": {
+        "high": 0.003,
+        "log": true,
+        "low": 0.0001,
+        "type": "float"
+      },
+      "negatives": {
+        "choices": [
+          16,
+          64,
+          256
+        ],
+        "type": "categorical"
+      },
+      "t": {
+        "high": 1.0,
+        "low": 0.0,
+        "type": "float"
+      }
+    },
+    "subsample": 10000,
+    "train_user_fraction": 0.2,
+    "trials": 20,
+    "users": "val-subsample"
+  },
+  "config_sha256": "d8770ec848654fe5a795fadbcb88afc8ef2c0fdf899938c9179b508c708d7fdc",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "de160f3b6568",
+  "data_versions": {},
+  "split_sha256": "1953efa6616ab448147b36a8f4b5f0c62f3057f866a6efbca219b576bf27a1dd",
+  "seeds": {
+    "sampler": 0,
+    "subsample": 20261217
+  },
+  "started": "2026-12-18T14:39:58.742452+00:00",
+  "metrics": {
+    "best_ndcg@20": 0.06713850393556059,
+    "best_params": {
+      "dim": 128,
+      "blocks": 1,
+      "heads": 4,
+      "dropout": 0.30828390310870873,
+      "lr": 0.0012801125619472861,
+      "negatives": 256,
+      "t": 0.07358482238558972
+    },
+    "trials_done": 20,
+    "trials_budget": 20,
+    "space_empty": false,
+    "search_seconds": 11797.985062434
+  },
+  "id": "tune-goodreads-sasrec-20261218T1439-d8770ec",
+  "finished": "2026-12-18T14:39:58.753453+00:00",
+  "duration_s": 0.011001
+}

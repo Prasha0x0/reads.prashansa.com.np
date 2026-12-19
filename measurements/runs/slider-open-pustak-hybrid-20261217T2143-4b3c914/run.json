@@ -1,0 +1,37 @@
+{
+  "kind": "slider",
+  "track": "open",
+  "model": "pustak-hybrid",
+  "role": "candidate",
+  "config": {
+    "cf": "rp3beta",
+    "dim": 384,
+    "k_neigh": 20,
+    "min_weight": 2,
+    "part": "test",
+    "slider": "varied",
+    "value": 0.5,
+    "vectors": "base",
+    "w_cf": 0.174322100991807,
+    "w_gems": 0.5,
+    "w_pop": 0.3780907277224304,
+    "w_txt": 0.8222896795036043,
+    "weights": "binary"
+  },
+  "config_sha256": "4b3c914b42478f19c00f55d5539abe7215bcf7d052c7144aaea346f3e9810958",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "f1083769d64d",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": {},
+  "started": "2026-12-17T21:43:12.557836+00:00",
+  "metrics": {
+    "ndcg@20": 0.07870454132036575,
+    "long_tail@50": 0.013415195702225633,
+    "ild@50": 0.7570975215945016
+  },
+  "id": "slider-open-pustak-hybrid-20261217T2143-4b3c914",
+  "finished": "2026-12-17T21:43:12.560817+00:00",
+  "duration_s": 0.002981
+}

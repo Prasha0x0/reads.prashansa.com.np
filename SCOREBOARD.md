@@ -6,16 +6,18 @@
 
 | Model | Role | Seeds | NDCG@20 | Best tuned baseline | Difference (95% interval) | Holm p | Recall@20 | Recall@50 | NDCG@50 | Users | Tuning evidence | Run ids |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| ials | baseline | 1 | 0.074890994 | rp3beta | -0.0019426031 [-0.0062464776, 0.002328361] | 0.536 | 0.092133351 | 0.15263481 | 0.096194369 | 2606 | tuned | eval-open-ials-20261217T1935-463f597 |
-| itemknn | baseline | 1 | 0.073581163 | rp3beta | -0.0032524346 [-0.0070610375, 0.0005182497] | 0.429 | 0.087802574 | 0.14561643 | 0.093360782 | 2606 | tuned | eval-open-itemknn-20261217T1911-2ee2e90 |
-| pustak-hybrid | candidate | 1 | 0.078565717 | rp3beta | 0.0017321199 [-0.00025364101, 0.0037194029] | 0.429 | 0.094196271 | 0.15616584 | 0.10019097 | 2606 | tuned | eval-open-pustak-hybrid-20261218T0436-5040378 |
-| pustak-hybrid (cold_items) | candidate | 1 | 0 | textknn-base | -0.0007623569 [-0.0019973036, 0] | 0.536 | 0 | 0.0018903592 | 0.00038524583 | 529 | tuned | eval-open-pustak-hybrid-20261218T0436-ea21d1a |
-| rp3beta | baseline | 1 | 0.076833597 | rp3beta | 0 [0, 0] | reference | 0.092371179 | 0.1495242 | 0.096914834 | 2606 | tuned | eval-open-rp3beta-20261217T1922-9845a79 |
-| textknn-base | baseline | 1 | 0.0043823073 | rp3beta | -0.07245129 [-0.077258255, -0.067761146] | 0 | 0.0046393027 | 0.0063467359 | 0.0048332006 | 2606 | tuned | eval-open-textknn-base-20261217T2052-ae1b9be |
-| textknn-base (cold_items) | baseline | 1 | 0.0007623569 | textknn-base | 0 [0, 0] | reference | 0.0028355388 | 0.0040957782 | 0.0010784527 | 529 | tuned | eval-open-textknn-base-20261217T2052-dddae3d |
-| textknn-finetuned | candidate | 1 | 0.012077013 | rp3beta | -0.064756584 [-0.069574551, -0.060017067] | 0 | 0.012538025 | 0.020208218 | 0.014734705 | 2606 | tuned | eval-open-textknn-finetuned-20261217T2257-6a9dfff |
-| textknn-finetuned (cold_items) | candidate | 1 | 0.0021072014 | textknn-base | 0.0013448445 [-0.00028976711, 0.0035006867] | 0.429 | 0.0075614367 | 0.011657215 | 0.0031338212 | 529 | tuned | eval-open-textknn-finetuned-20261217T2257-ce56d09 |
-| toppop | baseline | 1 | 0.037181809 | rp3beta | -0.039651788 [-0.044587997, -0.034841081] | 0 | 0.040701321 | 0.055108235 | 0.040188055 | 2606 | tuned | eval-open-toppop-20261217T1901-47df039 |
+| ials | baseline | 1 | 0.074890994 | sansa | -0.0082456284 [-0.012955775, -0.0037488341] | 0.0016 | 0.092133351 | 0.15263481 | 0.096194369 | 2606 | tuned | eval-open-ials-20261217T1935-463f597 |
+| itemknn | baseline | 1 | 0.073581163 | sansa | -0.0095554599 [-0.013799369, -0.0052272776] | 0 | 0.087802574 | 0.14561643 | 0.093360782 | 2606 | tuned | eval-open-itemknn-20261217T1911-2ee2e90 |
+| pustak-hybrid | candidate | 1 | 0.081496766 | sansa | -0.0016398565 [-0.0058447333, 0.0024863955] | 0.8456 | 0.097079449 | 0.16332549 | 0.10448828 | 2606 | tuned | eval-open-pustak-hybrid-20261218T0926-adab429 |
+| pustak-hybrid (cold_items) | candidate | 1 | 0 | textknn-base | -0.0004624774 [-0.0013874322, 0] | 0.8456 | 0 | 0 | 0 | 529 | tuned | eval-open-pustak-hybrid-20261218T0926-7228e81 |
+| rp3beta | baseline | 1 | 0.076833597 | sansa | -0.0063030253 [-0.010156893, -0.0024380687] | 0.0054 | 0.092371179 | 0.1495242 | 0.096914834 | 2606 | tuned | eval-open-rp3beta-20261217T1922-9845a79 |
+| sansa | baseline | 1 | 0.083136622 | sansa | 0 [0, 0] | reference | 0.095375348 | 0.15595121 | 0.10291513 | 2606 | tuned | eval-open-sansa-20261218T1336-2314335 |
+| textknn-base | baseline | 1 | 0.0037148643 | sansa | -0.079421758 [-0.084272927, -0.07474286] | 0 | 0.0041234944 | 0.0079518255 | 0.004869612 | 2606 | tuned | eval-open-textknn-base-20261218T0918-89833df |
+| textknn-base (cold_items) | baseline | 1 | 0.0004624774 | textknn-base | 0 [0, 0] | reference | 0.0018903592 | 0.0072463768 | 0.0016140739 | 529 | tuned | eval-open-textknn-base-20261218T0918-608f51c |
+| textknn-finetuned | candidate | 1 | 0.029808982 | sansa | -0.053327641 [-0.058474364, -0.048431656] | 0 | 0.034774607 | 0.058828459 | 0.038138248 | 2606 | tuned | eval-open-textknn-finetuned-20261218T0919-75340a5 |
+| textknn-finetuned (cold_items) | candidate | 1 | 0.025642206 | textknn-base | 0.025179729 [0.017125114, 0.034237339] | 0 | 0.059294266 | 0.090075614 | 0.032152099 | 529 | tuned | eval-open-textknn-finetuned-20261218T0919-a7300e8 |
+| toppop | baseline | 1 | 0.037181809 | sansa | -0.045954814 [-0.05163167, -0.040699812] | 0 | 0.040701321 | 0.055108235 | 0.040188055 | 2606 | tuned | eval-open-toppop-20261217T1901-47df039 |
+| ease | baseline | 0 | not run | not run | not run | not run | not run | not run | not run | not run | not run | not run |
 
 EASE has no test result on this track.
 
@@ -25,14 +27,16 @@ EASE has no test result on this track.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | ials | baseline | 1 | 0.099200599 | ials | 0 [0, 0] | reference | 0.12468115 | 0.18842045 | 0.11923512 | 31276 | tuned | eval-goodreads-ials-20261217T1958-92ba9e9 |
 | itemknn | baseline | 1 | 0.09281445 | ials | -0.0063861488 [-0.0080395436, -0.0047418556] | 0 | 0.11775415 | 0.18262199 | 0.11246388 | 31276 | tuned | eval-goodreads-itemknn-20261217T2040-7fb578f |
-| pustak-hybrid | candidate | 1 | 0.097554852 | ials | -0.001645747 [-0.0032221302, -7.0826711e-05] | 0.0414 | 0.1234141 | 0.19399584 | 0.11939586 | 31276 | tuned | eval-goodreads-pustak-hybrid-20261218T0457-5c65900 |
-| pustak-hybrid (cold_items) | candidate | 1 | 0.00010529479 | textknn-base | -0.0015297684 [-0.0024583085, -0.0007377958] | 0 | 0.00038528222 | 0.0061966224 | 0.001280527 | 5191 | tuned | eval-goodreads-pustak-hybrid-20261218T0457-1ff0d70 |
-| rp3beta | baseline | 1 | 0.09611624 | ials | -0.0030843585 [-0.004759299, -0.0013976181] | 0.0004 | 0.12147122 | 0.18759858 | 0.11648027 | 31276 | tuned | eval-goodreads-rp3beta-20261217T2243-7517b65 |
-| textknn-base | baseline | 1 | 0.0049791308 | ials | -0.094221468 [-0.095981161, -0.092476493] | 0 | 0.0069993793 | 0.01093345 | 0.0061532219 | 31276 | tuned | eval-goodreads-textknn-base-20261217T2055-421d05b |
-| textknn-base (cold_items) | baseline | 1 | 0.0016350632 | textknn-base | 0 [0, 0] | reference | 0.0036601811 | 0.006822706 | 0.0023009466 | 5191 | tuned | eval-goodreads-textknn-base-20261217T2056-44a7a52 |
-| textknn-finetuned | candidate | 1 | 0.0092846762 | ials | -0.089915923 [-0.091687595, -0.088134921] | 0 | 0.012873484 | 0.021029579 | 0.011847572 | 31276 | tuned | eval-goodreads-textknn-finetuned-20261217T2334-263c8e1 |
-| textknn-finetuned (cold_items) | candidate | 1 | 0.0051582068 | textknn-base | 0.0035231436 [0.002358359, 0.0048365647] | 0 | 0.010816798 | 0.018232357 | 0.0067584971 | 5191 | tuned | eval-goodreads-textknn-finetuned-20261217T2334-cb3362e |
+| pustak-hybrid | candidate | 1 | 0.10043932 | ials | 0.0012387242 [-0.00034784012, 0.0028361017] | 0.2456 | 0.12692312 | 0.20007161 | 0.12301323 | 31276 | tuned | eval-goodreads-pustak-hybrid-20261218T1037-bbc3a7d |
+| pustak-hybrid (cold_items) | candidate | 1 | 0.0014811627 | textknn-base | 0.00024965585 [-0.00059742165, 0.0010437335] | 0.5404 | 0.0052494702 | 0.025587409 | 0.0056167059 | 5191 | tuned | eval-goodreads-pustak-hybrid-20261218T1037-97c9d01 |
+| rp3beta | baseline | 1 | 0.09611624 | ials | -0.0030843585 [-0.004759299, -0.0013976181] | 0.0006 | 0.12147122 | 0.18759858 | 0.11648027 | 31276 | tuned | eval-goodreads-rp3beta-20261217T2243-7517b65 |
+| textknn-base | baseline | 1 | 0.0047930334 | ials | -0.094407565 [-0.096156917, -0.092619222] | 0 | 0.0069121005 | 0.011573808 | 0.0062400578 | 31276 | tuned | eval-goodreads-textknn-base-20261218T1004-dbcbd1e |
+| textknn-base (cold_items) | baseline | 1 | 0.0012315069 | textknn-base | 0 [0, 0] | reference | 0.0031785783 | 0.0076735375 | 0.002156763 | 5191 | tuned | eval-goodreads-textknn-base-20261218T1004-d90ef44 |
+| textknn-finetuned | candidate | 1 | 0.036053069 | ials | -0.063147529 [-0.064874904, -0.061426084] | 0 | 0.047710113 | 0.078734851 | 0.045528987 | 31276 | tuned | eval-goodreads-textknn-finetuned-20261218T1010-8e0c71d |
+| textknn-finetuned (cold_items) | candidate | 1 | 0.040491355 | textknn-base | 0.039259849 [0.035498748, 0.043153642] | 0 | 0.083184266 | 0.11881324 | 0.047936469 | 5191 | tuned | eval-goodreads-textknn-finetuned-20261218T1010-a454420 |
 | toppop | baseline | 1 | 0.048023732 | ials | -0.051176867 [-0.053037054, -0.049307466] | 0 | 0.056410061 | 0.095412916 | 0.057888717 | 31276 | tuned | eval-goodreads-toppop-20261217T1913-2ed45b9 |
+| sansa | baseline | 0 | not run | not run | not run | not run | not run | not run | not run | not run | not run | not run |
+| sasrec | baseline | 0 of 3 seeds | not run | not run | not run | not run | not run | not run | not run | not run | not run | not run |
 
 EASE has no test result on this track.
 
@@ -42,167 +46,313 @@ EASE has no test result on this track.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | open | ials | 0.06414 | 0.97966733 | 2769.0269 | 0 | 5.9606331 | missing |
 | open | itemknn | 0.06412 | 0.98538633 | 4575.1615 | 0.0038449731 | 5.5334231 | missing |
-| open | pustak-hybrid | 0.05554 | 0.98984024 | 4772.1528 | 0.0048656946 | 5.3417181 | 0.76531617 |
-| open | pustak-hybrid (cold_items) | 0.03655 | 0.99047714 | 4638.9022 | 0.0058601134 | 5.4261152 | 0.76300444 |
+| open | pustak-hybrid | 0.0525 | 0.99166832 | 5573.1421 | 0.0037989256 | 5.0216611 | 0.20548257 |
+| open | pustak-hybrid (cold_items) | 0.03395 | 0.99190937 | 5318.9302 | 0.0055198488 | 5.1745187 | 0.20421904 |
 | open | rp3beta | 0.07525 | 0.98361931 | 4125.2906 | 0.020897928 | 5.8587065 | missing |
-| open | textknn-base | 0.05822 | 0.99029914 | 61.030491 | 0.7571604 | 13.577415 | 0.51511838 |
-| open | textknn-base (cold_items) | 0.03745 | 0.98989344 | 64.416219 | 0.75327032 | 13.561934 | 0.52239479 |
-| open | textknn-finetuned | 0.06019 | 0.98858677 | 250.65607 | 0.61085955 | 12.335304 | 0.66793701 |
-| open | textknn-finetuned (cold_items) | 0.0375 | 0.98914238 | 257.31191 | 0.58990548 | 12.208176 | 0.67096454 |
+| open | sansa | 0.06962 | 0.98073606 | 2990.8056 | 0.00042977744 | 6.0684322 | missing |
+| open | textknn-base | 0.06795 | 0.98890565 | 88.369524 | 0.76274751 | 13.54663 | 0.15273767 |
+| open | textknn-base (cold_items) | 0.04121 | 0.98877192 | 92.205898 | 0.76 | 13.525676 | 0.15327419 |
+| open | textknn-finetuned | 0.08056 | 0.97406294 | 1254.8553 | 0.24650038 | 9.5408793 | 0.19157333 |
+| open | textknn-finetuned (cold_items) | 0.05281 | 0.97853025 | 1233.5351 | 0.25039698 | 9.6349951 | 0.19133342 |
 | open | toppop | 0.00125 | 0.9993582 | 9751.6058 | 0 | 3.3073463 | missing |
+| open | ease | not run | not run | not run | not run | not run | not run |
 | goodreads | ials | 0.06808 | 0.98783359 | 41442.482 | 4.4762757e-05 | 4.6070446 | missing |
 | goodreads | itemknn | 0.21302 | 0.9782536 | 54003.554 | 0.012277785 | 4.9045262 | missing |
-| goodreads | pustak-hybrid | 0.28531 | 0.97722456 | 58297.163 | 0.032442768 | 4.7478499 | 0.75845382 |
-| goodreads | pustak-hybrid (cold_items) | 0.13968 | 0.98288547 | 58238.443 | 0.028861491 | 4.6753618 | 0.75724251 |
+| goodreads | pustak-hybrid | 0.29659 | 0.97636963 | 63232.066 | 0.037829006 | 4.687967 | 0.20226379 |
+| goodreads | pustak-hybrid (cold_items) | 0.14562 | 0.98217596 | 62862.196 | 0.035052976 | 4.634808 | 0.20153608 |
 | goodreads | rp3beta | 0.49012 | 0.95230907 | 53900.082 | 0.074185957 | 5.1665955 | 0.76053307 |
-| goodreads | textknn-base | 0.31545 | 0.97518051 | 1479.1907 | 0.66852794 | 11.573313 | 0.51601745 |
-| goodreads | textknn-base (cold_items) | 0.14105 | 0.98163302 | 1594.3149 | 0.65560008 | 11.489044 | 0.51557841 |
-| goodreads | textknn-finetuned | 0.27085 | 0.97858953 | 3069.4566 | 0.51135056 | 10.426446 | 0.67832654 |
-| goodreads | textknn-finetuned (cold_items) | 0.12554 | 0.98349105 | 3211.4426 | 0.49820073 | 10.342264 | 0.67917792 |
+| goodreads | textknn-base | 0.3611 | 0.96952032 | 1726.7418 | 0.62355608 | 11.166579 | 0.15291748 |
+| goodreads | textknn-base (cold_items) | 0.15888 | 0.97830092 | 1799.3465 | 0.61329609 | 11.087041 | 0.1524011 |
+| goodreads | textknn-finetuned | 0.57773 | 0.89531869 | 19515.975 | 0.37305985 | 8.8647796 | 0.19027451 |
+| goodreads | textknn-finetuned (cold_items) | 0.32611 | 0.91315659 | 18068.658 | 0.38804855 | 9.0399694 | 0.18974863 |
 | goodreads | toppop | 0.00408 | 0.99926183 | 113856.91 | 0 | 2.6473502 | missing |
+| goodreads | sansa | not run | not run | not run | not run | not run | not run |
+| goodreads | sasrec | not run | not run | not run | not run | not run | not run |
 
 ## Tuning
 
 | Track | Model | Trials done | Run budget | Track budget | Empty space | Best val NDCG@20 | Budget met |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| open | ials | 30 | 30 | 30 | missing | 0.074198281 | PASS |
-| open | itemknn | 30 | 30 | 30 | missing | 0.069646716 | PASS |
-| open | pustak-hybrid | 30 | 30 | 30 | missing | 0.079512891 | PASS |
-| open | rp3beta | 30 | 30 | 30 | missing | 0.07610704 | PASS |
-| open | textknn-base | 30 | 30 | 30 | missing | 0.0048838533 | PASS |
-| open | textknn-finetuned | 30 | 30 | 30 | missing | 0.012807968 | PASS |
-| open | toppop | 1 | 30 | 30 | missing | 0.033554718 | PASS |
-| goodreads | ials | 20 | 20 | 20 | missing | 0.096800631 | PASS |
-| goodreads | itemknn | 20 | 20 | 20 | missing | 0.091236178 | PASS |
-| goodreads | pustak-hybrid | 20 | 20 | 20 | missing | 0.095547144 | PASS |
-| goodreads | rp3beta | 20 | 20 | 20 | missing | 0.094128582 | PASS |
-| goodreads | textknn-base | 20 | 20 | 20 | missing | 0.0047022801 | PASS |
-| goodreads | textknn-finetuned | 20 | 20 | 20 | missing | 0.0079721375 | PASS |
-| goodreads | toppop | 1 | 20 | 20 | missing | 0.04650322 | PASS |
+| open | ials | 30 | 30 | 30 | false | 0.074198281 | PASS |
+| open | itemknn | 30 | 30 | 30 | false | 0.069646716 | PASS |
+| open | pustak-hybrid | 30 | 30 | 30 | false | 0.079526617 | PASS |
+| open | rp3beta | 30 | 30 | 30 | false | 0.07610704 | PASS |
+| open | sansa | 30 | 30 | 30 | false | 0.08071973 | PASS |
+| open | textknn-base | 30 | 30 | 30 | false | 0.0040824783 | PASS |
+| open | textknn-finetuned | 30 | 30 | 30 | false | 0.032196467 | PASS |
+| open | toppop | 1 | 30 | 30 | true | 0.033554718 | PASS |
+| goodreads | ials | 20 | 20 | 20 | false | 0.096800631 | PASS |
+| goodreads | itemknn | 20 | 20 | 20 | false | 0.091236178 | PASS |
+| goodreads | pustak-hybrid | 20 | 20 | 20 | false | 0.097935519 | PASS |
+| goodreads | rp3beta | 20 | 20 | 20 | false | 0.094128582 | PASS |
+| goodreads | sasrec | 20 | 20 | 20 | false | 0.067138504 | PASS |
+| goodreads | textknn-base | 20 | 20 | 20 | false | 0.0042053186 | PASS |
+| goodreads | textknn-finetuned | 20 | 20 | 20 | false | 0.034677373 | PASS |
+| goodreads | toppop | 1 | 20 | 20 | true | 0.04650322 | PASS |
 
 ## Slider (gems)
 
 | Track | Value | NDCG@20 | Long-tail@50 | ILD@50 |
 | --- | --- | --- | --- | --- |
-| goodreads | 0 | 0.097554852 | 0.032442768 | 0.75845382 |
-| goodreads | 0.25 | 0.096935812 | 0.039019056 | 0.75616566 |
-| goodreads | 0.5 | 0.096227468 | 0.04721128 | 0.7537832 |
-| goodreads | 0.75 | 0.095004538 | 0.057554675 | 0.75135743 |
-| goodreads | 1 | 0.093555269 | 0.070126615 | 0.74887109 |
-| open | 0 | 0.078565717 | 0.0048656946 | 0.76531617 |
-| open | 0.25 | 0.078040141 | 0.0055333845 | 0.76122353 |
-| open | 0.5 | 0.077185027 | 0.0071220261 | 0.75717693 |
-| open | 0.75 | 0.076386553 | 0.013023791 | 0.75261383 |
-| open | 1 | 0.074162772 | 0.035594781 | 0.74702481 |
+| goodreads | 0 | 0.10043932 | 0.037829646 | 0.20226378 |
+| goodreads | 0.25 | 0.099431688 | 0.049276122 | 0.2012217 |
+| goodreads | 0.5 | 0.096649241 | 0.061291086 | 0.20009356 |
+| goodreads | 0.75 | 0.091794082 | 0.070147078 | 0.19894426 |
+| goodreads | 1 | 0.085500347 | 0.076506587 | 0.19788298 |
+| open | 0 | 0.081496766 | 0.0037989256 | 0.20548257 |
+| open | 0.25 | 0.081636697 | 0.0044128933 | 0.20414409 |
+| open | 0.5 | 0.082015366 | 0.0055487337 | 0.20310126 |
+| open | 0.75 | 0.080985305 | 0.0067459708 | 0.20219956 |
+| open | 1 | 0.079517321 | 0.0076285495 | 0.20141117 |
 
 ## Slider (varied)
 
 | Track | Value | NDCG@20 | Long-tail@50 | ILD@50 |
 | --- | --- | --- | --- | --- |
-| goodreads | 0 | 0.097554852 | 0.032442768 | 0.75845382 |
-| goodreads | 0.25 | 0.097607965 | 0.032402481 | 0.75856862 |
-| goodreads | 0.5 | 0.097659077 | 0.032341092 | 0.75874191 |
-| goodreads | 0.75 | 0.097747812 | 0.032241335 | 0.75906907 |
-| goodreads | 1 | 0.098005647 | 0.032029671 | 0.75976482 |
-| open | 0 | 0.078565717 | 0.0048656946 | 0.76531617 |
-| open | 0.25 | 0.078452535 | 0.0048656946 | 0.76547571 |
-| open | 0.5 | 0.078697936 | 0.0047966232 | 0.76571927 |
-| open | 0.75 | 0.078537091 | 0.0047735994 | 0.76614793 |
-| open | 1 | 0.078402176 | 0.0045817345 | 0.767123 |
+| goodreads | 0 | 0.10043932 | 0.037829646 | 0.20226378 |
+| goodreads | 0.25 | 0.10049114 | 0.037718378 | 0.20229305 |
+| goodreads | 0.5 | 0.10052432 | 0.037551477 | 0.2023371 |
+| goodreads | 0.75 | 0.10064982 | 0.037241975 | 0.20241865 |
+| goodreads | 1 | 0.10092288 | 0.036725285 | 0.20259746 |
+| open | 0 | 0.081496766 | 0.0037989256 | 0.20548257 |
+| open | 0.25 | 0.081532451 | 0.0037298542 | 0.20556523 |
+| open | 0.5 | 0.081549557 | 0.0036684574 | 0.20570173 |
+| open | 0.75 | 0.081409269 | 0.0035072909 | 0.20591746 |
+| open | 1 | 0.081162519 | 0.0032310054 | 0.20642703 |
 
 ## Queries
 
-| Track | Model | Queries | Shipped | recall@50 | ndcg@20 | teacher_recall@50 |
-| --- | --- | --- | --- | --- | --- | --- |
-| goodreads | q1-40k | handwritten-en | true | 0.16307507 | 0.15955566 | 0.30911818 |
-| goodreads | q1-40k | handwritten-hi | true | 0.0039215686 | 0.0026359078 | 0.18632353 |
-| goodreads | q1-40k | handwritten-ne | true | 0 | 0 | 0.08352657 |
-| goodreads | q1-40k | subject-en | true | 0.27019611 | 0.18392186 | 0.45918541 |
-| goodreads | q1-40k | subject-hi | true | 0.0028302253 | 0.0021256734 | 0.021965478 |
-| goodreads | q1-40k | subject-ne | true | 0 | 0 | 0.01255848 |
-| goodreads | q1-40k | missing | false | missing | missing | missing |
-| goodreads | teacher | handwritten-en | false | 0.30911818 | 0.29385705 | 0.30911818 |
-| goodreads | teacher | handwritten-hi | false | 0.18632353 | 0.119497 | 0.18632353 |
-| goodreads | teacher | handwritten-ne | false | 0.08352657 | 0.08505904 | 0.08352657 |
-| goodreads | teacher | subject-en | false | 0.45918541 | 0.34119083 | 0.45918541 |
-| goodreads | teacher | subject-hi | false | 0.021965478 | 0.0095202214 | 0.021965478 |
-| goodreads | teacher | subject-ne | false | 0.01255848 | 0.0050200802 | 0.01255848 |
-| missing | q1-40k | handwritten-en | missing | 0.017276215 | 0.013504483 | 0.32897173 |
-| open | q1-40k | handwritten-en | true | 0.17094477 | 0.17071059 | 0.32897173 |
-| missing | q1-40k | handwritten-hi | missing | 0 | 0 | 0.12737793 |
-| open | q1-40k | handwritten-hi | true | 0.0034602076 | 0.0023726446 | 0.12737793 |
-| missing | q1-40k | handwritten-ne | missing | 0 | 0 | 0.1495098 |
-| open | q1-40k | handwritten-ne | true | 0 | 0 | 0.1495098 |
-| missing | q1-40k | subject-en | missing | 0.074990005 | 0.051691156 | 0.48463787 |
-| open | q1-40k | subject-en | true | 0.27853456 | 0.19965496 | 0.48463787 |
-| missing | q1-40k | subject-hi | missing | 0.00037878788 | 0.00052651777 | 0.045016764 |
-| open | q1-40k | subject-hi | true | 0.0018939394 | 0.003517349 | 0.045016764 |
-| missing | q1-40k | subject-ne | missing | 0 | 0 | 0.025394737 |
-| open | q1-40k | subject-ne | true | 0 | 0 | 0.025394737 |
-| missing | q1-40k | missing | missing | missing | missing | missing |
-| open | q1-40k | missing | false | missing | missing | missing |
-| missing | teacher | handwritten-en | missing | 0.32897173 | 0.30893662 | 0.32897173 |
-| open | teacher | handwritten-en | false | 0.32897173 | 0.30893662 | 0.32897173 |
-| missing | teacher | handwritten-hi | missing | 0.12737793 | 0.12524352 | 0.12737793 |
-| open | teacher | handwritten-hi | false | 0.12737793 | 0.12524352 | 0.12737793 |
-| missing | teacher | handwritten-ne | missing | 0.1495098 | 0.11105948 | 0.1495098 |
-| open | teacher | handwritten-ne | false | 0.1495098 | 0.11105948 | 0.1495098 |
-| missing | teacher | subject-en | missing | 0.48463787 | 0.37100405 | 0.48463787 |
-| open | teacher | subject-en | false | 0.48463787 | 0.37100405 | 0.48463787 |
-| missing | teacher | subject-hi | missing | 0.045016764 | 0.025738077 | 0.045016764 |
-| open | teacher | subject-hi | false | 0.045016764 | 0.025738077 | 0.045016764 |
-| missing | teacher | subject-ne | missing | 0.025394737 | 0.0077619988 | 0.025394737 |
-| open | teacher | subject-ne | false | 0.025394737 | 0.0077619988 | 0.025394737 |
+| Track | Model | Queries | Shipped | recall@50 | ndcg@20 | teacher_recall@50 | teacher_recall@50_full | Vectors | PCA dims | Quantization |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| goodreads | q1-40k | handwritten-en | true | 0.054676105 | 0.051859926 | 0.10966083 | missing | finetuned | missing | missing |
+| goodreads | q1-40k | handwritten-hi | true | 0 | 0 | 0.08877451 | missing | finetuned | missing | missing |
+| goodreads | q1-40k | handwritten-ne | true | 0 | 0 | 0.021111111 | missing | finetuned | missing | missing |
+| goodreads | q1-40k | subject-en | true | 0.086009019 | 0.056764873 | 0.13636362 | missing | finetuned | missing | missing |
+| goodreads | q1-40k | subject-hi | true | 0.0019360269 | 0.0013578377 | 0.023373666 | missing | finetuned | missing | missing |
+| goodreads | q1-40k | subject-ne | true | 0.004619883 | 0.0017020153 | 0.036666667 | missing | finetuned | missing | missing |
+| goodreads | q4 | handwritten-en | true | 0.15160978 | 0.14562928 | 0.25036109 | 0.31742809 | mood | 128 | int8-float16 |
+| goodreads | q4 | handwritten-hi | true | 0.0024509804 | 0.0052716051 | 0.15259804 | 0.12411765 | mood | 128 | int8-float16 |
+| goodreads | q4 | handwritten-ne | true | 0.0015015015 | 0.0019727783 | 0.14241546 | 0.085748792 | mood | 128 | int8-float16 |
+| goodreads | q4 | subject-en | true | 0.22493131 | 0.14773098 | 0.3187037 | 0.47619756 | mood | 128 | int8-float16 |
+| goodreads | q4 | subject-hi | true | 0.0012121212 | 0 | 0.037582762 | 0.040532145 | mood | 128 | int8-float16 |
+| goodreads | q4 | subject-ne | true | 0.0021052632 | 0 | 0.033406433 | 0.014561404 | mood | 128 | int8-float16 |
+| goodreads | t1 | handwritten-en | true | 0.24865309 | 0.2343812 | 0.25036109 | 0.31742809 | mood | 128 | int8-float16 |
+| goodreads | t1 | handwritten-hi | true | 0.0023529412 | 0.0020888241 | 0.15259804 | 0.12411765 | mood | 128 | int8-float16 |
+| goodreads | t1 | handwritten-ne | true | 0.00352657 | 0.0020197938 | 0.14241546 | 0.085748792 | mood | 128 | int8-float16 |
+| goodreads | t1 | subject-en | true | 0.31255558 | 0.21503828 | 0.3187037 | 0.47619756 | mood | 128 | int8-float16 |
+| goodreads | t1 | subject-hi | true | 0.0042424242 | 0.0061486728 | 0.037582762 | 0.040532145 | mood | 128 | int8-float16 |
+| goodreads | t1 | subject-ne | true | 0.0010526316 | 0 | 0.033406433 | 0.014561404 | mood | 128 | int8-float16 |
+| goodreads | teacher | handwritten-en | false | 0.10966083 | 0.11599678 | 0.10966083 | missing | finetuned | missing | missing |
+| goodreads | teacher | handwritten-en | false | 0.25036109 | 0.2365664 | 0.25036109 | 0.31742809 | mood | 128 | int8-float16 |
+| goodreads | teacher | handwritten-hi | false | 0.08877451 | 0.037209835 | 0.08877451 | missing | finetuned | missing | missing |
+| goodreads | teacher | handwritten-hi | false | 0.15259804 | 0.10920127 | 0.15259804 | 0.12411765 | mood | 128 | int8-float16 |
+| goodreads | teacher | handwritten-ne | false | 0.021111111 | 0.022795399 | 0.021111111 | missing | finetuned | missing | missing |
+| goodreads | teacher | handwritten-ne | false | 0.14241546 | 0.090595051 | 0.14241546 | 0.085748792 | mood | 128 | int8-float16 |
+| goodreads | teacher | subject-en | false | 0.13636362 | 0.088060575 | 0.13636362 | missing | finetuned | missing | missing |
+| goodreads | teacher | subject-en | false | 0.3187037 | 0.21906824 | 0.3187037 | 0.47619756 | mood | 128 | int8-float16 |
+| goodreads | teacher | subject-hi | false | 0.023373666 | 0.023208831 | 0.023373666 | missing | finetuned | missing | missing |
+| goodreads | teacher | subject-hi | false | 0.037582762 | 0.020483408 | 0.037582762 | 0.040532145 | mood | 128 | int8-float16 |
+| goodreads | teacher | subject-ne | false | 0.036666667 | 0.024982694 | 0.036666667 | missing | finetuned | missing | missing |
+| goodreads | teacher | subject-ne | false | 0.033406433 | 0.013175035 | 0.033406433 | 0.014561404 | mood | 128 | int8-float16 |
+| open | q1-40k | handwritten-en | true | 0.0331079 | 0.024313756 | 0.082739656 | missing | finetuned | missing | missing |
+| open | q1-40k | handwritten-en | true | 0.17094477 | 0.17071059 | 0.32897173 | missing | mood | 0 | missing |
+| open | q1-40k | handwritten-en | true | 0.13082523 | 0.12027175 | 0.25515566 | 0.32209964 | mood | 128 | int8-float16 |
+| open | q1-40k | handwritten-en | true | 0.13282111 | 0.12097599 | 0.26811862 | 0.32897173 | mood | 128 | missing |
+| open | q1-40k | handwritten-en | true | 0.16436241 | 0.15335706 | 0.29909239 | 0.32897173 | mood | 256 | missing |
+| open | q1-40k | handwritten-hi | true | 0.0015898251 | 0 | 0.086928105 | missing | finetuned | missing | missing |
+| open | q1-40k | handwritten-hi | true | 0.0034602076 | 0.0023726446 | 0.12737793 | missing | mood | 0 | missing |
+| open | q1-40k | handwritten-hi | true | 0 | 0 | 0.15300269 | 0.12482891 | mood | 128 | int8-float16 |
+| open | q1-40k | handwritten-hi | true | 0.0069204152 | 0.0063764418 | 0.16319108 | 0.12737793 | mood | 128 | missing |
+| open | q1-40k | handwritten-hi | true | 0.0034602076 | 0.0021821613 | 0.13560938 | 0.12737793 | mood | 256 | missing |
+| open | q1-40k | handwritten-ne | true | 0.0015898251 | 0 | 0.014117647 | missing | finetuned | missing | missing |
+| open | q1-40k | handwritten-ne | true | 0 | 0 | 0.1495098 | missing | mood | 0 | missing |
+| open | q1-40k | handwritten-ne | true | 0 | 0 | 0.15068627 | 0.090686275 | mood | 128 | int8-float16 |
+| open | q1-40k | handwritten-ne | true | 0.0011764706 | 0.0021945147 | 0.2095098 | 0.1495098 | mood | 128 | missing |
+| open | q1-40k | handwritten-ne | true | 0 | 0 | 0.12833333 | 0.1495098 | mood | 256 | missing |
+| open | q1-40k | subject-en | true | 0.089106921 | 0.063172907 | 0.1482509 | missing | finetuned | missing | missing |
+| open | q1-40k | subject-en | true | 0.27853456 | 0.19965496 | 0.48463787 | missing | mood | 0 | missing |
+| open | q1-40k | subject-en | true | 0.1783459 | 0.12322114 | 0.32346309 | 0.47955986 | mood | 128 | int8-float16 |
+| open | q1-40k | subject-en | true | 0.18286249 | 0.12651723 | 0.3299822 | 0.48463787 | mood | 128 | missing |
+| open | q1-40k | subject-en | true | 0.24343081 | 0.17356829 | 0.42637629 | 0.48463787 | mood | 256 | missing |
+| open | q1-40k | subject-hi | true | 0.00068181818 | 0.00056525379 | 0.011837422 | missing | finetuned | missing | missing |
+| open | q1-40k | subject-hi | true | 0.0018939394 | 0.003517349 | 0.045016764 | missing | mood | 0 | missing |
+| open | q1-40k | subject-hi | true | 0.00090909091 | 0.0022028979 | 0.037307279 | 0.040256663 | mood | 128 | int8-float16 |
+| open | q1-40k | subject-hi | true | 0.0015909091 | 0.0024412881 | 0.041256062 | 0.045016764 | mood | 128 | missing |
+| open | q1-40k | subject-hi | true | 0.0018939394 | 0.0029405272 | 0.043565059 | 0.045016764 | mood | 256 | missing |
+| open | q1-40k | subject-ne | true | 0.0013157895 | 0 | 0.0097660819 | missing | finetuned | missing | missing |
+| open | q1-40k | subject-ne | true | 0 | 0 | 0.025394737 | missing | mood | 0 | missing |
+| open | q1-40k | subject-ne | true | 0 | 0 | 0.033406433 | 0.014561404 | mood | 128 | int8-float16 |
+| open | q1-40k | subject-ne | true | 0 | 0 | 0.043830409 | 0.025394737 | mood | 128 | missing |
+| open | q1-40k | subject-ne | true | 0 | 0 | 0.04372807 | 0.025394737 | mood | 256 | missing |
+| open | q2 | handwritten-en | false | 0.17683042 | 0.17762461 | 0.32897173 | missing | finetuned | missing | missing |
+| open | q2 | handwritten-hi | false | 0.010380623 | 0.0025050166 | 0.12737793 | missing | finetuned | missing | missing |
+| open | q2 | handwritten-ne | false | 0 | 0 | 0.1495098 | missing | finetuned | missing | missing |
+| open | q2 | subject-en | false | 0.29193094 | 0.20722558 | 0.48463787 | missing | finetuned | missing | missing |
+| open | q2 | subject-hi | false | 0.0021969697 | 0.0027230648 | 0.045016764 | missing | finetuned | missing | missing |
+| open | q2 | subject-ne | false | 0 | 0 | 0.025394737 | missing | finetuned | missing | missing |
+| open | q3 | handwritten-en | false | 0.099710331 | 0.11160436 | 0.25515566 | 0.32209964 | mood | 128 | int8-float16 |
+| open | q3 | handwritten-hi | false | 0 | 0 | 0.15300269 | 0.12482891 | mood | 128 | int8-float16 |
+| open | q3 | handwritten-ne | false | 0 | 0 | 0.15068627 | 0.090686275 | mood | 128 | int8-float16 |
+| open | q3 | subject-en | false | 0.21921527 | 0.14803517 | 0.32346309 | 0.47955986 | mood | 128 | int8-float16 |
+| open | q3 | subject-hi | false | 0.0015151515 | 0.0013578377 | 0.037307279 | 0.040256663 | mood | 128 | int8-float16 |
+| open | q3 | subject-ne | false | 0 | 0 | 0.033406433 | 0.014561404 | mood | 128 | int8-float16 |
+| open | q4 | handwritten-en | true | 0.13638377 | 0.13388256 | 0.25515566 | 0.32209964 | mood | 128 | int8-float16 |
+| open | q4 | handwritten-hi | true | 0 | 0 | 0.15300269 | 0.12482891 | mood | 128 | int8-float16 |
+| open | q4 | handwritten-ne | true | 0.0023529412 | 0.0021945147 | 0.15068627 | 0.090686275 | mood | 128 | int8-float16 |
+| open | q4 | subject-en | true | 0.2220363 | 0.14841027 | 0.32346309 | 0.47955986 | mood | 128 | int8-float16 |
+| open | q4 | subject-hi | true | 0.0015151515 | 0.0034086972 | 0.037307279 | 0.040256663 | mood | 128 | int8-float16 |
+| open | q4 | subject-ne | true | 0.0021052632 | 0.0017020153 | 0.033406433 | 0.014561404 | mood | 128 | int8-float16 |
+| open | t1 | handwritten-en | true | 0.25340578 | 0.23949477 | 0.25515566 | 0.32209964 | mood | 128 | int8-float16 |
+| open | t1 | handwritten-hi | true | 0.0023529412 | 0.0020888241 | 0.15300269 | 0.12482891 | mood | 128 | int8-float16 |
+| open | t1 | handwritten-ne | true | 0.003627451 | 0.0021386052 | 0.15068627 | 0.090686275 | mood | 128 | int8-float16 |
+| open | t1 | subject-en | true | 0.31573721 | 0.22247632 | 0.32346309 | 0.47955986 | mood | 128 | int8-float16 |
+| open | t1 | subject-hi | true | 0.0042424242 | 0.0061486728 | 0.037307279 | 0.040256663 | mood | 128 | int8-float16 |
+| open | t1 | subject-ne | true | 0.0010526316 | 0 | 0.033406433 | 0.014561404 | mood | 128 | int8-float16 |
+| open | teacher | handwritten-en | false | 0.082739656 | 0.089355925 | 0.082739656 | missing | finetuned | missing | missing |
+| open | teacher | handwritten-en | false | 0.32897173 | 0.30893662 | 0.32897173 | missing | mood | 0 | missing |
+| open | teacher | handwritten-en | false | 0.25515566 | 0.24170892 | 0.25515566 | 0.32209964 | mood | 128 | int8-float16 |
+| open | teacher | handwritten-en | false | 0.26811862 | 0.24350527 | 0.26811862 | 0.32897173 | mood | 128 | missing |
+| open | teacher | handwritten-en | false | 0.29909239 | 0.28635855 | 0.29909239 | 0.32897173 | mood | 256 | missing |
+| open | teacher | handwritten-hi | false | 0.086928105 | 0.017564795 | 0.086928105 | missing | finetuned | missing | missing |
+| open | teacher | handwritten-hi | false | 0.12737793 | 0.12524352 | 0.12737793 | missing | mood | 0 | missing |
+| open | teacher | handwritten-hi | false | 0.15300269 | 0.10641617 | 0.15300269 | 0.12482891 | mood | 128 | int8-float16 |
+| open | teacher | handwritten-hi | false | 0.16319108 | 0.11946635 | 0.16319108 | 0.12737793 | mood | 128 | missing |
+| open | teacher | handwritten-hi | false | 0.13560938 | 0.081382507 | 0.13560938 | 0.12737793 | mood | 256 | missing |
+| open | teacher | handwritten-ne | false | 0.014117647 | 0.010291273 | 0.014117647 | missing | finetuned | missing | missing |
+| open | teacher | handwritten-ne | false | 0.1495098 | 0.11105948 | 0.1495098 | missing | mood | 0 | missing |
+| open | teacher | handwritten-ne | false | 0.15068627 | 0.095924172 | 0.15068627 | 0.090686275 | mood | 128 | int8-float16 |
+| open | teacher | handwritten-ne | false | 0.2095098 | 0.12159125 | 0.2095098 | 0.1495098 | mood | 128 | missing |
+| open | teacher | handwritten-ne | false | 0.12833333 | 0.11900589 | 0.12833333 | 0.1495098 | mood | 256 | missing |
+| open | teacher | subject-en | false | 0.1482509 | 0.10319481 | 0.1482509 | missing | finetuned | missing | missing |
+| open | teacher | subject-en | false | 0.48463787 | 0.37100405 | 0.48463787 | missing | mood | 0 | missing |
+| open | teacher | subject-en | false | 0.32346309 | 0.22744282 | 0.32346309 | 0.47955986 | mood | 128 | int8-float16 |
+| open | teacher | subject-en | false | 0.3299822 | 0.23361281 | 0.3299822 | 0.48463787 | mood | 128 | missing |
+| open | teacher | subject-en | false | 0.42637629 | 0.32291224 | 0.42637629 | 0.48463787 | mood | 256 | missing |
+| open | teacher | subject-hi | false | 0.011837422 | 0.0077279888 | 0.011837422 | missing | finetuned | missing | missing |
+| open | teacher | subject-hi | false | 0.045016764 | 0.025738077 | 0.045016764 | missing | mood | 0 | missing |
+| open | teacher | subject-hi | false | 0.037307279 | 0.020353033 | 0.037307279 | 0.040256663 | mood | 128 | int8-float16 |
+| open | teacher | subject-hi | false | 0.041256062 | 0.023674808 | 0.041256062 | 0.045016764 | mood | 128 | missing |
+| open | teacher | subject-hi | false | 0.043565059 | 0.021506398 | 0.043565059 | 0.045016764 | mood | 256 | missing |
+| open | teacher | subject-ne | false | 0.0097660819 | 0.0083384438 | 0.0097660819 | missing | finetuned | missing | missing |
+| open | teacher | subject-ne | false | 0.025394737 | 0.0077619988 | 0.025394737 | missing | mood | 0 | missing |
+| open | teacher | subject-ne | false | 0.033406433 | 0.013175035 | 0.033406433 | 0.014561404 | mood | 128 | int8-float16 |
+| open | teacher | subject-ne | false | 0.043830409 | 0.023425371 | 0.043830409 | 0.025394737 | mood | 128 | missing |
+| open | teacher | subject-ne | false | 0.04372807 | 0.011275953 | 0.04372807 | 0.025394737 | mood | 256 | missing |
+
+## Incomplete query records
+
+| Run id | Model | Missing fields |
+| --- | --- | --- |
+| query-open-q1-40k-20261217T2311-5035340 | q1-40k | track, queries |
+| query-goodreads-q1-40k-20261218T0039-4db28a7 | q1-40k | track, queries |
+| query-open-q1-40k-20261218T0115-5035340 | q1-40k | track, queries |
+| query-open-q1-40k-20261218T0116-269df00 | q1-40k | track |
+| query-open-teacher-20261218T0116-269df00 | teacher | track |
+| query-open-q1-40k-20261218T0116-486d655 | q1-40k | track |
+| query-open-teacher-20261218T0116-486d655 | teacher | track |
+| query-open-q1-40k-20261218T0116-e067530 | q1-40k | track |
+| query-open-teacher-20261218T0116-e067530 | teacher | track |
+| query-open-q1-40k-20261218T0116-9605956 | q1-40k | track |
+| query-open-teacher-20261218T0116-9605956 | teacher | track |
+| query-open-q1-40k-20261218T0116-2249c75 | q1-40k | track |
+| query-open-teacher-20261218T0116-2249c75 | teacher | track |
+| query-open-q1-40k-20261218T0116-987b609 | q1-40k | track |
+| query-open-teacher-20261218T0116-987b609 | teacher | track |
+| query-goodreads-q1-40k-20261218T0116-4db28a7 | q1-40k | track, queries |
+| query-goodreads-q1-40k-20261218T0125-4db28a7 | q1-40k | track, queries |
+| query-goodreads-q1-40k-20261218T0136-4db28a7 | q1-40k | track, queries |
+| query-goodreads-q1-40k-20261218T0155-4db28a7 | q1-40k | track, queries |
+| query-goodreads-q1-40k-20261218T0156-37869b4 | q1-40k | track |
+| query-goodreads-teacher-20261218T0156-37869b4 | teacher | track |
+| query-goodreads-q1-40k-20261218T0156-27d4916 | q1-40k | track |
+| query-goodreads-teacher-20261218T0156-27d4916 | teacher | track |
+| query-goodreads-q1-40k-20261218T0156-cb547aa | q1-40k | track |
+| query-goodreads-teacher-20261218T0156-cb547aa | teacher | track |
+| query-goodreads-q1-40k-20261218T0156-502f6e0 | q1-40k | track |
+| query-goodreads-teacher-20261218T0156-502f6e0 | teacher | track |
+| query-goodreads-q1-40k-20261218T0156-44e7ed1 | q1-40k | track |
+| query-goodreads-teacher-20261218T0156-44e7ed1 | teacher | track |
+| query-goodreads-q1-40k-20261218T0156-8a93422 | q1-40k | track |
+| query-goodreads-teacher-20261218T0156-8a93422 | teacher | track |
+| query-open-q1-40k-20261218T0158-5035340 | q1-40k | track, queries |
+| query-open-q1-40k-20261218T0159-269df00 | q1-40k | track |
+| query-open-teacher-20261218T0159-269df00 | teacher | track |
+| query-open-q1-40k-20261218T0159-486d655 | q1-40k | track |
+| query-open-teacher-20261218T0159-486d655 | teacher | track |
+| query-open-q1-40k-20261218T0159-e067530 | q1-40k | track |
+| query-open-teacher-20261218T0159-e067530 | teacher | track |
+| query-open-q1-40k-20261218T0159-9605956 | q1-40k | track |
+| query-open-teacher-20261218T0159-9605956 | teacher | track |
+| query-open-q1-40k-20261218T0159-2249c75 | q1-40k | track |
+| query-open-teacher-20261218T0159-2249c75 | teacher | track |
+| query-open-q1-40k-20261218T0159-987b609 | q1-40k | track |
+| query-open-teacher-20261218T0159-987b609 | teacher | track |
+| query-open-q1-40k-20261218T0353-eb11f71 | q1-40k | queries |
+| query-open-q1-40k-20261218T0405-eb11f71 | q1-40k | queries |
+| query-goodreads-q1-40k-20261218T0415-98ee395 | q1-40k | queries |
+| query-open-q2-20261218T0540-eb11f71 | q2 | queries |
+| query-open-q1-40k-20261218T0941-eb11f71 | q1-40k | queries |
+| query-goodreads-q1-40k-20261218T1126-98ee395 | q1-40k | queries |
+| query-open-q1-40k-20261218T1154-3cd4525 | q1-40k | queries |
+| query-open-q1-40k-20261218T1418-52a760f | q1-40k | queries |
+| query-open-q1-40k-20261218T1427-f0893a0 | q1-40k | queries |
+| query-open-q1-40k-20261218T1502-696f019 | q1-40k | queries |
+| query-open-q3-20261218T1523-696f019 | q3 | queries |
+| query-open-q4-20261218T1625-696f019 | q4 | queries |
+| query-goodreads-q4-20261218T1757-df565d2 | q4 | queries |
+| query-goodreads-t1-20261218T1913-4d3f3f0 | t1 | queries |
+| query-goodreads-t1-20261218T1937-b28212c | t1 | queries |
+| query-goodreads-t1-20261218T2001-3e2b539 | t1 | queries |
 
 ## Bandit
 
 | Track | Policy | Hit@5 | Hit@10 | Hit@20 |
 | --- | --- | --- | --- | --- |
-| goodreads | none | 0.2305 | 0.315 | 0.4135 |
-| goodreads | greedy | 0.234 | 0.3195 | 0.417 |
-| goodreads | thompson | 0.2305 | 0.3185 | 0.419 |
-| open | none | 0.2295 | 0.333 | 0.4595 |
-| open | greedy | 0.2295 | 0.3335 | 0.457 |
-| open | thompson | 0.231 | 0.3335 | 0.462 |
+| goodreads | none | 0.235 | 0.324 | 0.414 |
+| goodreads | greedy | 0.239 | 0.3275 | 0.4115 |
+| goodreads | thompson | 0.2355 | 0.3265 | 0.4135 |
+| open | none | 0.2375 | 0.337 | 0.4605 |
+| open | greedy | 0.2395 | 0.3385 | 0.4675 |
+| open | thompson | 0.242 | 0.347 | 0.467 |
 
 ## Site
 
 | Target | Measurements and limits | Result |
 | --- | --- | --- |
-| S1 | html_css_js_bytes 39578 (max 61440), font_bytes 25264 (max 81920), models_requests_before_interaction 0 (max 0) | PASS |
-| S2 | /.performance 83 (min 95), /.accessibility 100 (min 100), /.best-practices 100 (min 100), /.seo 100 (min 95), /book/.performance 84 (min 95), /book/.accessibility 100 (min 100), /book/.best-practices 100 (min 100), /book/.seo 100 (min 95), /map/.performance 71 (min 95), /map/.accessibility 100 (min 100), /map/.best-practices 100 (min 100), /map/.seo 100 (min 95), /how/.performance 100 (min 95), /how/.accessibility 100 (min 100), /how/.best-practices 100 (min 100), /how/.seo 100 (min 95) | FAIL |
-| S3a | warm_ms 1097.3 (max 2000), cold_ms 2132.7 (max 15000) | PASS |
-| S3b | warm_ms 1210.8 (max 3000), cold_ms 2566.7 (report only) | PASS |
-| S4 | vibe_ms 184.3 (max 300) | PASS |
+| S1 | html_css_js_bytes 54071 (max 61440), font_bytes 25318 (max 81920), models_requests_before_interaction 0 (max 0) | PASS |
+| S2 | /.performance 100 (min 95), /.accessibility 100 (min 100), /.best-practices 100 (min 100), /.seo 100 (min 95), /book/.performance 100 (min 95), /book/.accessibility 100 (min 100), /book/.best-practices 100 (min 100), /book/.seo 100 (min 95), /map/.performance 100 (min 95), /map/.accessibility 100 (min 100), /map/.best-practices 100 (min 100), /map/.seo 100 (min 95), /how/.performance 100 (min 95), /how/.accessibility 100 (min 100), /how/.best-practices 100 (min 100), /how/.seo 100 (min 95) | PASS |
+| S3a | warm_ms 999.3 (max 2000), cold_ms 1976.4 (max 15000) | PASS |
+| S3b | warm_ms 1145.1 (max 3000), cold_ms 2428.3 (report only) | PASS |
+| S4 | vibe_ms 180.3 (max 300) | PASS |
 | S5 | check-site true, problems [] (required true and [], max_file_bytes=26214399, max_model_part_bytes=20971520, max_files=15000, max_dist_bytes=300000000), forbidden keys [] (max 0), tracked model files 0 (max 0) | PASS |
-| S6 | third_party_hosts ["archive.org", "covers.openlibrary.org", "ia600502.us.archive.org", "ia600505.us.archive.org", "ia600703.us.archive.org", "ia601508.us.archive.org", "ia601601.us.archive.org", "ia800502.us.archive.org", "ia800505.us.archive.org", "ia800703.us.archive.org", "ia801508.us.archive.org", "ia801601.us.archive.org", "ia803200.us.archive.org", "ia903200.us.archive.org"] (allowed ["covers.openlibrary.org", "archive.org", "*.archive.org", "*.us.archive.org", "*.wikipedia.org"]), third_party_hosts_no_external ["covers.openlibrary.org"] (allowed []) | FAIL |
+| S6 | third_party_hosts ["archive.org", "covers.openlibrary.org", "ia600502.us.archive.org", "ia600505.us.archive.org", "ia600703.us.archive.org", "ia601601.us.archive.org", "ia800502.us.archive.org", "ia800505.us.archive.org", "ia800703.us.archive.org", "ia801601.us.archive.org", "ia803200.us.archive.org", "ia903200.us.archive.org"] (allowed ["covers.openlibrary.org", "archive.org", "*.archive.org", "*.us.archive.org", "*.wikipedia.org"]), third_party_hosts_no_external [] (allowed []) | PASS |
 | S7 | offline_ok true (required true) | PASS |
-| S8 | s8.ttfr_ms 2132.7 (required < 2849.8572), s8.first_load_bytes 437439 (required < 1142317), host 87be87ac659d / 87be87ac659d, day 2026-12-18 / 2026-12-18, script site/tests/measure.mjs / site/tests/measure.mjs | PASS |
+| S8 | s8.ttfr_ms ours 1976.4, reference 2767.3776 (required < 2767.3776), s8.first_load_bytes ours 310768, reference 1142318 (required < 1142318), host 87be87ac659d / 87be87ac659d, day 2026-12-19 / 2026-12-19, script site/tests/measure.mjs / site/tests/measure.mjs | PASS |
 
 ## Targets
 
-- M1 (open): FAIL ndcg@20 pustak-hybrid 0.078565717, rp3beta 0.076833597, paired difference 0.0017321199, 95% interval [-0.00025364101, 0.0037194029], required lower bound > 0, users 2606
+- M1 (open): FAIL ndcg@20 pustak-hybrid 0.081496766, sansa 0.083136622, paired difference -0.0016398565, 95% interval [-0.0058447333, 0.0024863955], required lower bound > 0, users 2606
 - M1 (goodreads): FAIL sasrec needs 3 seeds, found 0
-- M2 (open): PASS recall@50 textknn-finetuned 0.011657215, textknn-base 0.0040957782, paired difference 0.0075614367, 95% interval [0.00063011974, 0.015752993], required lower bound > 0, users 529
-- M2 (goodreads): PASS recall@50 textknn-finetuned 0.018232357, textknn-base 0.006822706, paired difference 0.011409651, 95% interval [0.0082142055, 0.014760598], required lower bound > 0, users 5191
-- M3 (open): PASS long-tail ratio 7.3154574 (min 2.0), relative loss 0.05604156 (max 0.25)
-- M3 (goodreads): PASS long-tail ratio 2.1615485 (min 2.0), relative loss 0.0409983 (max 0.25)
-- M4 (default): FAIL open q1-40k 0.27853456 / 0.48463787 = 0.5747272 (min 0.9), subject-ne 0, subject-hi 0.0018939394, handwritten-en 0.17094477, handwritten-ne 0, handwritten-hi 0.0034602076
-- M5 (open): PASS hit@10 thompson 0.3335 (required >= none 0.333)
-- M5 (goodreads): PASS hit@10 thompson 0.3185 (required >= none 0.315)
-- M6 (open): PASS 32 eval, 10 tune, expected split ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d
-- M6 (goodreads): PASS 24 eval, 8 tune, expected split 1953efa6616ab448147b36a8f4b5f0c62f3057f866a6efbca219b576bf27a1dd
-- S1: PASS html_css_js_bytes 39578 (max 61440), font_bytes 25264 (max 81920), models_requests_before_interaction 0 (max 0)
-- S2: FAIL /.performance 83 (min 95), /.accessibility 100 (min 100), /.best-practices 100 (min 100), /.seo 100 (min 95), /book/.performance 84 (min 95), /book/.accessibility 100 (min 100), /book/.best-practices 100 (min 100), /book/.seo 100 (min 95), /map/.performance 71 (min 95), /map/.accessibility 100 (min 100), /map/.best-practices 100 (min 100), /map/.seo 100 (min 95), /how/.performance 100 (min 95), /how/.accessibility 100 (min 100), /how/.best-practices 100 (min 100), /how/.seo 100 (min 95)
-- S3a: PASS warm_ms 1097.3 (max 2000), cold_ms 2132.7 (max 15000)
-- S3b: PASS warm_ms 1210.8 (max 3000), cold_ms 2566.7 (report only)
-- S4: PASS vibe_ms 184.3 (max 300)
+- M2 (open): PASS recall@50 textknn-finetuned 0.090075614, textknn-base 0.0072463768, paired difference 0.082829238, 95% interval [0.06071046, 0.10598693], required lower bound > 0, users 529
+- M2 (goodreads): PASS recall@50 textknn-finetuned 0.11881324, textknn-base 0.0076735375, paired difference 0.1111397, 95% interval [0.10268203, 0.11964298], required lower bound > 0, users 5191
+- M3 (open): PASS long-tail ratio 2.0080808 (min 2.0), relative loss 0.024288634 (max 0.25)
+- M3 (goodreads): PASS long-tail ratio 2.0223976 (min 2.0), relative loss 0.14873633 (max 0.25)
+- M4 (default): PASS open t1 0.31573721 / 0.32346309 = 0.97611511 (min 0.9), subject-ne 0.0010526316, subject-hi 0.0042424242, handwritten-en 0.25340578, handwritten-ne 0.003627451, handwritten-hi 0.0023529412
+- M5 (open): PASS hit@10 thompson 0.347 (required >= none 0.337)
+- M5 (goodreads): PASS hit@10 thompson 0.3265 (required >= none 0.324)
+- M6 (open): PASS 46 eval, 15 tune, expected split ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d
+- M6 (goodreads): PASS 36 eval, 13 tune, expected split 1953efa6616ab448147b36a8f4b5f0c62f3057f866a6efbca219b576bf27a1dd
+- S1: PASS html_css_js_bytes 54071 (max 61440), font_bytes 25318 (max 81920), models_requests_before_interaction 0 (max 0)
+- S2: PASS /.performance 100 (min 95), /.accessibility 100 (min 100), /.best-practices 100 (min 100), /.seo 100 (min 95), /book/.performance 100 (min 95), /book/.accessibility 100 (min 100), /book/.best-practices 100 (min 100), /book/.seo 100 (min 95), /map/.performance 100 (min 95), /map/.accessibility 100 (min 100), /map/.best-practices 100 (min 100), /map/.seo 100 (min 95), /how/.performance 100 (min 95), /how/.accessibility 100 (min 100), /how/.best-practices 100 (min 100), /how/.seo 100 (min 95)
+- S3a: PASS warm_ms 999.3 (max 2000), cold_ms 1976.4 (max 15000)
+- S3b: PASS warm_ms 1145.1 (max 3000), cold_ms 2428.3 (report only)
+- S4: PASS vibe_ms 180.3 (max 300)
 - S5: PASS check-site true, problems [] (required true and [], max_file_bytes=26214399, max_model_part_bytes=20971520, max_files=15000, max_dist_bytes=300000000), forbidden keys [] (max 0), tracked model files 0 (max 0)
-- S6: FAIL third_party_hosts ["archive.org", "covers.openlibrary.org", "ia600502.us.archive.org", "ia600505.us.archive.org", "ia600703.us.archive.org", "ia601508.us.archive.org", "ia601601.us.archive.org", "ia800502.us.archive.org", "ia800505.us.archive.org", "ia800703.us.archive.org", "ia801508.us.archive.org", "ia801601.us.archive.org", "ia803200.us.archive.org", "ia903200.us.archive.org"] (allowed ["covers.openlibrary.org", "archive.org", "*.archive.org", "*.us.archive.org", "*.wikipedia.org"]), third_party_hosts_no_external ["covers.openlibrary.org"] (allowed [])
+- S6: PASS third_party_hosts ["archive.org", "covers.openlibrary.org", "ia600502.us.archive.org", "ia600505.us.archive.org", "ia600703.us.archive.org", "ia601601.us.archive.org", "ia800502.us.archive.org", "ia800505.us.archive.org", "ia800703.us.archive.org", "ia801601.us.archive.org", "ia803200.us.archive.org", "ia903200.us.archive.org"] (allowed ["covers.openlibrary.org", "archive.org", "*.archive.org", "*.us.archive.org", "*.wikipedia.org"]), third_party_hosts_no_external [] (allowed [])
 - S7: PASS offline_ok true (required true)
-- S8: PASS s8.ttfr_ms 2132.7 (required < 2849.8572), s8.first_load_bytes 437439 (required < 1142317), host 87be87ac659d / 87be87ac659d, day 2026-12-18 / 2026-12-18, script site/tests/measure.mjs / site/tests/measure.mjs
+- S8: PASS s8.ttfr_ms ours 1976.4, reference 2767.3776 (required < 2767.3776), s8.first_load_bytes ours 310768, reference 1142318 (required < 1142318), host 87be87ac659d / 87be87ac659d, day 2026-12-19 / 2026-12-19, script site/tests/measure.mjs / site/tests/measure.mjs
 - R1: FAIL missing measurements/*_colab/*
 - R2: FAIL missing measurements/*_deploy-button/*
-- R3: PASS 12 files, 0 unsupported claims
+- R3: PASS 13 files, 0 unsupported claims
 
-NOT MET: M1, M4, S2, S6, R1, R2
+NOT MET: M1, R1, R2

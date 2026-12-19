@@ -1,0 +1,71 @@
+{
+  "kind": "encoder-tune-trial",
+  "track": "open",
+  "model": "textknn-finetuned",
+  "role": "candidate",
+  "config": {
+    "base": "granite",
+    "batch_size": 128,
+    "epochs": 2,
+    "hard_negatives": true,
+    "lr": 2e-05,
+    "max_pairs": 150000,
+    "max_pairs_per_user": 32,
+    "max_seq_length": 256,
+    "max_shared_readers": 2,
+    "number": 0,
+    "params": {
+      "epochs": 1,
+      "lr": 1e-05,
+      "max_pairs_per_user": 20,
+      "max_seq_length": 256
+    },
+    "part": "val",
+    "sampled_val_rows": 2586,
+    "seed": 20261217,
+    "space": {
+      "epochs": [
+        1,
+        2
+      ],
+      "lr": [
+        1e-05,
+        3e-05
+      ],
+      "max_seq_length": [
+        128,
+        256
+      ],
+      "pairs_per_user": [
+        20,
+        50
+      ]
+    },
+    "subsample": 10000,
+    "train_user_fraction": 1.0,
+    "trials": 4,
+    "users": "val-subsample"
+  },
+  "config_sha256": "b7acdc8acb64336982648d2de38d72dfb450e3a1e396c92b29216004c7e6b177",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "de160f3b6568",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": {
+    "training": 20261217,
+    "subsample": 20261217
+  },
+  "started": "2026-12-18T04:21:40.713055+00:00",
+  "metrics": {
+    "ndcg@20": 0.026017805565744984,
+    "cold_recall@50": 0.05555555570838798,
+    "val_users": 2586,
+    "cold_val_users": 585,
+    "pairs": 150000,
+    "seconds": 1794.6586590269999
+  },
+  "id": "encoder-tune-trial-open-textknn-finetuned-20261218T0421-b7acdc8",
+  "finished": "2026-12-18T04:51:35.375405+00:00",
+  "duration_s": 1794.66235
+}

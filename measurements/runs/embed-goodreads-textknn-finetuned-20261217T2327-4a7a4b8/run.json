@@ -1,0 +1,24 @@
+{
+  "kind": "embed",
+  "track": "goodreads",
+  "model": "textknn-finetuned",
+  "role": "candidate",
+  "config": {
+    "source": "encoder-goodreads"
+  },
+  "config_sha256": "4a7a4b8aafbd721ca596404807ec005e11936baa6c1017fc5a479b6a8f1c1590",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "f1083769d64d",
+  "data_versions": {},
+  "split_sha256": null,
+  "seeds": {},
+  "started": "2026-12-17T23:27:56.437642+00:00",
+  "metrics": {
+    "items": 100000,
+    "dimension": 384
+  },
+  "id": "embed-goodreads-textknn-finetuned-20261217T2327-4a7a4b8",
+  "finished": "2026-12-17T23:27:56.441397+00:00",
+  "duration_s": 0.003755
+}

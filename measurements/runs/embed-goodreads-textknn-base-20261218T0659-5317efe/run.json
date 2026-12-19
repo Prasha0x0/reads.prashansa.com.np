@@ -1,0 +1,24 @@
+{
+  "kind": "embed",
+  "track": "goodreads",
+  "model": "textknn-base",
+  "role": "baseline",
+  "config": {
+    "source": "ibm-granite/granite-embedding-97m-multilingual-r2"
+  },
+  "config_sha256": "5317efe8749f82f4736e9d891fc3df064e6aad8aa8be1a3ee91e0d2f99d0d050",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "de160f3b6568",
+  "data_versions": {},
+  "split_sha256": null,
+  "seeds": {},
+  "started": "2026-12-18T06:59:17.079822+00:00",
+  "metrics": {
+    "items": 100000,
+    "dimension": 384
+  },
+  "id": "embed-goodreads-textknn-base-20261218T0659-5317efe",
+  "finished": "2026-12-18T06:59:17.084326+00:00",
+  "duration_s": 0.004504
+}

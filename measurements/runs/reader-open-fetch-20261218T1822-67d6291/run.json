@@ -1,0 +1,24 @@
+{
+  "kind": "reader",
+  "track": "open",
+  "model": "fetch",
+  "role": "data",
+  "config": {
+    "schema": 1
+  },
+  "config_sha256": "67d6291b301412df4a6ca7808aeafac9d0587b06ece3c68e72bab0157cd9d52c",
+  "git_commit": "14013f1e941f196be0d8bbed9e4190b3c1a8ce29",
+  "git_dirty": true,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": null,
+  "seeds": {},
+  "started": "2026-12-18T18:22:58.617692+00:00",
+  "metrics": {
+    "input_sha256": "7f89b7dbdc479ca810115ec2acccb60a94cc9b4f3f043048bb1dd9b809c18a2e",
+    "repositories": 0
+  },
+  "id": "reader-open-fetch-20261218T1822-67d6291",
+  "finished": "2026-12-18T18:22:58.631197+00:00",
+  "duration_s": 0.013505
+}

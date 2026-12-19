@@ -1,0 +1,37 @@
+{
+  "kind": "slider",
+  "track": "goodreads",
+  "model": "pustak-hybrid",
+  "role": "candidate",
+  "config": {
+    "cf": "rp3beta",
+    "dim": 64,
+    "k_neigh": 50,
+    "min_weight": 2,
+    "part": "test",
+    "slider": "gems",
+    "value": 0.75,
+    "vectors": "finetuned",
+    "w_cf": 0.08712929970154071,
+    "w_gems": 0.25,
+    "w_pop": 0.416309922773969,
+    "w_txt": 0.02021839744032572,
+    "weights": "rating"
+  },
+  "config_sha256": "2fd7014747ab9dc47f06df515b4534a23826f5fcaa2c3a121e3228c6d2fcf41f",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "f1083769d64d",
+  "data_versions": {},
+  "split_sha256": "1953efa6616ab448147b36a8f4b5f0c62f3057f866a6efbca219b576bf27a1dd",
+  "seeds": {},
+  "started": "2026-12-18T00:15:40.516609+00:00",
+  "metrics": {
+    "ndcg@20": 0.09635832826239474,
+    "long_tail@50": 0.06714029927100652,
+    "ild@50": 0.7663710992921252
+  },
+  "id": "slider-goodreads-pustak-hybrid-20261218T0015-2fd7014",
+  "finished": "2026-12-18T00:15:40.520344+00:00",
+  "duration_s": 0.003735
+}

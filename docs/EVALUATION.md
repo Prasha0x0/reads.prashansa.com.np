@@ -99,6 +99,8 @@ From the repository root, run this command.
 uv run pustak scoreboard --check --report SCOREBOARD.md
 ```
 
+The repository stores every run record. It does not store `per_user.parquet` for `goodreads` runs, because those scores derive from the UCSD Goodreads data. The paired `goodreads` tests need those files from the build host or from a private backup. Without them, the `goodreads` M1 check reports missing evidence.
+
 Use `--runs DIR` to read another run directory. Use `--acceptance FILE` to read rules from another acceptance file. The repository rules are in [`config/acceptance.json`](../config/acceptance.json). Use `--report FILE` to choose where to write the scoreboard. Omit `--report` to print it.
 
 For each model, track, part, subset and seed, the tables use the latest finished evaluation. Each model row gives the seed count and run ids. The query table also distinguishes PCA width, vector content hash and quantisation. M4 reads the shared mood configuration from the latest successful site export. For each required query set, it uses the latest record on the evaluation track with the exported variant, mood vector source and hash, PCA width and quantisation. The record must identify the encoder as shipped. Missing export evidence or a missing matching measurement fails M4. The report lists incomplete query records separately with their run ids and missing fields.

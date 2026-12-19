@@ -1,0 +1,99 @@
+{
+  "kind": "tune",
+  "track": "open",
+  "model": "pustak-hybrid",
+  "role": "candidate",
+  "config": {
+    "fixed": {
+      "cf": "rp3beta",
+      "vectors": "finetuned"
+    },
+    "part": "val",
+    "sampled_val_rows": 2586,
+    "space": {
+      "dim": {
+        "choices": [
+          64,
+          128,
+          256,
+          384
+        ],
+        "type": "categorical"
+      },
+      "k_neigh": {
+        "choices": [
+          20,
+          30,
+          50
+        ],
+        "type": "categorical"
+      },
+      "min_weight": {
+        "choices": [
+          2,
+          3,
+          4
+        ],
+        "type": "categorical"
+      },
+      "w_cf": {
+        "high": 1.0,
+        "low": 0.0,
+        "type": "float"
+      },
+      "w_pop": {
+        "high": 0.5,
+        "low": 0.0,
+        "type": "float"
+      },
+      "w_txt": {
+        "high": 1.0,
+        "low": 0.0,
+        "type": "float"
+      },
+      "weights": {
+        "choices": [
+          "rating",
+          "binary"
+        ],
+        "type": "categorical"
+      }
+    },
+    "subsample": 10000,
+    "train_user_fraction": 1.0,
+    "trials": 30,
+    "users": "val-subsample"
+  },
+  "config_sha256": "3d53b900552f46faf8bc0c71530dce00b53c7f48928bdcf92f3aca77d822c310",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": {
+    "sampler": 0,
+    "subsample": 20261217
+  },
+  "started": "2026-12-17T23:04:00.356844+00:00",
+  "metrics": {
+    "best_ndcg@20": 0.07980226098839986,
+    "best_params": {
+      "w_cf": 0.10394863360766775,
+      "w_txt": 0.8430011886537244,
+      "w_pop": 0.331019623553779,
+      "k_neigh": 20,
+      "dim": 256,
+      "weights": "binary",
+      "min_weight": 2,
+      "vectors": "finetuned",
+      "cf": "rp3beta"
+    },
+    "trials_done": 30,
+    "trials_budget": 30,
+    "space_empty": false,
+    "search_seconds": 392.5057520849987
+  },
+  "id": "tune-open-pustak-hybrid-20261217T2304-3d53b90",
+  "finished": "2026-12-17T23:04:00.362504+00:00",
+  "duration_s": 0.00566
+}

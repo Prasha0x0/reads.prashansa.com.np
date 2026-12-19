@@ -1,48 +1,54 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 320" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 356" role="img" aria-labelledby="title desc">
   <title id="title">open / Test NDCG@20</title>
   <desc id="desc">Bars show mean NDCG@20. Whiskers show the 95% bootstrap interval over users.</desc>
   <style>:root{--paper:#faf9f6;--card:#fff;--ink:#242522;--muted:#595a53;--accent:#225e47;--on-accent:#fff;--line:#d7d6ce;--edge:#777970;--sage:#eeede7;--selection:#dfede2;--peach:#e4d8cf;--sky:#d8dfe3;}@media (prefers-color-scheme: dark){:root{--paper:#191b19;--card:#242824;--ink:#f4f2eb;--muted:#c1c3ba;--accent:#a9dfbf;--on-accent:#14271a;--line:#474a44;--edge:#999d92;--sage:#30332e;--selection:#304637;--peach:#483d36;--sky:#374148;}}svg{background:var(--paper)}text{font:14px Manrope,system-ui,sans-serif;fill:var(--ink)}.heading{font-size:18px;font-weight:700}.axis{stroke:var(--edge)}.series,.whisker{stroke:var(--accent);stroke-width:2;fill:none}.whisker{stroke:var(--ink)}.dot,.hybrid{fill:var(--accent)}.bar{fill:var(--edge)}</style>
   <text x="20" y="30" class="heading">open / Test NDCG@20</text>
-  <text x="20" y="69">pustak-hybrid</text>
-  <rect x="176" y="58" width="324.5533248860202" height="14" class="hybrid" />
-  <line x1="480.57246604443975" y1="65" x2="521.0" y2="65" class="whisker" />
-  <line x1="480.57246604443975" y1="56" x2="480.57246604443975" y2="74" class="whisker" />
+  <text x="20" y="69">sansa</text>
+  <rect x="176" y="58" width="325.3024709443702" height="14" class="bar" />
+  <line x1="482.82075586521387" y1="65" x2="521.0" y2="65" class="whisker" />
+  <line x1="482.82075586521387" y1="56" x2="482.82075586521387" y2="74" class="whisker" />
   <line x1="521.0" y1="56" x2="521.0" y2="74" class="whisker" />
-  <text x="550" y="69">0.0786  [0.0737, 0.0835]</text>
-  <text x="20" y="105">rp3beta</text>
-  <rect x="176" y="94" width="317.3979739136102" height="14" class="bar" />
-  <line x1="473.62382122446667" y1="101" x2="513.4775161745025" y2="101" class="whisker" />
-  <line x1="473.62382122446667" y1="92" x2="473.62382122446667" y2="110" class="whisker" />
-  <line x1="513.4775161745025" y1="92" x2="513.4775161745025" y2="110" class="whisker" />
-  <text x="550" y="105">0.0768  [0.0720, 0.0817]</text>
-  <text x="20" y="141">ials</text>
-  <rect x="176" y="130" width="309.3731213492026" height="14" class="bar" />
-  <line x1="466.11396220267125" y1="137" x2="505.35971162185945" y2="137" class="whisker" />
-  <line x1="466.11396220267125" y1="128" x2="466.11396220267125" y2="146" class="whisker" />
-  <line x1="505.35971162185945" y1="128" x2="505.35971162185945" y2="146" class="whisker" />
-  <text x="550" y="141">0.0749  [0.0702, 0.0797]</text>
-  <text x="20" y="177">itemknn</text>
-  <rect x="176" y="166" width="303.9622350186399" height="14" class="bar" />
-  <line x1="459.90891776396074" y1="173" x2="500.70921011772907" y2="173" class="whisker" />
-  <line x1="459.90891776396074" y1="164" x2="459.90891776396074" y2="182" class="whisker" />
-  <line x1="500.70921011772907" y1="164" x2="500.70921011772907" y2="182" class="whisker" />
-  <text x="550" y="177">0.0736  [0.0687, 0.0786]</text>
-  <text x="20" y="213">toppop</text>
-  <rect x="176" y="202" width="153.5972697002976" height="14" class="bar" />
-  <line x1="313.95748208885857" y1="209" x2="345.42580531964745" y2="209" class="whisker" />
-  <line x1="313.95748208885857" y1="200" x2="313.95748208885857" y2="218" class="whisker" />
-  <line x1="345.42580531964745" y1="200" x2="345.42580531964745" y2="218" class="whisker" />
-  <text x="550" y="213">0.0372  [0.0334, 0.0410]</text>
-  <text x="20" y="249">textknn-finetuned</text>
-  <rect x="176" y="238" width="49.88988783223618" height="14" class="bar" />
-  <line x1="218.69100794762164" y1="245" x2="233.4613187923145" y2="245" class="whisker" />
-  <line x1="218.69100794762164" y1="236" x2="218.69100794762164" y2="254" class="whisker" />
-  <line x1="233.4613187923145" y1="236" x2="233.4613187923145" y2="254" class="whisker" />
-  <text x="550" y="249">0.0121  [0.0103, 0.0139]</text>
-  <text x="20" y="285">textknn-base</text>
-  <rect x="176" y="274" width="18.10321921605133" height="14" class="bar" />
-  <line x1="190.2364434341576" y1="281" x2="198.39605814456436" y2="281" class="whisker" />
-  <line x1="190.2364434341576" y1="272" x2="190.2364434341576" y2="290" class="whisker" />
-  <line x1="198.39605814456436" y1="272" x2="198.39605814456436" y2="290" class="whisker" />
-  <text x="550" y="285">0.0044  [0.0034, 0.0054]</text>
+  <text x="550" y="69">0.0831  [0.0784, 0.0882]</text>
+  <text x="20" y="105">pustak-hybrid</text>
+  <rect x="176" y="94" width="318.8859320083932" height="14" class="hybrid" />
+  <line x1="475.4930265401391" y1="101" x2="514.8201541337844" y2="101" class="whisker" />
+  <line x1="475.4930265401391" y1="92" x2="475.4930265401391" y2="110" class="whisker" />
+  <line x1="514.8201541337844" y1="92" x2="514.8201541337844" y2="110" class="whisker" />
+  <text x="550" y="105">0.0815  [0.0765, 0.0866]</text>
+  <text x="20" y="141">rp3beta</text>
+  <rect x="176" y="130" width="300.6395768718522" height="14" class="bar" />
+  <line x1="457.9094859889104" y1="137" x2="495.6589329649639" y2="137" class="whisker" />
+  <line x1="457.9094859889104" y1="128" x2="457.9094859889104" y2="146" class="whisker" />
+  <line x1="495.6589329649639" y1="128" x2="495.6589329649639" y2="146" class="whisker" />
+  <text x="550" y="141">0.0768  [0.0720, 0.0817]</text>
+  <text x="20" y="177">ials</text>
+  <rect x="176" y="166" width="293.03843106214657" height="14" class="bar" />
+  <line x1="450.79614241320644" y1="173" x2="487.96974296875027" y2="173" class="whisker" />
+  <line x1="450.79614241320644" y1="164" x2="450.79614241320644" y2="182" class="whisker" />
+  <line x1="487.96974296875027" y1="164" x2="487.96974296875027" y2="182" class="whisker" />
+  <text x="550" y="177">0.0749  [0.0702, 0.0797]</text>
+  <text x="20" y="213">itemknn</text>
+  <rect x="176" y="202" width="287.9132358478733" height="14" class="bar" />
+  <line x1="444.91872009849214" y1="209" x2="483.5647847794954" y2="209" class="whisker" />
+  <line x1="444.91872009849214" y1="200" x2="444.91872009849214" y2="218" class="whisker" />
+  <line x1="483.5647847794954" y1="200" x2="483.5647847794954" y2="218" class="whisker" />
+  <text x="550" y="213">0.0736  [0.0687, 0.0786]</text>
+  <text x="20" y="249">toppop</text>
+  <rect x="176" y="238" width="145.48743837897928" height="14" class="bar" />
+  <line x1="306.6734209109647" y1="245" x2="336.480238088525" y2="245" class="whisker" />
+  <line x1="306.6734209109647" y1="236" x2="306.6734209109647" y2="254" class="whisker" />
+  <line x1="336.480238088525" y1="236" x2="336.480238088525" y2="254" class="whisker" />
+  <text x="550" y="249">0.0372  [0.0334, 0.0410]</text>
+  <text x="20" y="285">textknn-finetuned</text>
+  <rect x="176" y="274" width="116.63855439146472" height="14" class="bar" />
+  <line x1="281.11598429099627" y1="281" x2="304.6757770780147" y2="281" class="whisker" />
+  <line x1="281.11598429099627" y1="272" x2="281.11598429099627" y2="290" class="whisker" />
+  <line x1="304.6757770780147" y1="272" x2="304.6757770780147" y2="290" class="whisker" />
+  <text x="550" y="285">0.0298  [0.0269, 0.0329]</text>
+  <text x="20" y="321">textknn-base</text>
+  <rect x="176" y="310" width="14.535766554555831" height="14" class="bar" />
+  <line x1="186.6904305013858" y1="317" x2="194.9767280489648" y2="317" class="whisker" />
+  <line x1="186.6904305013858" y1="308" x2="186.6904305013858" y2="326" class="whisker" />
+  <line x1="194.9767280489648" y1="308" x2="194.9767280489648" y2="326" class="whisker" />
+  <text x="550" y="321">0.0037  [0.0027, 0.0048]</text>
 </svg>

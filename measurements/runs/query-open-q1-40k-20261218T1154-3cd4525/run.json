@@ -1,0 +1,63 @@
+{
+  "kind": "query",
+  "track": "open",
+  "model": "q1-40k",
+  "role": "candidate",
+  "config": {
+    "pca_dims": 128,
+    "shipped": false,
+    "source": "encoder-mood",
+    "stage": "build",
+    "track": "open",
+    "vectors": "mood"
+  },
+  "config_sha256": "3cd4525186c267b067cd3d3d284fe3d0a6f9366eee8944a5e2ed7e33560c57e4",
+  "git_commit": "2b61df9d8ca4e7540e35bd4c9e39c86a7599f2f1",
+  "git_dirty": true,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": [
+    0
+  ],
+  "started": "2026-12-18T11:54:49.379069+00:00",
+  "metrics": {
+    "size_bytes": 18382053,
+    "file_bytes": {
+      "tokenizer": 2941842,
+      "emb": 15360000,
+      "scale": 80000,
+      "metadata": 211
+    },
+    "vocab": 40000,
+    "pca_variance_kept": 0.7132118248652388,
+    "forced_chars": 20721,
+    "forced_bytes": 255,
+    "devanagari_tokens": 105,
+    "aligned_teacher_cosine": 0.8598299035099881,
+    "pruned_teacher_cosine": 0.7764682099422456,
+    "packed_teacher_cosine": 0.7764564697327239,
+    "mean_cosine_vs_unpruned": 0.9037912295121697,
+    "raw_teacher_cosine": 0.7063357440815564,
+    "bytes_int8": 15360000,
+    "calibration_texts": 66335,
+    "check_texts": 1869,
+    "counts": {
+      "vocab": 40000,
+      "forced_chars": 20721,
+      "forced_bytes": 255,
+      "devanagari_tokens": 105,
+      "aligned_teacher_cosine": 0.8598299035099881,
+      "pruned_teacher_cosine": 0.7764682099422456,
+      "packed_teacher_cosine": 0.7764564697327239,
+      "mean_cosine_vs_unpruned": 0.9037912295121697,
+      "raw_teacher_cosine": 0.7063357440815564,
+      "bytes_int8": 15360000,
+      "calibration_texts": 66335,
+      "check_texts": 1869
+    }
+  },
+  "id": "query-open-q1-40k-20261218T1154-3cd4525",
+  "finished": "2026-12-18T11:54:49.386959+00:00",
+  "duration_s": 0.00789
+}

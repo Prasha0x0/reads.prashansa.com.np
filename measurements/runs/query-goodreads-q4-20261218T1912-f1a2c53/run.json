@@ -1,0 +1,59 @@
+{
+  "kind": "query",
+  "track": "goodreads",
+  "model": "q4",
+  "role": "candidate",
+  "config": {
+    "candidate_count": 100000,
+    "pca_dims": 128,
+    "quantization": "int8-float16",
+    "queries": "handwritten-hi",
+    "shipped": true,
+    "source": "encoder-mood",
+    "track": "goodreads",
+    "vector_sha256": "7873d1dbb52cf75546c1814bcfa6ad70e3e804a75cdf4e9b616b20d3a72486f6",
+    "vectors": "mood"
+  },
+  "config_sha256": "f1a2c533ed147c32c761d8005aa80e2734c2e846863622e0a9b9cec677f612ac",
+  "git_commit": "bd5e708c89b261d5221c6b000031f01fe6687903",
+  "git_dirty": true,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "1953efa6616ab448147b36a8f4b5f0c62f3057f866a6efbca219b576bf27a1dd",
+  "seeds": [
+    0
+  ],
+  "started": "2026-12-18T19:12:57.511030+00:00",
+  "metrics": {
+    "recall@20": 0.0029411764705882353,
+    "ndcg@20": 0.005271605129608439,
+    "recall@50": 0.0024509803921568627,
+    "ndcg@50": 0.0038656364365697417,
+    "teacher_recall@50": 0.15259803921568627,
+    "teacher_ndcg@20": 0.10920127306110604,
+    "overlap@50": 0.03058823529411765,
+    "teacher_top50_ndcg@20": 0.046628070137242364,
+    "n_queries": 17,
+    "n_unjudged": 3,
+    "recall@20_full": 0.00392156862745098,
+    "ndcg@20_full": 0.0024067186738031144,
+    "recall@50_full": 0.03333333333333333,
+    "ndcg@50_full": 0.009686906956161142,
+    "teacher_recall@50_full": 0.12411764705882355,
+    "teacher_ndcg@20_full": 0.11978451441031363,
+    "overlap@50_full": 0.010588235294117647,
+    "teacher_top50_ndcg@20_full": 0.012058214479868356,
+    "size_bytes": 18534790,
+    "file_bytes": {
+      "tokenizer": 3094579,
+      "emb": 15360000,
+      "scale": 80000,
+      "metadata": 211
+    },
+    "vocab": 40000,
+    "pca_variance_kept": 0.7132118248652388
+  },
+  "id": "query-goodreads-q4-20261218T1912-f1a2c53",
+  "finished": "2026-12-18T19:12:57.521035+00:00",
+  "duration_s": 0.010005
+}

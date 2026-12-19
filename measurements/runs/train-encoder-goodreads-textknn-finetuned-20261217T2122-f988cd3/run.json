@@ -1,0 +1,34 @@
+{
+  "kind": "train-encoder",
+  "track": "goodreads",
+  "model": "textknn-finetuned",
+  "role": "candidate",
+  "config": {
+    "base": "bekko",
+    "batch_size": 128,
+    "epochs": 1,
+    "hard_negatives": false,
+    "lr": 2e-05,
+    "max_pairs": 25000,
+    "max_pairs_per_user": 32,
+    "max_seq_length": 256,
+    "max_shared_readers": 2,
+    "seed": 20261217
+  },
+  "config_sha256": "f988cd30c4748f5f3505ca5048bf412b5c2a9986e634f2ebc6b5a3d8ca54982c",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "f1083769d64d",
+  "data_versions": {},
+  "split_sha256": "1953efa6616ab448147b36a8f4b5f0c62f3057f866a6efbca219b576bf27a1dd",
+  "seeds": {
+    "training": 20261217
+  },
+  "started": "2026-12-17T21:22:13.833984+00:00",
+  "metrics": {
+    "pairs": 25000
+  },
+  "id": "train-encoder-goodreads-textknn-finetuned-20261217T2122-f988cd3",
+  "finished": "2026-12-17T22:53:19.400992+00:00",
+  "duration_s": 5465.567008
+}

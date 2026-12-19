@@ -1,0 +1,47 @@
+{
+  "kind": "query",
+  "track": "open",
+  "model": "q2",
+  "role": "candidate",
+  "config": {
+    "candidate_count": 94756,
+    "queries": "subject-en",
+    "shipped": false,
+    "source": "encoder-open",
+    "track": "open",
+    "vectors": "finetuned"
+  },
+  "config_sha256": "3559ea6865b03e62e3e390e889528e26dcc0ee60218e231e35f248ee825bfed4",
+  "git_commit": "b30f9866f9f4bcb1911e4d209b93a4dbd253565f",
+  "git_dirty": true,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": [
+    0
+  ],
+  "started": "2026-12-18T05:42:08.476857+00:00",
+  "metrics": {
+    "recall@20": 0.2177878937013677,
+    "ndcg@20": 0.2072255796409681,
+    "recall@50": 0.29193094449635915,
+    "ndcg@50": 0.2354779536135273,
+    "teacher_recall@50": 0.4846378654811114,
+    "teacher_ndcg@20": 0.3710040490113621,
+    "overlap@50": 0.40904438642297686,
+    "teacher_top50_ndcg@20": 0.6002330346471957,
+    "n_queries": 1915,
+    "n_unjudged": 0,
+    "size_bytes": 16674554,
+    "file_bytes": {
+      "tokenizer": 1234338,
+      "emb": 15360000,
+      "scale": 80000,
+      "metadata": 216
+    },
+    "vocab": 40000
+  },
+  "id": "query-open-q2-20261218T0542-3559ea6",
+  "finished": "2026-12-18T05:42:08.529002+00:00",
+  "duration_s": 0.052145
+}

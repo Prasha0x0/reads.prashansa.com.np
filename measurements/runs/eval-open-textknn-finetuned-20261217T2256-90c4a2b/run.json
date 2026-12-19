@@ -1,0 +1,38 @@
+{
+  "kind": "eval",
+  "track": "open",
+  "model": "textknn-finetuned",
+  "role": "candidate",
+  "config": {
+    "neg_weight": 0.9742602725677412,
+    "part": "val",
+    "seed": 0,
+    "subset": "all",
+    "to_read_weight": 0.7492753050656036,
+    "tune_run": "tune-open-textknn-finetuned-20261217T2256-1bb8f6f"
+  },
+  "config_sha256": "90c4a2bd1490fb852ccce7ac98f8ac73b62b96e19ab1655d3e126c2a3a9b3af7",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": {},
+  "started": "2026-12-17T22:56:55.733095+00:00",
+  "metrics": {
+    "recall@20": 0.012466587083038211,
+    "recall@50": 0.019280661439864514,
+    "ndcg@20": 0.012807968236096865,
+    "ndcg@50": 0.014685648784462048,
+    "n_users": 2586,
+    "coverage@50": 0.06079,
+    "gini@50": 0.9886253064191802,
+    "avg_pop@50": 254.44677494199536,
+    "long_tail@50": 0.608708430007734,
+    "novelty@50": 12.31260815868959,
+    "ild@50": 0.6670132981737877
+  },
+  "id": "eval-open-textknn-finetuned-20261217T2256-90c4a2b",
+  "finished": "2026-12-17T22:56:55.746245+00:00",
+  "duration_s": 0.01315
+}

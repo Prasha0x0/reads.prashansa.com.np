@@ -1,0 +1,62 @@
+{
+  "kind": "m4-space",
+  "track": "open",
+  "model": "granite-ridge",
+  "role": "candidate",
+  "config": {
+    "base": "ibm-granite/granite-embedding-97m-multilingual-r2",
+    "base_calibration_length": 256,
+    "batch_size": 16,
+    "candidate_count": 94756,
+    "labels": null,
+    "ridge_grid": [
+      0.001,
+      0.01,
+      0.1,
+      1.0,
+      10.0,
+      100.0
+    ],
+    "sample_works": 16000,
+    "selection": "mean recall@50 over query sets with judged queries",
+    "teacher": "encoder-open",
+    "torch_threads": 8
+  },
+  "config_sha256": "17ebfc5f4ee36a730a20a418f959cbf1782535289dc0599709826a9fcd7cd928",
+  "git_commit": "b30f9866f9f4bcb1911e4d209b93a4dbd253565f",
+  "git_dirty": true,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": {
+    "calibration": 0,
+    "subject_queries": 0
+  },
+  "started": "2026-12-18T09:57:08.815152+00:00",
+  "metrics": {
+    "fits": {
+      "work": {
+        "texts": 16000,
+        "validation_texts": 1600,
+        "lambda": 0.01,
+        "validation_cosine": 0.9410151008889079
+      },
+      "short": {
+        "texts": 16000,
+        "validation_texts": 1600,
+        "lambda": 0.01,
+        "validation_cosine": 0.9716280437633396
+      }
+    },
+    "macro_recall_at_50": {
+      "teacher": 0.058939969114792594,
+      "base": 0.08616931845438018,
+      "work": 0.08701832452289143,
+      "short": 0.07372146896678519
+    },
+    "selected_map": "work"
+  },
+  "id": "m4-space-open-granite-ridge-20261218T0957-17ebfc5",
+  "finished": "2026-12-18T11:08:22.810088+00:00",
+  "duration_s": 4273.994936
+}

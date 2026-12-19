@@ -1,0 +1,34 @@
+{
+  "kind": "site",
+  "track": "site",
+  "model": "check-site",
+  "role": "measure",
+  "config": {
+    "dist": "/home/agent/reads/site/dist",
+    "models": "/home/agent/reads/site/public/models"
+  },
+  "config_sha256": "4448d068761597beeb3ccca1ca9e274fb74e8eac7c01ab1198991cf5a131b3d3",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "87be87ac659d",
+  "data_versions": {},
+  "split_sha256": null,
+  "seeds": {},
+  "started": "2026-12-18T03:38:28.263784+00:00",
+  "metrics": {
+    "s5.ok": false,
+    "s5.problems": [
+      "Missing content hash in /home/agent/reads/site/dist/models/goodreads/map.f428d5cb7c.png",
+      "Missing content hash in /home/agent/reads/site/dist/models/open/map.27fd471312.png",
+      "Missing content hash in /home/agent/reads/site/public/models/goodreads/map.f428d5cb7c.png",
+      "Missing content hash in /home/agent/reads/site/public/models/open/map.27fd471312.png",
+      "Cannot check the Git index: Command '['git', '-C', '/home/agent/reads/site', 'rev-parse', '--show-toplevel']' returned non-zero exit status 128."
+    ],
+    "s5.files": 330,
+    "s5.bytes": 233909187,
+    "s5.max_file_bytes": 15360032
+  },
+  "id": "site-site-check-site-20261218T0338-4448d06",
+  "finished": "2026-12-18T03:38:28.268720+00:00",
+  "duration_s": 0.004936
+}

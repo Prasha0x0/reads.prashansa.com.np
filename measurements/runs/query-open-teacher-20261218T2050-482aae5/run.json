@@ -1,0 +1,41 @@
+{
+  "kind": "query",
+  "track": "open",
+  "model": "teacher",
+  "role": "baseline",
+  "config": {
+    "candidate_count": 100000,
+    "pca_dims": 128,
+    "quantization": "int8-float16",
+    "queries": "subject-ne",
+    "shipped": false,
+    "source": "encoder-mood",
+    "t1_vocab": 80000,
+    "track": "open",
+    "vector_sha256": "7873d1dbb52cf75546c1814bcfa6ad70e3e804a75cdf4e9b616b20d3a72486f6",
+    "vectors": "mood"
+  },
+  "config_sha256": "482aae5c07e8ddca4e9ca4a41c334f6a796272ae42d780a78bf5920654d23b5f",
+  "git_commit": "4cce7465c8d86d44fb6861a194dfcd3643950c26",
+  "git_dirty": true,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "ab275a5e83f94ac7eaa11f30cdcebe660a52f68766131374135f41891c58482d",
+  "seeds": [
+    0
+  ],
+  "started": "2026-12-18T20:50:50.438613+00:00",
+  "metrics": {
+    "recall@50": 0.03340643274853801,
+    "ndcg@20": 0.013175034545696398,
+    "teacher_recall@50": 0.03340643274853801,
+    "teacher_recall@50_full": 0.01456140350877193,
+    "teacher_ndcg@20_full": 0.003962822560039383,
+    "n_queries": 19,
+    "n_unjudged": 0,
+    "size_bytes": 458269693
+  },
+  "id": "query-open-teacher-20261218T2050-482aae5",
+  "finished": "2026-12-18T20:50:50.445318+00:00",
+  "duration_s": 0.006705
+}

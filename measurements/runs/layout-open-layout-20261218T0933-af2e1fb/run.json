@@ -1,0 +1,33 @@
+{
+  "kind": "layout",
+  "track": "open",
+  "model": "layout",
+  "role": "measure",
+  "config": {
+    "chosen_method": "umap",
+    "methods": [
+      "umap",
+      "alt"
+    ],
+    "sample": 10000,
+    "vectors": "finetuned"
+  },
+  "config_sha256": "af2e1fb1d995a05a900f72c3a7e9ad0ae9dac3eea5e39fb4f1705a8a268d4d78",
+  "git_commit": "b30f9866f9f4bcb1911e4d209b93a4dbd253565f",
+  "git_dirty": true,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": null,
+  "seeds": {
+    "seed": 0
+  },
+  "started": "2026-12-18T09:33:01.160674+00:00",
+  "metrics": {
+    "umap.trustworthiness": 0.982069501601281,
+    "alt.trustworthiness": 0.8032458326661329,
+    "chosen_method": "umap"
+  },
+  "id": "layout-open-layout-20261218T0933-af2e1fb",
+  "finished": "2026-12-18T09:33:01.166351+00:00",
+  "duration_s": 0.005677
+}

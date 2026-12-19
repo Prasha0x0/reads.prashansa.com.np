@@ -8,46 +8,46 @@
   <text x="574" y="64">Step 20</text>
   <text x="20" y="92" class="heading">open</text>
   <text x="20" y="120">none</text>
-  <rect x="172" y="111" width="24.786" height="9" class="bar" />
-  <text x="288" y="120">0.2295</text>
-  <rect x="373" y="111" width="35.964" height="9" class="bar" />
-  <text x="489" y="120">0.3330</text>
-  <rect x="574" y="111" width="49.626000000000005" height="9" class="bar" />
-  <text x="690" y="120">0.4595</text>
+  <rect x="172" y="111" width="25.65" height="9" class="bar" />
+  <text x="288" y="120">0.2375</text>
+  <rect x="373" y="111" width="36.396" height="9" class="bar" />
+  <text x="489" y="120">0.3370</text>
+  <rect x="574" y="111" width="49.734" height="9" class="bar" />
+  <text x="690" y="120">0.4605</text>
   <text x="20" y="152">greedy</text>
-  <rect x="172" y="143" width="24.786" height="9" class="bar" />
-  <text x="288" y="152">0.2295</text>
-  <rect x="373" y="143" width="36.018" height="9" class="bar" />
-  <text x="489" y="152">0.3335</text>
-  <rect x="574" y="143" width="49.356" height="9" class="bar" />
-  <text x="690" y="152">0.4570</text>
+  <rect x="172" y="143" width="25.866" height="9" class="bar" />
+  <text x="288" y="152">0.2395</text>
+  <rect x="373" y="143" width="36.558" height="9" class="bar" />
+  <text x="489" y="152">0.3385</text>
+  <rect x="574" y="143" width="50.49" height="9" class="bar" />
+  <text x="690" y="152">0.4675</text>
   <text x="20" y="184">thompson</text>
-  <rect x="172" y="175" width="24.948" height="9" class="bar" />
-  <text x="288" y="184">0.2310</text>
-  <rect x="373" y="175" width="36.018" height="9" class="bar" />
-  <text x="489" y="184">0.3335</text>
-  <rect x="574" y="175" width="49.896" height="9" class="bar" />
-  <text x="690" y="184">0.4620</text>
+  <rect x="172" y="175" width="26.136" height="9" class="bar" />
+  <text x="288" y="184">0.2420</text>
+  <rect x="373" y="175" width="37.476" height="9" class="bar" />
+  <text x="489" y="184">0.3470</text>
+  <rect x="574" y="175" width="50.436" height="9" class="bar" />
+  <text x="690" y="184">0.4670</text>
   <text x="20" y="240" class="heading">goodreads</text>
   <text x="20" y="268">none</text>
-  <rect x="172" y="259" width="24.894000000000002" height="9" class="bar" />
-  <text x="288" y="268">0.2305</text>
-  <rect x="373" y="259" width="34.02" height="9" class="bar" />
-  <text x="489" y="268">0.3150</text>
-  <rect x="574" y="259" width="44.658" height="9" class="bar" />
-  <text x="690" y="268">0.4135</text>
+  <rect x="172" y="259" width="25.38" height="9" class="bar" />
+  <text x="288" y="268">0.2350</text>
+  <rect x="373" y="259" width="34.992000000000004" height="9" class="bar" />
+  <text x="489" y="268">0.3240</text>
+  <rect x="574" y="259" width="44.711999999999996" height="9" class="bar" />
+  <text x="690" y="268">0.4140</text>
   <text x="20" y="300">greedy</text>
-  <rect x="172" y="291" width="25.272000000000002" height="9" class="bar" />
-  <text x="288" y="300">0.2340</text>
-  <rect x="373" y="291" width="34.506" height="9" class="bar" />
-  <text x="489" y="300">0.3195</text>
-  <rect x="574" y="291" width="45.036" height="9" class="bar" />
-  <text x="690" y="300">0.4170</text>
+  <rect x="172" y="291" width="25.811999999999998" height="9" class="bar" />
+  <text x="288" y="300">0.2390</text>
+  <rect x="373" y="291" width="35.370000000000005" height="9" class="bar" />
+  <text x="489" y="300">0.3275</text>
+  <rect x="574" y="291" width="44.442" height="9" class="bar" />
+  <text x="690" y="300">0.4115</text>
   <text x="20" y="332">thompson</text>
-  <rect x="172" y="323" width="24.894000000000002" height="9" class="bar" />
-  <text x="288" y="332">0.2305</text>
-  <rect x="373" y="323" width="34.398" height="9" class="bar" />
-  <text x="489" y="332">0.3185</text>
-  <rect x="574" y="323" width="45.251999999999995" height="9" class="bar" />
-  <text x="690" y="332">0.4190</text>
+  <rect x="172" y="323" width="25.433999999999997" height="9" class="bar" />
+  <text x="288" y="332">0.2355</text>
+  <rect x="373" y="323" width="35.262" height="9" class="bar" />
+  <text x="489" y="332">0.3265</text>
+  <rect x="574" y="323" width="44.658" height="9" class="bar" />
+  <text x="690" y="332">0.4135</text>
 </svg>

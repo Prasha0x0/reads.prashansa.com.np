@@ -1,0 +1,47 @@
+{
+  "kind": "query",
+  "track": "goodreads",
+  "model": "q1-40k",
+  "role": "candidate",
+  "config": {
+    "source": "encoder-goodreads",
+    "stage": "build",
+    "vectors": "finetuned"
+  },
+  "config_sha256": "4db28a7498aafc0aadbe1e3b804417ec89fc91e4b303426753b118baf81a83de",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "f1083769d64d",
+  "data_versions": {},
+  "split_sha256": "1953efa6616ab448147b36a8f4b5f0c62f3057f866a6efbca219b576bf27a1dd",
+  "seeds": [
+    0
+  ],
+  "started": "2026-12-18T01:16:59.836946+00:00",
+  "metrics": {
+    "size_bytes": 17619904,
+    "file_bytes": {
+      "tokenizer": 2179688,
+      "emb": 15360000,
+      "scale": 80000,
+      "metadata": 216
+    },
+    "vocab": 40000,
+    "forced_chars": 20721,
+    "forced_bytes": 255,
+    "devanagari_tokens": 111,
+    "bytes_int8": 15360000,
+    "mean_cosine_vs_unpruned": 0.9826375131309032,
+    "counts": {
+      "vocab": 40000,
+      "forced_chars": 20721,
+      "forced_bytes": 255,
+      "devanagari_tokens": 111,
+      "bytes_int8": 15360000,
+      "mean_cosine_vs_unpruned": 0.9826375131309032
+    }
+  },
+  "id": "query-goodreads-q1-40k-20261218T0116-4db28a7",
+  "finished": "2026-12-18T01:16:59.841771+00:00",
+  "duration_s": 0.004825
+}

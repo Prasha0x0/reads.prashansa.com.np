@@ -1,0 +1,47 @@
+{
+  "kind": "query",
+  "track": "goodreads",
+  "model": "q1-40k",
+  "role": "candidate",
+  "config": {
+    "candidate_count": 94923,
+    "queries": "handwritten-hi",
+    "shipped": true,
+    "source": "encoder-goodreads",
+    "track": "goodreads",
+    "vectors": "finetuned"
+  },
+  "config_sha256": "43775483cd8c2a3ebf24e061c22de6729e1887439434cbe0f24de2035b7cf829",
+  "git_commit": null,
+  "git_dirty": null,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "1953efa6616ab448147b36a8f4b5f0c62f3057f866a6efbca219b576bf27a1dd",
+  "seeds": [
+    0
+  ],
+  "started": "2026-12-18T04:16:59.032689+00:00",
+  "metrics": {
+    "recall@20": 0.00392156862745098,
+    "ndcg@20": 0.0026359077561138003,
+    "recall@50": 0.00392156862745098,
+    "ndcg@50": 0.0026359077561138003,
+    "teacher_recall@50": 0.18632352941176472,
+    "teacher_ndcg@20": 0.11949699999439346,
+    "overlap@50": 0.008235294117647058,
+    "teacher_top50_ndcg@20": 0.004238642533253717,
+    "n_queries": 17,
+    "n_unjudged": 3,
+    "size_bytes": 18382058,
+    "file_bytes": {
+      "tokenizer": 2941842,
+      "emb": 15360000,
+      "scale": 80000,
+      "metadata": 216
+    },
+    "vocab": 40000
+  },
+  "id": "query-goodreads-q1-40k-20261218T0416-4377548",
+  "finished": "2026-12-18T04:16:59.038855+00:00",
+  "duration_s": 0.006166
+}

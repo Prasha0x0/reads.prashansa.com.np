@@ -1,0 +1,59 @@
+{
+  "kind": "query",
+  "track": "goodreads",
+  "model": "q4",
+  "role": "candidate",
+  "config": {
+    "candidate_count": 100000,
+    "pca_dims": 128,
+    "quantization": "int8-float16",
+    "queries": "subject-ne",
+    "shipped": false,
+    "source": "encoder-mood",
+    "track": "goodreads",
+    "vector_sha256": "7873d1dbb52cf75546c1814bcfa6ad70e3e804a75cdf4e9b616b20d3a72486f6",
+    "vectors": "mood"
+  },
+  "config_sha256": "b821ecc6a018c1fbe22cdb09dafa532a70c20ba1427db46b5c3da132b3b4a7e4",
+  "git_commit": "14013f1e941f196be0d8bbed9e4190b3c1a8ce29",
+  "git_dirty": true,
+  "host": "7a9acb691b87",
+  "data_versions": {},
+  "split_sha256": "1953efa6616ab448147b36a8f4b5f0c62f3057f866a6efbca219b576bf27a1dd",
+  "seeds": [
+    0
+  ],
+  "started": "2026-12-18T18:15:53.008040+00:00",
+  "metrics": {
+    "recall@20": 0.0,
+    "ndcg@20": 0.0,
+    "recall@50": 0.002105263157894737,
+    "ndcg@50": 0.0016261835322936076,
+    "teacher_recall@50": 0.03340643274853801,
+    "teacher_ndcg@20": 0.013175034545696398,
+    "overlap@50": 0.01368421052631579,
+    "teacher_top50_ndcg@20": 0.011920379592473235,
+    "n_queries": 19,
+    "n_unjudged": 0,
+    "recall@20_full": 0.0,
+    "ndcg@20_full": 0.0,
+    "recall@50_full": 0.0,
+    "ndcg@50_full": 0.0,
+    "teacher_recall@50_full": 0.01456140350877193,
+    "teacher_ndcg@20_full": 0.003962822560039383,
+    "overlap@50_full": 0.003157894736842105,
+    "teacher_top50_ndcg@20_full": 0.0017020153235957796,
+    "size_bytes": 18534790,
+    "file_bytes": {
+      "tokenizer": 3094579,
+      "emb": 15360000,
+      "scale": 80000,
+      "metadata": 211
+    },
+    "vocab": 40000,
+    "pca_variance_kept": 0.7132118248652388
+  },
+  "id": "query-goodreads-q4-20261218T1815-b821ecc",
+  "finished": "2026-12-18T18:15:53.305035+00:00",
+  "duration_s": 0.296995
+}
