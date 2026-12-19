@@ -20,13 +20,14 @@ export interface StaticEncoder {
 
 const tokenizers = new WeakMap<TokenizerDocument, Tokenizer>();
 
-export function tokenize(json: TokenizerDocument, text: string): number[] {
+function contentIds(json: TokenizerDocument, text: string, limit: number) {
   let tokenizer = tokenizers.get(json);
   if (!tokenizer) {
     tokenizer = new Tokenizer(json as ConstructorParameters<typeof Tokenizer>[0], {});
     tokenizers.set(json, tokenizer);
   }
   const { ids } = tokenizer.encode(text, { add_special_tokens: false });
+  if (ids.length > limit) return null;
   const model = json.model;
   let unknown = model.unk_id;
   if (unknown === undefined && typeof model.unk_token === 'string') {
@@ -40,8 +41,15 @@ export function tokenize(json: TokenizerDocument, text: string): number[] {
     .filter((id): id is number => id != null && id !== unknown);
 }
 
-export function encodeStatic(model: StaticEncoder, text: string): Float32Array {
-  const ids = tokenize(model.tokenizer, text);
+export function tokenize(json: TokenizerDocument, text: string): number[] {
+  return contentIds(json, text, Infinity)!;
+}
+
+export function encodeStatic(model: StaticEncoder, text: string): Float32Array<ArrayBuffer>;
+export function encodeStatic(model: StaticEncoder, text: string, limit: number): Float32Array<ArrayBuffer> | null;
+export function encodeStatic(model: StaticEncoder, text: string, limit = Infinity) {
+  const ids = contentIds(model.tokenizer, text, limit);
+  if (!ids) return null;
   const vector = new Float32Array(model.dim);
   for (const id of ids) {
     if (!Number.isInteger(id) || id < 0 || id >= model.scale.length) {

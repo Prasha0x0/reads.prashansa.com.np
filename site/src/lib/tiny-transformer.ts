@@ -23,6 +23,7 @@ export interface TransformerMeta {
 }
 
 type Floats = Float32Array;
+type Vector = Float32Array<ArrayBuffer>;
 
 interface Layer {
   attnNorm?: Floats;
@@ -35,7 +36,9 @@ interface Layer {
 
 export interface Transformer {
   dim: number;
-  encode(text: string): Float32Array<ArrayBuffer>;
+  encode(text: string): Vector;
+  /** A null entry means the text exceeds the content token limit. */
+  encodeBatch(texts: string[], maxContentTokens: number): (Vector | null)[];
 }
 
 function check(value: unknown, message: string): asserts value {
@@ -72,7 +75,7 @@ function normalizeRows(input: Floats, output: Floats, n: number, gain: Floats, e
   }
 }
 
-// Compute four token outputs per weight load. The tail also handles very short queries.
+// Four token rows share each weight load. Q, K and V use one stacked matrix.
 function linear(
   input: Floats, weights: Floats, output: Floats, n: number, cols: number, rows: number,
 ) {
@@ -96,7 +99,22 @@ function linear(
       output[y3 + r] = e;
     }
   }
-  for (; t < n; t++) {
+  if (t + 2 <= n) {
+    const x = t * cols, y = t * rows;
+    for (let r = 0; r < rows; r++) {
+      const base = r * cols;
+      let a = 0, b = 0;
+      for (let j = 0; j < cols; j++) {
+        const w = weights[base + j];
+        a += w * input[x + j];
+        b += w * input[x + cols + j];
+      }
+      output[y + r] = a;
+      output[y + rows + r] = b;
+    }
+    t += 2;
+  }
+  if (t < n) {
     const x = t * cols, y = t * rows;
     for (let r = 0; r < rows; r++) {
       const base = r * cols;
@@ -117,27 +135,32 @@ function gelu(x: number) {
 }
 
 function attend(
-  qkv: Floats, output: Floats, scores: Floats, n: number, heads: number, d: number,
-  cos: Floats, sin: Floats,
+  qkv: Floats, output: Floats, scores: Floats, first: number, end: number,
+  heads: number, d: number, cos: Floats, sin: Floats,
 ) {
   const width = d / heads, half = width / 2, stride = 3 * d;
-  for (let t = 0; t < n; t++) {
+  for (let t = first; t < end; t++) {
     const base = t * stride;
-    for (let start = base; start < base + 2 * d; start += width) {
+    const angle = (t - first) * half;
+    for (let head = 0; head < d; head += width) {
+      const q = base + head, k = q + d;
       for (let j = 0; j < half; j++) {
-        const a = qkv[start + j], b = qkv[start + j + half];
-        const c = cos[t * half + j], s = sin[t * half + j];
-        qkv[start + j] = a * c - b * s;
-        qkv[start + j + half] = b * c + a * s;
+        const c = cos[angle + j], s = sin[angle + j];
+        const qa = qkv[q + j], qb = qkv[q + j + half];
+        const ka = qkv[k + j], kb = qkv[k + j + half];
+        qkv[q + j] = qa * c - qb * s;
+        qkv[q + j + half] = qb * c + qa * s;
+        qkv[k + j] = ka * c - kb * s;
+        qkv[k + j + half] = kb * c + ka * s;
       }
     }
   }
   const factor = 1 / Math.sqrt(width);
-  for (let t = 0; t < n; t++) {
+  for (let t = first; t < end; t++) {
     for (let head = 0; head < d; head += width) {
       const q = t * stride + head;
       let largest = -Infinity;
-      for (let u = 0; u < n; u++) {
+      for (let u = first; u < end; u++) {
         const k = u * stride + d + head;
         let dot = 0;
         for (let j = 0; j < width; j++) dot += qkv[q + j] * qkv[k + j];
@@ -145,10 +168,10 @@ function attend(
         largest = Math.max(largest, scores[u]);
       }
       let total = 0;
-      for (let u = 0; u < n; u++) total += scores[u] = Math.exp(scores[u] - largest);
+      for (let u = first; u < end; u++) total += scores[u] = Math.exp(scores[u] - largest);
       for (let j = 0; j < width; j++) {
         let sum = 0;
-        for (let u = 0; u < n; u++) sum += scores[u] * qkv[u * stride + 2 * d + head + j];
+        for (let u = first; u < end; u++) sum += scores[u] * qkv[u * stride + 2 * d + head + j];
         output[t * d + head + j] = sum / total;
       }
     }
@@ -253,25 +276,39 @@ function encoder(
   const context = new Float32Array(max * d);
   const wide = new Float32Array(max * Math.max(3 * d, 2 * h));
   const scores = new Float32Array(max);
+  const ends = new Int32Array(max);
+  const destinations = new Int32Array(max);
 
-  function encode(text: string) {
+  function tokens(text: string) {
     const ids = tokenize(text);
     check(ids.length >= 2 && ids[0] === meta.cls_id && ids[ids.length - 1] === meta.sep_id,
       'Invalid T1 tokenizer boundaries');
-    const n = Math.min(ids.length, max);
-    for (let t = 0; t < n; t++) {
-      // Right truncation removes content before the final post-processor token.
-      const id = ids[t === n - 1 ? ids.length - 1 : t];
+    return ids;
+  }
+
+  function embed(ids: ArrayLike<number>, first: number, length: number) {
+    for (let t = 0; t < length; t++) {
+      const id = ids[t === length - 1 ? ids.length - 1 : t];
       check(Number.isInteger(id) && id >= 0 && id < meta.vocab, 'Token outside T1 embedding table');
-      const from = id * d, to = t * d;
+      const from = id * d, to = (first + t) * d;
       for (let j = 0; j < d; j++) x[to + j] = weights.embedding[from + j];
     }
+  }
+
+  function forward(count: number) {
+    const n = ends[count - 1];
     normalizeRows(x, x, n, weights.embeddingGain, eps);
     const size = n * d;
-    for (const layer of weights.layers) {
+    for (let i = 0; i < weights.layers.length; i++) {
+      const layer = weights.layers[i];
       if (layer.attnNorm) normalizeRows(x, work, n, layer.attnNorm, eps);
       linear(layer.attnNorm ? work : x, layer.qkv, wide, n, d, 3 * d);
-      attend(wide, context, scores, n, heads, d, cos, sin);
+      let first = 0;
+      for (let sequence = 0; sequence < count; sequence++) {
+        const end = ends[sequence];
+        attend(wide, context, scores, first, end, heads, d, cos, sin);
+        first = end;
+      }
       linear(context, layer.out, work, n, d, d);
       for (let j = 0; j < size; j++) x[j] += work[j];
       normalizeRows(x, work, n, layer.mlpNorm, eps);
@@ -285,20 +322,59 @@ function encoder(
       for (let j = 0; j < size; j++) x[j] += work[j];
     }
     normalizeRows(x, work, n, weights.finalGain, eps);
+  }
+
+  function pool(first: number, end: number) {
     const pooled = new Float32Array(d);
-    for (let t = 0; t < n; t++) {
+    for (let t = first; t < end; t++) {
       for (let j = 0; j < d; j++) pooled[j] += work[t * d + j];
     }
     let squared = 0;
     for (let j = 0; j < d; j++) {
-      pooled[j] /= n;
+      pooled[j] /= end - first;
       squared += pooled[j] * pooled[j];
     }
     const length = Math.max(1e-12, Math.sqrt(squared));
     for (let j = 0; j < d; j++) pooled[j] /= length;
     return pooled;
   }
-  return { dim: d, encode };
+
+  function encode(text: string) {
+    const ids = tokens(text);
+    const length = Math.min(ids.length, max);
+    embed(ids, 0, length);
+    ends[0] = length;
+    forward(1);
+    return pool(0, length);
+  }
+
+  function encodeBatch(texts: string[], maxContentTokens: number) {
+    const result = new Array<Vector | null>(texts.length).fill(null);
+    let used = 0, count = 0;
+    function flush() {
+      forward(count);
+      let first = 0;
+      for (let i = 0; i < count; i++) {
+        result[destinations[i]] = pool(first, ends[i]);
+        first = ends[i];
+      }
+      used = count = 0;
+    }
+    for (let i = 0; i < texts.length; i++) {
+      const ids = tokens(texts[i]);
+      if (ids.length - 2 > maxContentTokens) continue;
+      const length = Math.min(ids.length, max);
+      if (used + length > max) flush();
+      embed(ids, used, length);
+      used += length;
+      ends[count] = used;
+      destinations[count++] = i;
+    }
+    if (count) flush();
+    return result;
+  }
+
+  return { dim: d, encode, encodeBatch };
 }
 
 export async function loadTransformer(

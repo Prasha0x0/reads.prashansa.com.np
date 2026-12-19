@@ -9,8 +9,8 @@ const PAGE_SIZE = 12;
 
 /** The query Worker ranks the shared mood space itself. Older releases return a vector. */
 type Encoded =
-  | { type: 'vector'; vector: Float32Array }
-  | { type: 'picks'; picks: Pick[]; empty: boolean; built: string };
+  | { type: 'vector'; request: number; vector: Float32Array }
+  | { type: 'picks'; request: number; picks: Pick[]; empty: boolean; built: string };
 
 interface SubjectReply {
   type: 'matches';
@@ -64,11 +64,18 @@ export class PustakVibe extends HTMLElement {
       query === undefined ? '' : `Books for “${query}”`;
     home.toggleAttribute('data-mood-results', query !== undefined);
     home.querySelector<HTMLButtonElement>('[data-back]')!.hidden = query === undefined;
-    home.querySelector<HTMLElement>('[data-personal-picks]')!.hidden = query !== undefined;
+    home.querySelector<HTMLElement>('[data-personal-picks]')!.hidden = query === undefined;
+  }
+
+  private cancel() {
+    if (!this.run) return;
+    this.run.abort();
+    this.encoder?.postMessage({ type: 'cancel', request: this.request });
+    this.run = undefined;
   }
 
   private restore() {
-    this.run?.abort();
+    this.cancel();
     this.hidden = true;
     this.setHeading();
     this.clearResults();
@@ -96,13 +103,16 @@ export class PustakVibe extends HTMLElement {
     }
     list.append(page);
     this.querySelector<HTMLButtonElement>('[data-more]')!.hidden = list.childElementCount >= this.results.length;
+    if (start === 0) {
+      this.querySelector<HTMLElement>('[role=status]')!.textContent = 'Matched by meaning, not by title';
+    }
     const books = rows.map(({ id, subjects }) => ({ id, subjects: subjects.slice(0, 8) }));
     this.encoder?.postMessage({ type: 'subjects', request: this.request, books });
     return first;
   }
 
   private showMatches({ data }: MessageEvent<SubjectReply>) {
-    if (data.type !== 'matches' || data.request !== this.request || this.run?.signal.aborted) return;
+    if (data.type !== 'matches' || data.request !== this.request || !this.run) return;
     for (const { id, label } of data.matches) {
       const byline = this.querySelector(`article[data-id="${id}"] .pick-meta`);
       if (!byline) continue;
@@ -123,6 +133,7 @@ export class PustakVibe extends HTMLElement {
       this.encoder.addEventListener('message', event => this.showMatches(event));
     }
     const worker = this.encoder;
+    const request = this.request;
     return new Promise((resolve, reject) => {
       const listeners = new AbortController();
       const options = { signal: listeners.signal };
@@ -132,10 +143,14 @@ export class PustakVibe extends HTMLElement {
         this.encoder = undefined;
         reject(error);
       };
-      signal.addEventListener('abort', () => fail(signal.reason), options);
+      signal.addEventListener('abort', () => {
+        listeners.abort();
+        reject(signal.reason);
+      }, options);
       worker.addEventListener('message', ({ data }) => {
-        if (data?.type === 'error') fail(new Error(String(data.what)));
-        if (data?.type === 'vector' || data?.type === 'picks') {
+        if (data?.request !== request) return;
+        if (data.type === 'error') fail(new Error(String(data.what)));
+        if (data.type === 'vector' || data.type === 'picks') {
           listeners.abort();
           resolve(data);
         }
@@ -143,13 +158,13 @@ export class PustakVibe extends HTMLElement {
       const failed = () => fail(new Error('Mood search could not load. Try again.'));
       worker.addEventListener('error', failed, options);
       worker.addEventListener('messageerror', failed, options);
-      try { worker.postMessage({ type: 'encode', request: this.request, text, version, exclude, k: 20 }); }
+      try { worker.postMessage({ type: 'encode', request, text, version, exclude, k: 20 }); }
       catch (error) { fail(error); }
     });
   }
 
   async search(text: string) {
-    this.run?.abort();
+    this.cancel();
     this.run = new AbortController();
     this.request++;
     const { signal } = this.run;
@@ -196,7 +211,6 @@ export class PustakVibe extends HTMLElement {
       });
       this.reader = manifest.reader;
       this.appendPage();
-      status.textContent = 'Matched by meaning, not by title';
     } catch (error) {
       if (!signal.aborted) status.textContent = error instanceof Error ? error.message : 'Mood search failed. Try again.';
     }

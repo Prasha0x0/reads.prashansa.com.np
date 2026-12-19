@@ -296,7 +296,9 @@ async function visitBookAndMap(page, pick) {
   const { book, id } = pick ?? await firstPick(page);
   checkResponse(await page.goto(book, { waitUntil: 'networkidle' }));
   checkResponse(await page.goto('/map/'));
-  await page.waitForFunction(() => window.__pustakMap?.count > 0);
+  // The map shows a static preview first; the interactive map loads on this button.
+  await page.getByRole('button', { name: 'Explore the map', exact: true }).click();
+  await page.waitForFunction(() => window.__pustakMap?.count > 0, null, { timeout: 120_000 });
   await page.waitForLoadState('networkidle');
   return id;
 }

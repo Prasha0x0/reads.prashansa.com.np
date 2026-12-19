@@ -69,7 +69,11 @@ async function loadEncoder(group: FileRecord[] | undefined, prefix: string): Pro
     weights: weights as Float32Array<ArrayBuffer> | undefined,
     dim: meta.dim, normalize: meta.normalize,
   };
-  return { dim: meta.dim, encode: text => encodeStatic(model, text) as Float32Array<ArrayBuffer> };
+  return {
+    dim: meta.dim,
+    encode: text => encodeStatic(model, text),
+    encodeBatch: (texts, limit) => texts.map(text => encodeStatic(model, text, limit)),
+  };
 }
 
 async function loadMood(manifest: Manifest): Promise<MoodSearch> {
@@ -112,10 +116,10 @@ function load(manifest: Manifest, version: Version) {
   return current!.model;
 }
 
-interface SubjectVector { label: string; unit: Float32Array }
 interface SubjectBook { id: number; subjects: string[] }
 
-const subjectCaches = new WeakMap<Transformer, Map<number, SubjectVector[]>>();
+const subjectCaches = new WeakMap<Transformer, Map<string, Float32Array | null>>();
+let active: number | undefined;
 let query: { request: number; encoder: Transformer; unit: Float32Array } | undefined;
 
 function unitVector(vector: Float32Array) {
@@ -125,46 +129,73 @@ function unitVector(vector: Float32Array) {
   return norm ? vector.map(value => value / norm) : new Float32Array(vector.length);
 }
 
-function matchSubjects(request: number, books: SubjectBook[]) {
-  if (!query || request !== query.request) return;
+async function matchSubjects(request: number, books: SubjectBook[]) {
+  if (active !== request || query?.request !== request || !query) return;
   const { encoder, unit } = query;
   let cache = subjectCaches.get(encoder);
   if (!cache) subjectCaches.set(encoder, cache = new Map());
-  const matches: { id: number; label: string }[] = [];
-  for (const { id, subjects } of books.slice(0, 12)) {
-    let candidates = cache.get(id);
-    if (!candidates) {
-      candidates = [];
-      for (const subject of subjects.slice(0, 8)) {
-        const label = subjectLabel(subject);
-        if (label) candidates.push({ label, unit: unitVector(encoder.encode(subject)) });
-      }
-      if (cache.size >= 192) cache.delete(cache.keys().next().value!);
-      cache.set(id, candidates);
+  const page = books.slice(0, 12).map(({ id, subjects }) => ({
+    id,
+    candidates: subjects.slice(0, 8).map(text => ({ text, label: subjectLabel(text) }))
+      .filter(candidate => candidate.label),
+  }));
+
+  // Retain the whole page locally even if inserting a later batch evicts a cache entry.
+  const vectors = new Map<string, Float32Array | null>();
+  const missing = new Set<string>();
+  for (const { candidates } of page) {
+    for (const { text } of candidates) {
+      const cached = cache.get(text);
+      if (cached === undefined) missing.add(text);
+      else vectors.set(text, cached);
     }
+  }
+  const texts = [...missing];
+  for (let start = 0; start < texts.length; start += 4) {
+    if (start) {
+      // Let the worker receive a cancellation or the next query between batches.
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      if (active !== request) return;
+    }
+    const batch = texts.slice(start, start + 4);
+    const encoded = encoder.encodeBatch(batch, 8);
+    for (let i = 0; i < batch.length; i++) {
+      const raw = encoded[i];
+      const vector = raw && unitVector(raw);
+      vectors.set(batch[i], vector);
+      cache.set(batch[i], vector);
+      if (cache.size > 1536) cache.delete(cache.keys().next().value!);
+    }
+  }
+  const matches: { id: number; label: string }[] = [];
+  for (const { id, candidates } of page) {
     let best = -Infinity;
     let label = '';
     for (const candidate of candidates) {
+      const vector = vectors.get(candidate.text);
+      if (!vector) continue;
       let cosine = 0;
-      for (let i = 0; i < unit.length; i++) cosine += unit[i] * candidate.unit[i];
+      for (let i = 0; i < unit.length; i++) cosine += unit[i] * vector[i];
       if (cosine > best) {
         best = cosine;
         label = candidate.label;
       }
     }
-    // Require substantial alignment before naming a single subject on the card.
     if (best >= 0.6) matches.push({ id, label });
   }
   self.postMessage({ type: 'matches', request, matches });
 }
 
 async function respond(version: Version, text: string, k: number, exclude: Set<number>, request: number) {
-  const loaded = await load(await loadManifest(), version);
+  const manifest = await loadManifest();
+  if (active !== request) return;
+  const loaded = await load(manifest, version);
+  if (active !== request) return;
   const encoder = loaded.kind === 'version' ? loaded.encoder : loaded.search.encoder;
   const raw = encoder.encode(text);
   query = { request, encoder, unit: unitVector(raw) };
   if (loaded.kind === 'version') {
-    self.postMessage({ type: 'vector', vector: raw }, { transfer: [raw.buffer] });
+    self.postMessage({ type: 'vector', request, vector: raw }, { transfer: [raw.buffer] });
     return;
   }
   const { search } = loaded;
@@ -186,20 +217,31 @@ async function respond(version: Version, text: string, k: number, exclude: Set<n
         pending.catch(() => search.parts.delete(record));
       }
       const part = await pending;
+      if (active !== request) return;
       const local = rankRows(vector, [part], search.scales, k, exclude);
       best = best.concat(local).sort((a, b) => b.score - a.score || a.id - b.id).slice(0, k);
     }
   }
   const picks = best.map(({ id, score }) => ({ id, score, reasons: [] }));
-  self.postMessage({ type: 'picks', picks, empty, built: search.built });
+  self.postMessage({ type: 'picks', request, picks, empty, built: search.built });
 }
 
 self.addEventListener('message', async ({ data }: MessageEvent) => {
+  const request = data?.request;
+  if (data?.type === 'cancel') {
+    if (active === request) {
+      active = undefined;
+      query = undefined;
+    }
+    return;
+  }
   if (data?.type === 'subjects') {
-    matchSubjects(data.request, data.books);
+    await matchSubjects(request, data.books);
     return;
   }
   if (data?.type !== 'encode') return;
+  active = request;
+  query = undefined;
   try {
     const { version, text } = data;
     const k = data.k ?? 20;
@@ -211,12 +253,15 @@ self.addEventListener('message', async ({ data }: MessageEvent) => {
     }
     const excludedIds = new Set<number>(exclude);
     try {
-      await respond(version, text, k, excludedIds, data.request);
+      await respond(version, text, k, excludedIds, request);
     } catch (error) {
+      if (active !== request) return;
       if (!(error instanceof ManifestChanged)) throw error;
-      await respond(version, text, k, excludedIds, data.request);
+      await respond(version, text, k, excludedIds, request);
     }
   } catch (error) {
-    self.postMessage({ type: 'error', what: error instanceof Error ? error.message : 'Mood search failed.' });
+    if (active === request) self.postMessage({
+      type: 'error', request, what: error instanceof Error ? error.message : 'Mood search failed.',
+    });
   }
 });
