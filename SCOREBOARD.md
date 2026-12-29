@@ -327,7 +327,7 @@ EASE has no test result on this track.
 | S5 | check-site true, problems [] (required true and [], max_file_bytes=26214399, max_model_part_bytes=20971520, max_files=15000, max_dist_bytes=300000000), forbidden keys [] (max 0), tracked model files 0 (max 0) | PASS |
 | S6 | third_party_hosts ["archive.org", "covers.openlibrary.org", "ia600502.us.archive.org", "ia600505.us.archive.org", "ia600703.us.archive.org", "ia601601.us.archive.org", "ia800502.us.archive.org", "ia800505.us.archive.org", "ia800703.us.archive.org", "ia801601.us.archive.org", "ia803200.us.archive.org", "ia903200.us.archive.org"] (allowed ["covers.openlibrary.org", "archive.org", "*.archive.org", "*.us.archive.org", "*.wikipedia.org"]), third_party_hosts_no_external [] (allowed []) | PASS |
 | S7 | offline_ok true (required true) | PASS |
-| S8 | s8.ttfr_ms ours 1976.4, reference 2767.3776 (required < 2767.3776), s8.first_load_bytes ours 310768, reference 1142318 (required < 1142318), pair pair-1 / pair-1, day 2026-12-19 / 2026-12-19, script site/tests/measure.mjs / site/tests/measure.mjs | PASS |
+| S8 | s8.ttfr_ms ours 1976.4, reference 2767.3776 (required < 2767.3776), s8.first_load_bytes ours 310768, reference 1142318 (required < 1142318), measurement pair matches, day 2026-12-19 / 2026-12-19, script site/tests/measure.mjs / site/tests/measure.mjs | PASS |
 
 ## Targets
 
@@ -350,7 +350,7 @@ EASE has no test result on this track.
 - S5: PASS check-site true, problems [] (required true and [], max_file_bytes=26214399, max_model_part_bytes=20971520, max_files=15000, max_dist_bytes=300000000), forbidden keys [] (max 0), tracked model files 0 (max 0)
 - S6: PASS third_party_hosts ["archive.org", "covers.openlibrary.org", "ia600502.us.archive.org", "ia600505.us.archive.org", "ia600703.us.archive.org", "ia601601.us.archive.org", "ia800502.us.archive.org", "ia800505.us.archive.org", "ia800703.us.archive.org", "ia801601.us.archive.org", "ia803200.us.archive.org", "ia903200.us.archive.org"] (allowed ["covers.openlibrary.org", "archive.org", "*.archive.org", "*.us.archive.org", "*.wikipedia.org"]), third_party_hosts_no_external [] (allowed [])
 - S7: PASS offline_ok true (required true)
-- S8: PASS s8.ttfr_ms ours 1976.4, reference 2767.3776 (required < 2767.3776), s8.first_load_bytes ours 310768, reference 1142318 (required < 1142318), pair pair-1 / pair-1, day 2026-12-19 / 2026-12-19, script site/tests/measure.mjs / site/tests/measure.mjs
+- S8: PASS s8.ttfr_ms ours 1976.4, reference 2767.3776 (required < 2767.3776), s8.first_load_bytes ours 310768, reference 1142318 (required < 1142318), measurement pair matches, day 2026-12-19 / 2026-12-19, script site/tests/measure.mjs / site/tests/measure.mjs
 - R1: FAIL missing measurements/*_colab/*
 - R2: FAIL missing measurements/*_deploy-button/*
 - R3: PASS 13 files, 0 unsupported claims

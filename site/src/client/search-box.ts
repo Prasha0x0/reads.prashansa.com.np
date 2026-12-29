@@ -1,4 +1,4 @@
-import { bookLink, catalogueWorker, lookup } from './catalogue.ts';
+import { bookLink, lookup } from './catalogue.ts';
 import type { CatalogueRow } from '../lib/types.ts';
 import type { SearchReply } from '../workers/search.ts';
 import type { PustakVibe } from './vibe.ts';
@@ -51,6 +51,13 @@ class PustakSearch extends HTMLElement {
     let active = -1;
     let chosen: CatalogueRow | undefined;
     let worker: Worker | undefined;
+    let awaitingHits = false;
+    const stopWorker = () => {
+      worker?.terminate();
+      worker = undefined;
+      awaitingHits = false;
+    };
+    signal.addEventListener('abort', stopWorker, { once: true });
     let revision = 0;
     let searching = false;
     let timer: number | undefined;
@@ -59,7 +66,9 @@ class PustakSearch extends HTMLElement {
 
     function close() {
       clearTimeout(timer);
-      if (searching) worker?.postMessage({ type: 'cancel' });
+      // A synchronous fuzzy traversal cannot receive a cancel message until it returns.
+      // This worker belongs to this field, so cancelling it leaves catalogue lookups alone.
+      if (awaitingHits) stopWorker();
       searching = false;
       revision++;
       active = -1;
@@ -125,6 +134,8 @@ class PustakSearch extends HTMLElement {
     }
 
     function ask() {
+      if (!worker || awaitingHits) return;
+      awaitingHits = true;
       worker?.postMessage({ type: 'query', q: input.value.trim(), limit: 12 });
     }
 
@@ -141,6 +152,7 @@ class PustakSearch extends HTMLElement {
         return;
       }
       if (data.type !== 'results' || data.q !== input.value.trim()) return;
+      awaitingHits = false;
       const current = ++revision;
       try {
         const ids = data.hits.map(hit => hit.id);
@@ -194,11 +206,11 @@ class PustakSearch extends HTMLElement {
       searching = true;
       try {
         if (!worker) {
-          worker = catalogueWorker();
+          worker = new Worker(new URL('../workers/search.ts', import.meta.url), { type: 'module' });
           worker.addEventListener('message', receive, { signal });
           worker.addEventListener('error', () => {
             close();
-            worker = undefined;
+            stopWorker();
             status.textContent = 'Search could not load. Try again.';
           }, { signal });
         }

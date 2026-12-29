@@ -105,6 +105,7 @@ class PustakMap extends HTMLElement {
     const params = new URLSearchParams(location.search);
     let requested = ['book', 'id', 'search', 'q'].some(key => params.has(key));
     let staticOnly = typeof WebGL2RenderingContext === 'undefined';
+    this.toggleAttribute('data-preview-only', staticOnly);
     let previewReady = false;
     let started = false;
     let interactive = false;

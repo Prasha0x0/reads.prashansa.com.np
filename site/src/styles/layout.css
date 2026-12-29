@@ -93,8 +93,8 @@ pustak-import .hint { margin-top: .4rem; max-width: 58ch; }
 }
 .shelf-head + .cover-grid { margin-top: 0; padding-top: 12px; }
 .cover-grid li { min-width: 0; scroll-snap-align: start; }
-.cover-grid a, .picks-grid h3 a { display: block; color: var(--ink); text-decoration: none; }
-.cover-grid a:hover, .picks-grid h3 a:hover { color: var(--accent); text-decoration: underline; }
+.cover-grid a, .picks-grid :is(h2,h3) a { display: block; color: var(--ink); text-decoration: none; }
+.cover-grid a:hover, .picks-grid :is(h2,h3) a:hover { color: var(--accent); text-decoration: underline; }
 .cover-grid img, .picks-grid img, .jacket {
   display: block; width: 100%; aspect-ratio: 2/3; height: auto; object-fit: cover;
   background: var(--sage); border-radius: var(--jacket);
@@ -117,7 +117,8 @@ pustak-import .hint { margin-top: .4rem; max-width: 58ch; }
   align-content: start; margin-bottom: 1.25rem;
 }
 .pick-head { align-self: start; min-width: 0; }
-.picks-grid h3 { margin: 0; }
+.picks-grid :is(h2,h3) { margin: 0; }
+[data-shared-books] h2 { font: inherit; }
 .pick-head .pick-meta { margin-top: .2rem; }
 .pick-meta { font-size: .925rem; line-height: 1.35; }
 .pick-reason { font-size: var(--small); line-height: 1.4; align-self: start; }

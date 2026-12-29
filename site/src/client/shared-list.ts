@@ -60,7 +60,7 @@ async function render() {
         for (const id of ids) {
           const row = rows.get(id);
           if (!row || !keys.includes(row.work)) continue;
-          const { card } = bookCard({ ...row, year: null }, manifest.reader);
+          const { card } = bookCard({ ...row, year: null }, manifest.reader, 'h2');
           const button = document.createElement('button');
           showSaved(button, profile.books.some(book => book.id === id && (book.shelfEdit ?? book.shelf) === 'to_read'));
           button.onclick = () => void save(row, button);

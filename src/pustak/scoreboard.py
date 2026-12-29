@@ -466,9 +466,17 @@ def _site(e: Evidence, t: dict) -> Decision:
                 checks.append((False, f"{key} ours {_fmt(_metrics(run).get(key))}, "
                                f"reference {_fmt(_metrics(reference).get(key))}"))
         if run and reference:
-            for key in ("pair", "day", "script"):
+            if "pair" in run["config"] or "pair" in reference["config"]:
+                pair = run["config"].get("pair")
+                matched = bool(pair) and pair == reference["config"].get("pair")
+            else:
+                # Older records paired measurements by machine. Keep their identity private.
+                host = run["config"].get("host", run.get("host"))
+                matched = bool(host) and host == reference["config"].get("host", reference.get("host"))
+            checks.append((matched, "measurement pair matches" if matched else "measurement pair missing or different"))
+            for key in ("day", "script"):
                 def source(r: Record, key: str = key) -> Any:
-                    defaults = {"pair": None, "day": r["started"][:10], "script": None}
+                    defaults = {"day": r["started"][:10], "script": None}
                     return r["config"].get(key, defaults[key])
 
                 a, b = source(run), source(reference)

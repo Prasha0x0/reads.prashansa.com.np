@@ -61,6 +61,9 @@ test.describe('with the catalogue', () => {
   });
 
   test('wikipedia_summary_that_repeats_the_description_replaces_it', async ({ page, context }) => {
+    await page.goto('/about/');
+    await page.getByLabel('Allow external cover and summary requests').check();
+    await expect(page.locator('#request-state')).toContainText('Requests are on');
     let mode: 'copy' | 'other' = 'copy';
     let asked = false;
     await context.route('https://en.wikipedia.org/api/rest_v1/page/summary/**', async route => {

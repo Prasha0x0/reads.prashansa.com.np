@@ -7,7 +7,7 @@ export function bookCard(row: CatalogueRow & {
   displayTitle?: string | null;
   titleEn?: string | null;
   englishTitle?: string | null;
-}, reader?: ReaderManifest) {
+}, reader?: ReaderManifest, headingTag: 'h2' | 'h3' = 'h3') {
   const title = cardTitle(row);
   const author = row.authors?.trim() || 'Author unknown';
   const card = document.createElement('article');
@@ -40,7 +40,7 @@ export function bookCard(row: CatalogueRow & {
   link.dir = 'auto';
   link.append(frame, caption);
 
-  const heading = document.createElement('h3');
+  const heading = document.createElement(headingTag);
   heading.append(link);
   const byline = document.createElement('p');
   byline.className = 'pick-meta';

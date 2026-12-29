@@ -8,11 +8,6 @@ import '../../styles/pages.css';
     <p>Each point is a book. Nearby books share subjects or have similar descriptions.</p>
   </div>
   <pustak-map>
-    <script is:inline>
-      if (typeof WebGL2RenderingContext === 'undefined') {
-        document.currentScript.parentElement.setAttribute('data-preview-only', '');
-      }
-    </script>
     <div data-controls>
       <div class="map-search">
         <label for="find-map-book">Find a book</label>
