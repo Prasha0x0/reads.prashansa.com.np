@@ -47,6 +47,7 @@ await withBrowser(async(origin,browser)=>{
     for(let i=0;i<12;i++)tiles.push({input:await sharp(await frame(film.duration*i/12)).resize(240,150).png().toBuffer(),left:i%4*240,top:Math.floor(i/4)*150});
     await sharp({create:{width:960,height:450,channels:3,background:'#172420'}}).composite(tiles).png().toFile(join(dir,'film-sheet.png'));
   }else{
+    await copyFile(new URL('../card.json',import.meta.url),join(dir,'card.json'));
     const {start,length}=film.loop;
     if(!(length>=6 && length<=8))throw Error('Card loop must last 6 to 8 seconds');
     await size(1600,1000);

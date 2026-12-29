@@ -1,0 +1,42 @@
+{
+  "slug": "pustak",
+  "title": "Pustak",
+  "tagline": "Find your next book from a shelf you already love.",
+  "summary": "I built Pustak to find books from a shelf a reader already knows. Explore 100,000 works, import a reading list and see which books contributed to each pick. The catalogue and scorer run in your browser.",
+  "facts": [
+    {
+      "label": "Goodreads cold-book recall@50, tuned text",
+      "value": "11.88%",
+      "source": "SCOREBOARD.md"
+    },
+    {
+      "label": "Same test, base text encoder",
+      "value": "0.77%",
+      "source": "SCOREBOARD.md"
+    },
+    {
+      "label": "Readers in the cold-book comparison",
+      "value": "5,191",
+      "source": "SCOREBOARD.md"
+    }
+  ],
+  "stack": [
+    "scikit-learn",
+    "Polars",
+    "NumPy",
+    "Python",
+    "TypeScript",
+    "three.js",
+    "Astro",
+    "IndexedDB",
+    "Cloudflare Workers"
+  ],
+  "links": {
+    "site": "https://pustak.prashansa.com.np/",
+    "repo": "https://github.com/Prasha0x0/reads.prashansa.com.np",
+    "paper": "https://pustak.prashansa.com.np/paper/"
+  },
+  "alt": "Clothbound books rise in front of blue and amber hills of light on the curved pages of an open atlas.",
+  "limits": "Neither track shows a proven ranking gain over its best tuned baseline, and the Colab and Deploy button runs remain unrecorded.",
+  "scores": null
+}
