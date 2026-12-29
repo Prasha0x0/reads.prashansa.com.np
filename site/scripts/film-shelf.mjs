@@ -8,7 +8,7 @@ const read = path => readFile(new URL(path, root));
 export async function scoreShelf() {
   const manifest = JSON.parse(await read('manifest.json'));
   const version = Object.keys(manifest.versions).find(key => manifest.versions[key].default);
-  const input = [1, 7, 15, 17, 29].map(id => ({ id, source: 'pick', shelf: 'read', rating: 5 }));
+  const input = [5, 24, 35, 48, 59].map(id => ({ id, source: 'pick', shelf: 'read', rating: 5 }));
   const settings = { gems: 0, varied: 0, k: 4 };
   let output;
   const scorer = createScorer(event => {

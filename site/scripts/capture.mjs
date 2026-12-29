@@ -35,9 +35,11 @@ await withBrowser(async(origin,browser)=>{
     }
     for(const [i,c] of film.chapters.entries()){
       const next=film.chapters[i+1]?.start ?? film.duration;
-      await save(c.start+(next-c.start)*.68,1200,750,'film/'+c.id+'.webp');
+      const at=c.start+(next-c.start)*.68;
+      await save(at,1200,750,'film/'+c.id+'.webp');
+      await save(at,640,920,'film/'+c.id+'-phone.webp');
     }
-    await save(film.poster.wide,1440,900,'film/wide.webp');await save(film.poster.tall,640,720,'film/tall.webp');
+    await save(film.poster.wide,1440,900,'film/wide.webp');await save(film.poster.tall,640,920,'film/tall.webp');
     await save(film.poster.og,1200,630,'og.png');
   }else if(mode==='sheet'){
     await size(480,300);

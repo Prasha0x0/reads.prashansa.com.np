@@ -33,31 +33,31 @@
   "seed": 17,
   "input": [
     {
-      "id": 1,
+      "id": 5,
       "source": "pick",
       "shelf": "read",
       "rating": 5
     },
     {
-      "id": 7,
+      "id": 24,
       "source": "pick",
       "shelf": "read",
       "rating": 5
     },
     {
-      "id": 15,
+      "id": 35,
       "source": "pick",
       "shelf": "read",
       "rating": 5
     },
     {
-      "id": 17,
+      "id": 48,
       "source": "pick",
       "shelf": "read",
       "rating": 5
     },
     {
-      "id": 29,
+      "id": 59,
       "source": "pick",
       "shelf": "read",
       "rating": 5
@@ -70,99 +70,99 @@
   },
   "output": [
     {
-      "id": 27,
-      "score": 9.244351387023926,
+      "id": 30,
+      "score": 9.726690292358398,
       "reasons": [
         {
-          "book": 7,
-          "kind": "text",
-          "amount": 2.691148816396495
+          "book": 5,
+          "kind": "cf",
+          "amount": 3.4382398539457775
         },
         {
-          "book": 1,
+          "book": 5,
           "kind": "text",
-          "amount": 2.6903288630397713
+          "amount": 3.2397845596794324
         },
         {
-          "book": 15,
+          "book": 24,
           "kind": "text",
-          "amount": 2.684027064615132
+          "amount": 3.1275607132109413
+        }
+      ]
+    },
+    {
+      "id": 0,
+      "score": 9.663652420043945,
+      "reasons": [
+        {
+          "book": 5,
+          "kind": "text",
+          "amount": 3.1369649317318986
+        },
+        {
+          "book": 24,
+          "kind": "text",
+          "amount": 3.100472123215798
+        },
+        {
+          "book": 35,
+          "kind": "text",
+          "amount": 3.054980037820542
         }
       ]
     },
     {
       "id": 3,
-      "score": 9.241337776184082,
+      "score": 8.78213882446289,
       "reasons": [
         {
-          "book": 7,
+          "book": 35,
           "kind": "text",
-          "amount": 2.756566321578329
+          "amount": 3.1468720007859807
         },
         {
-          "book": 1,
+          "book": 24,
           "kind": "text",
-          "amount": 2.727560016439896
+          "amount": 3.0886732081196353
         },
         {
-          "book": 15,
+          "book": 5,
           "kind": "text",
-          "amount": 2.694728418225541
+          "amount": 3.027982405781232
         }
       ]
     },
     {
-      "id": 11,
-      "score": 9.208028793334961,
+      "id": 43,
+      "score": 8.343926429748535,
       "reasons": [
         {
-          "book": 7,
+          "book": 35,
           "kind": "text",
-          "amount": 2.7504523027022905
+          "amount": 3.131842886668777
         },
         {
-          "book": 15,
+          "book": 5,
           "kind": "text",
-          "amount": 2.715291405821362
+          "amount": 3.098196585534698
         },
         {
-          "book": 1,
+          "book": 24,
           "kind": "text",
-          "amount": 2.701303650027967
-        }
-      ]
-    },
-    {
-      "id": 25,
-      "score": 9.144930839538574,
-      "reasons": [
-        {
-          "book": 7,
-          "kind": "text",
-          "amount": 2.699836958244392
-        },
-        {
-          "book": 1,
-          "kind": "text",
-          "amount": 2.682148228799218
-        },
-        {
-          "book": 15,
-          "kind": "text",
-          "amount": 2.6781800637491067
+          "amount": 3.0862459414467076
         }
       ]
     }
   ],
   "titles": {
-    "1": "Nineteen Eighty-Four",
+    "0": "Harry Potter and the Philosopher's Stone",
     "3": "To Kill a Mockingbird",
-    "7": "Animal Farm",
-    "11": "The Great Gatsby",
-    "15": "Fahrenheit 451",
-    "17": "Brave New World",
-    "25": "The Catcher in the Rye",
-    "27": "Lord of the Flies",
-    "29": "The Handmaid's Tale"
+    "5": "The Hobbit",
+    "24": "The Little Prince",
+    "30": "The Fellowship of the Ring",
+    "35": "Charlotte's Web",
+    "43": "The Lion, the Witch and the Wardrobe",
+    "48": "Dune",
+    "59": "A Wrinkle in Time"
   }
 }

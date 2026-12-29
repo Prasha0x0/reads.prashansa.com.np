@@ -18,3 +18,26 @@ export function timeline(seconds: number) {
     reason: ease(18.8, 19.5, t) * end,
   };
 }
+
+export function flight(seconds: number, bank: number, index: number) {
+  const t = timeline(seconds).t;
+  const start = bank ? 14.05 + index * 0.41 : 5.05 + index * 0.34;
+  const finish = start + (bank ? 3.05 : 2.73);
+  const landed = ease(start, finish, t);
+  const f = landed * (1 - ease(21, 24, t));
+  const since = Math.max(0, t - finish);
+  return {
+    f,
+    arc: Math.sin(Math.PI * f),
+    rebound: Math.exp(-9 * since) * Math.abs(Math.sin(since * 15)) * (1 - ease(21, 24, t)),
+  };
+}
+export function signal(seconds: number, index: number) {
+  const t = timeline(seconds).t,
+    start = 10.95 + index * 0.6;
+  return {
+    head: ease(start, start + 2.35, t),
+    glow: ease(start + 1.35, start + 2.4, t) * (1 - ease(15.1 + index * 0.4, 17 + index * 0.4, t)),
+    strength: ease(start, start + 0.35, t) * (1 - ease(start + 2.05, start + 3.1, t)),
+  };
+}

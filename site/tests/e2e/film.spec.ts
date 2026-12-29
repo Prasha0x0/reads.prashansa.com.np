@@ -54,3 +54,24 @@ test('an existing library on the original address opens in the compact layout', 
     await expect(page).toHaveURL(origin+'/');
   } finally { await context.close(); }
 });
+
+test('the book spines and place names use loaded Newsreader textures', async ({ browser,baseURL }) => {
+  const page=await browser.newPage({viewport:{width:1600,height:1000}});
+  await page.addInitScript(()=>{
+    const original=CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText=function(text,x,y,maxWidth){
+      if(text==='The Hobbit'||text==='High schools'){
+        const role=text==='The Hobbit'?'spineFont':'regionFont';
+        const loaded=[...document.fonts].some(f=>f.family==='Newsreader'&&f.status==='loaded'&&f.style===(role==='regionFont'?'italic':'normal'));
+        document.documentElement.dataset[role]=this.font+' '+loaded;
+      }
+      if(maxWidth===undefined)original.call(this,text,x,y);else original.call(this,text,x,y,maxWidth);
+    };
+  });
+  try{
+    await page.goto(baseURL+'/?film=4');
+    await expect(page.locator('#film')).toHaveAttribute('data-tier','scene',{timeout:30000});
+    await expect(page.locator('html')).toHaveAttribute('data-spine-font',/Newsreader true/);
+    await expect(page.locator('html')).toHaveAttribute('data-region-font',/italic .*Newsreader true/);
+  }finally{await page.close()}
+});

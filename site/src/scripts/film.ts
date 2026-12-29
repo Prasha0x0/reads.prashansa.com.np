@@ -46,11 +46,16 @@ function release(){
   try{old?.dispose()}catch{/* The context may already be lost. */}
   delete root.dataset.tier;
 }
+const portraitStills=matchMedia('(max-aspect-ratio: 1/1)');
+function stillPath(id:string) {return '/film/'+id+(portraitStills.matches?'-phone':'')+'.webp'}
+portraitStills.addEventListener('change',()=>{
+  for(const img of stills.querySelectorAll('img')) img.src=stillPath(chapters[Number(img.dataset.chapter)].id);
+});
 function useStills(){
   fallback=true;
   if(!stills.childElementCount) for(const [index,chapter] of chapters.entries()){
     if(index===0)continue; // Keep the responsive poster for the opening chapter.
-    const img=new Image(); img.alt=''; img.decoding='async'; img.dataset.chapter=String(index); img.src='/film/'+chapter.id+'.webp'; stills.append(img);
+    const img=new Image(); img.alt=''; img.decoding='async'; img.dataset.chapter=String(index); img.src=stillPath(chapter.id); stills.append(img);
   }
   release();root.dataset.tier='stills';updateCopy();
 }
