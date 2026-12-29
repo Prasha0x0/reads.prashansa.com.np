@@ -135,7 +135,7 @@ export async function createScene(canvas: HTMLCanvasElement, data: Awaited<Retur
   const focus = new T.Vector3();
   function seek(seconds: number) {
     const s = timeline(seconds),
-      portrait = width / height < 0.85,
+      portrait = width / height < 1.05,
       fold = 0.92 * (1 - s.light),
       rise = 0.08 + 0.92 * s.light;
     cloud.rotation.set(-1.03 + 0.57 * s.glide, -0.14 + 0.21 * s.glide, -0.12 + 0.1 * s.glide);
@@ -152,11 +152,17 @@ export async function createScene(canvas: HTMLCanvasElement, data: Awaited<Retur
     // Pull back just for the portrait search so the four real endpoints fit.
     const tracing = ease(10, 11.8, s.t) * (1 - ease(16.8, 18.9, s.t));
     const panorama = Math.min(1, Math.max(0, (camera.aspect - 1.15) / 0.45));
+    // Reserve the left column for the story and the top of the portrait for controls.
+    // Distance varies with the canvas aspect so the outer cover boards stay in frame.
+    const portraitRest = Math.max(14.4, 8.8 / camera.aspect) + 5.4 * s.picks;
+    const distance = portrait
+      ? T.MathUtils.lerp(portraitRest, Math.max(18, 12.3 / camera.aspect), tracing)
+      : Math.max(12.4, 23.5 / camera.aspect + 3.6);
     camera.position.lerp(
-      new T.Vector3(0.65 - 2 * panorama, 3.1, portrait ? Math.max(13.8, (8.25 + 8 * tracing) / camera.aspect) : 11.6 + 2.2 * panorama),
+      new T.Vector3(0.65 - 2 * panorama, 3.1, distance),
       s.shelf,
     );
-    focus.lerp(new T.Vector3(-2.85 * panorama, portrait ? 0.36 - 1.65 * s.picks : -0.32, 0.55), s.shelf);
+    focus.lerp(new T.Vector3(portrait ? -0.45 * tracing : -2.85 * panorama, portrait ? 0.36 - 1.8 * s.picks : -0.32, 0.55), s.shelf);
     key.position.x = -4 + 2.5 * Math.sin(s.shelf * Math.PI * 0.8 + s.picks * 0.55);
     camera.lookAt(focus);
     camera.updateMatrixWorld();

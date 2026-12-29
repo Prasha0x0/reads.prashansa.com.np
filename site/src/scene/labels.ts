@@ -18,7 +18,7 @@ export function italicLabel(text: string) {
   const map = new T.CanvasTexture(c);
   map.colorSpace = T.SRGBColorSpace;
   const sprite = new T.Sprite(
-    new T.SpriteMaterial({ map, transparent: true, depthTest: false, depthWrite: false }),
+    new T.SpriteMaterial({ map, fog: false, toneMapped: false, transparent: true, depthTest: false, depthWrite: false }),
   );
   sprite.renderOrder = 5;
   const g = new T.BufferGeometry().setAttribute(
