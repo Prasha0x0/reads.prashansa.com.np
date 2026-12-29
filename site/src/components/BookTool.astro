@@ -71,7 +71,7 @@ const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.h
         </div>
         <div class="library-extra" id="library-extra">
           <pustak-settings id="settings" aria-label="Settings" tabindex="-1">
-            <label><input id="external-requests" type="checkbox" aria-describedby="external-help" /> No external requests</label>
+            <label><input id="external-requests" type="checkbox" checked disabled aria-describedby="external-help" /> No external requests</label>
             <p id="external-help" class="hint">Open Library can see which covers your browser requests. This setting also turns off Wikipedia requests on book pages.</p>
             <label>Theme <select><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
             <div class="actions">

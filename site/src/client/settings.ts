@@ -15,6 +15,7 @@ class ReaderSettings extends HTMLElement {
     const notice = this.querySelector<HTMLElement>('[data-mode]')!;
     const sync = () => {
       external.checked = settings.noExternal;
+      external.disabled = false;
       theme.value = settings.theme;
       notice.textContent = storageMode === 'memory'
         ? 'Storage is unavailable. Your library stays in memory for this visit. Export it to keep a copy.' : '';
