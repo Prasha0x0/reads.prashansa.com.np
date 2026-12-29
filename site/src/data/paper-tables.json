@@ -1,0 +1,156 @@
+{
+  "open": [
+    {
+      "model": "ials",
+      "ndcg": 0.074890994,
+      "reference": "sansa",
+      "delta": -0.0082456284,
+      "low": -0.012955775,
+      "high": -0.0037488341,
+      "recall": 0.15263481,
+      "readers": 2606
+    },
+    {
+      "model": "itemknn",
+      "ndcg": 0.073581163,
+      "reference": "sansa",
+      "delta": -0.0095554599,
+      "low": -0.013799369,
+      "high": -0.0052272776,
+      "recall": 0.14561643,
+      "readers": 2606
+    },
+    {
+      "model": "pustak-hybrid",
+      "ndcg": 0.081496766,
+      "reference": "sansa",
+      "delta": -0.0016398565,
+      "low": -0.0058447333,
+      "high": 0.0024863955,
+      "recall": 0.16332549,
+      "readers": 2606
+    },
+    {
+      "model": "rp3beta",
+      "ndcg": 0.076833597,
+      "reference": "sansa",
+      "delta": -0.0063030253,
+      "low": -0.010156893,
+      "high": -0.0024380687,
+      "recall": 0.1495242,
+      "readers": 2606
+    },
+    {
+      "model": "sansa",
+      "ndcg": 0.083136622,
+      "reference": "sansa",
+      "delta": 0,
+      "low": 0,
+      "high": 0,
+      "recall": 0.15595121,
+      "readers": 2606
+    },
+    {
+      "model": "textknn-base",
+      "ndcg": 0.0037148643,
+      "reference": "sansa",
+      "delta": -0.079421758,
+      "low": -0.084272927,
+      "high": -0.07474286,
+      "recall": 0.0079518255,
+      "readers": 2606
+    },
+    {
+      "model": "textknn-finetuned",
+      "ndcg": 0.029808982,
+      "reference": "sansa",
+      "delta": -0.053327641,
+      "low": -0.058474364,
+      "high": -0.048431656,
+      "recall": 0.058828459,
+      "readers": 2606
+    },
+    {
+      "model": "toppop",
+      "ndcg": 0.037181809,
+      "reference": "sansa",
+      "delta": -0.045954814,
+      "low": -0.05163167,
+      "high": -0.040699812,
+      "recall": 0.055108235,
+      "readers": 2606
+    }
+  ],
+  "goodreads": [
+    {
+      "model": "ials",
+      "ndcg": 0.099200599,
+      "reference": "ials",
+      "delta": 0,
+      "low": 0,
+      "high": 0,
+      "recall": 0.18842045,
+      "readers": 31276
+    },
+    {
+      "model": "itemknn",
+      "ndcg": 0.09281445,
+      "reference": "ials",
+      "delta": -0.0063861488,
+      "low": -0.0080395436,
+      "high": -0.0047418556,
+      "recall": 0.18262199,
+      "readers": 31276
+    },
+    {
+      "model": "pustak-hybrid",
+      "ndcg": 0.10043932,
+      "reference": "ials",
+      "delta": 0.0012387242,
+      "low": -0.00034784012,
+      "high": 0.0028361017,
+      "recall": 0.20007161,
+      "readers": 31276
+    },
+    {
+      "model": "rp3beta",
+      "ndcg": 0.09611624,
+      "reference": "ials",
+      "delta": -0.0030843585,
+      "low": -0.004759299,
+      "high": -0.0013976181,
+      "recall": 0.18759858,
+      "readers": 31276
+    },
+    {
+      "model": "textknn-base",
+      "ndcg": 0.0047930334,
+      "reference": "ials",
+      "delta": -0.094407565,
+      "low": -0.096156917,
+      "high": -0.092619222,
+      "recall": 0.011573808,
+      "readers": 31276
+    },
+    {
+      "model": "textknn-finetuned",
+      "ndcg": 0.036053069,
+      "reference": "ials",
+      "delta": -0.063147529,
+      "low": -0.064874904,
+      "high": -0.061426084,
+      "recall": 0.078734851,
+      "readers": 31276
+    },
+    {
+      "model": "toppop",
+      "ndcg": 0.048023732,
+      "reference": "ials",
+      "delta": -0.051176867,
+      "low": -0.053037054,
+      "high": -0.049307466,
+      "recall": 0.095412916,
+      "readers": 31276
+    }
+  ]
+}
