@@ -1,4 +1,4 @@
-import {mkdir,mkdtemp,rm,stat,copyFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,stat,copyFile,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {execFileSync} from 'node:child_process';
@@ -56,13 +56,15 @@ await withBrowser(async(origin,browser)=>{
     const fps=24;
     try{
       const frames=Math.round(length*fps);
-      for(let i=0;i<frames;i++){
+      const pathFor=i=>join(temp,String(i).padStart(4,'0')+'.png');
+      // The return half of this closed cosine path visits the same instants.
+      for(let i=0;i<=Math.floor(frames/2);i++){
         const phase=2*Math.PI*i/frames;
-        const t=start+length*(1-Math.cos(phase))/2;
-        await sharp(await frame(t)).png().toFile(join(temp,String(i).padStart(4,'0')+'.png'));
+        await writeFile(pathFor(i),await frame(start+length*(1-Math.cos(phase))/2));
+        if(i>0 && frames-i!==i) await copyFile(pathFor(i),pathFor(frames-i));
       }
       const input=['-y','-loglevel','error','-framerate',String(fps),'-i',join(temp,'%04d.png'),'-an'];
-      execFileSync('ffmpeg',[...input,'-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart',join(dir,'loop.mp4')]);
+      execFileSync('ffmpeg',[...input,'-c:v','libx264','-crf','22','-maxrate','1850k','-bufsize','1400k','-pix_fmt','yuv420p','-movflags','+faststart',join(dir,'loop.mp4')]);
       execFileSync('ffmpeg',[...input,'-vf','fps=12,scale=480:300','-c:v','libwebp_anim','-quality','65','-loop','0',join(dir,'loop.webp')]);
       for(const [name,max] of [['poster.webp',300000],['loop.mp4',2000000],['loop.webp',2500000]]){
         const {size}=await stat(join(dir,name));console.log(name,size);if(size>=max)throw Error(name+' exceeds its size limit');
