@@ -1,16 +1,12 @@
 import * as T from 'three';
 import { readMap } from '../lib/artifacts.ts';
-import { cleanLabel, type Cluster } from '../components/map/labels.ts';
 import shelf from '../data/film-shelf.json';
 import { timeline } from './timeline.ts';
 
 export async function loadData() {
-  const [map, clusters] = await Promise.all([shelf.map, shelf.clusters].map(async path => {
-    const response = await fetch('/models/' + path);
-    if (!response.ok) throw Error('Map unavailable');
-    return response;
-  }));
-  return { points: readMap(await map.arrayBuffer()), clusters: await clusters.json() as Cluster[] };
+  const response = await fetch('/models/' + shelf.map);
+  if (!response.ok) throw Error('Map unavailable');
+  return { points: readMap(await response.arrayBuffer()) };
 }
 
 const ink = '#182430';
@@ -44,7 +40,6 @@ export function createScene(canvas: HTMLCanvasElement, data: Awaited<ReturnType<
   const cloud = new T.Group(); scene.add(cloud);
   const count=data.points.length/3;
   const positions=new Float32Array(count*3), colors=new Float32Array(count*3);
-  const counts=new Map<number,number>();
   function position(id:number) {
     const x=data.points[3*id]/65535-.5, y=data.points[3*id+1]/65535-.5;
     return new T.Vector3(x*15,y*10,Math.sin(x*9+y*4)*.38);
@@ -52,7 +47,6 @@ export function createScene(canvas: HTMLCanvasElement, data: Awaited<ReturnType<
   for(let i=0;i<count;i++) {
     // A coprime stride puts a fixed sample across the catalogue at every draw range.
     const id=(i*7919+149)%count, cluster=data.points[3*id+2];
-    counts.set(cluster,(counts.get(cluster)??0)+1);
     position(id).toArray(positions,i*3);
     new T.Color(palette[cluster%palette.length]).toArray(colors,i*3);
   }
@@ -61,9 +55,8 @@ export function createScene(canvas: HTMLCanvasElement, data: Awaited<ReturnType<
   geo.setAttribute('color',new T.BufferAttribute(colors,3));
   const dust=new T.PointsMaterial({size:.037,vertexColors:true,transparent:true,depthWrite:false,blending:T.AdditiveBlending});
   cloud.add(new T.Points(geo,dust));
-  const names=[...data.clusters].sort((a,b)=>(counts.get(b.id)??0)-(counts.get(a.id)??0)).slice(0,3);
-  const labels=names.map((cluster,i)=>{
-    const mat=new T.SpriteMaterial({map:lettering(cleanLabel(cluster.label),i,false),transparent:true,depthTest:false});
+  const labels=shelf.labels.map((cluster,i)=>{
+    const mat=new T.SpriteMaterial({map:lettering(cluster.label,i,false),transparent:true,depthTest:false});
     const sprite=new T.Sprite(mat); sprite.scale.set(2.7,.35,1);
     sprite.position.set((cluster.center[0]/65535-.5)*15,(cluster.center[1]/65535-.5)*10,.6);
     cloud.add(sprite);return sprite;

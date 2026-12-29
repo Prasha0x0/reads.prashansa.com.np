@@ -3,7 +3,32 @@
   "built": "2026-12-18T21:23:04.238353+00:00",
   "version": "goodreads",
   "map": "goodreads/map.486f5c8f09.bin",
-  "clusters": "goodreads/clusters.a5198f8f42.json",
+  "labels": [
+    {
+      "id": 13,
+      "label": "High schools",
+      "center": [
+        21432,
+        25332
+      ]
+    },
+    {
+      "id": 4,
+      "label": "Stories in rhyme",
+      "center": [
+        14786,
+        26021
+      ]
+    },
+    {
+      "id": 22,
+      "label": "Success",
+      "center": [
+        26685,
+        46569
+      ]
+    }
+  ],
   "seed": 17,
   "input": [
     {

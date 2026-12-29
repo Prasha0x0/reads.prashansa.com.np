@@ -7,7 +7,7 @@ export const routes = ['/', '/paper/', '/about/', '/how/', '/map/', '/shelves/',
 export default {
   name: 'The night library', slug: 'pustak', pages: {story: false},
   film: { duration: 24, chapters: [
-    {id:'atlas', start:0, label:'Atlas', title:'A light for every book', detail:'One hundred thousand works, arranged by the books readers put together.', reading:'Each light sits at its measured position on the Goodreads map. Slower devices show a fixed sample of those lights or chapter stills.'},
+    {id:'atlas', start:0, label:'Atlas', title:'A light for every book', detail:'One hundred thousand works, arranged by the books readers put together.', reading:'The large clusters labelled here are '+shelf.labels.map(c=>c.label).join(', ')+'. Each light sits at its measured position on the Goodreads map. Slower devices show a fixed sample of those lights or chapter stills.'},
     {id:'shelf', start:5, label:'Shelf', title:'Five books on one shelf', detail:titles(shelf.input), reading:'I gave each book five stars and asked the browser for four picks.'},
     {id:'neighbours', start:11, label:'Neighbours', title:'What belongs beside them?', detail:titles(shelf.output), reading:'Paper slips travel to each pick. The second shelf holds the final results from the same scorer used on this page.'},
     {id:'reason', start:19, label:'Reason', title:shelf.titles[first.id], detail:'One clue: '+clue+' connect it to '+shelf.titles[reason.book]+'.', reading:'The two shelves settle back into the map. Try a different starting shelf to see what changes.'}

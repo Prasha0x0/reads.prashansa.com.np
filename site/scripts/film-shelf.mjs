@@ -1,4 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
+import { readMap } from '../src/lib/artifacts.ts';
+import { cleanLabel } from '../src/components/map/labels.ts';
 import { createScorer } from '../src/lib/scorer.ts';
 
 const root = new URL('../public/models/', import.meta.url);
@@ -25,8 +27,15 @@ export async function scoreShelf() {
     }
   }
   const files = manifest.versions[version].files;
+  const bytes = await read(files.map[0].path);
+  const map = readMap(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  const counts = new Map();
+  for (let i = 2; i < map.length; i += 3) counts.set(map[i], (counts.get(map[i]) ?? 0) + 1);
+  const labels = JSON.parse(await read(files.clusters[0].path))
+    .sort((a,b) => counts.get(b.id) - counts.get(a.id))
+    .slice(0,3).map(c => ({id:c.id, label:cleanLabel(c.label), center:c.center}));
   return { command: 'node scripts/film-shelf.mjs', built: manifest.built, version,
-    map: files.map[0].path, clusters: files.clusters[0].path, seed: 17, input, settings, output, titles };
+    map: files.map[0].path, labels, seed: 17, input, settings, output, titles };
 }
 if (import.meta.main) await writeFile(new URL('../src/data/film-shelf.json', import.meta.url),
   JSON.stringify(await scoreShelf(), null, 2) + '\n');

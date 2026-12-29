@@ -22,4 +22,7 @@
 [data-short-film] .film-screen{flex:1;height:52px;min-width:0;grid-template-columns:1fr 1fr}
 [data-short-film] .film-art{height:52px}
 [data-short-film] .transport{border:0;padding:0}
-[data-short-film] :is(.scrub,.transport output,.transport a,.transcript){display:none}
+[data-short-film] :is(.scrub,.transport output,.transport a){display:none}
+[data-short-film] #film{flex-wrap:wrap}
+[data-short-film] .transcript{padding:.25rem;border:0;font-size:.85rem}
+[data-short-film] .transcript[open]{flex-basis:100%}
