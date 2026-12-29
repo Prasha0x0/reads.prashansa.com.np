@@ -61,7 +61,7 @@ function draw(){
 function configure(){
   if(!scene)return;
   try{
-    scene.setQuality?.({pixelRatio:tier===0?Math.min(1.5,devicePixelRatio):.8,detail:tier<2?1:.5});
+    scene.setQuality?.({pixelRatio:tier===0?Math.min(1.5,devicePixelRatio):.8,detail:tier===0?1:tier<=2?.65:.3});
     scene.resize(art.clientWidth||1,art.clientHeight||1); scene.setTheme?.(dark()); draw();
   }catch{useStills()}
 }

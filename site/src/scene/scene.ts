@@ -1,118 +1,98 @@
 import * as T from 'three';
-import { readMap } from '../lib/artifacts.ts';
+import {readMap,readPop} from '../lib/artifacts.ts';
 import shelf from '../data/film-shelf.json';
-import { timeline } from './timeline.ts';
+import {timeline} from './timeline.ts';
+import {bindAtlas,leafHeight,onLeaf,starInk} from './atlas.ts';
+import {mapRelief} from './relief.ts';
+import {boundBook,contactShadow,plank} from './bindings.ts';
+import {italicLabel,placeLabel} from './labels.ts';
 
-export async function loadData() {
-  const response = await fetch('/models/' + shelf.map);
-  if (!response.ok) throw Error('Map unavailable');
-  return { points: readMap(await response.arrayBuffer()) };
+async function asset(path:string){
+  const response=await fetch('/models/'+path);
+  if(!response.ok)throw Error('Cannot read film data');
+  return response.arrayBuffer();
+}
+export async function loadData(){
+  const [map,pop,roman,italic]=await Promise.all([asset(shelf.map),asset(shelf.popularity),
+    document.fonts.load('500 48px Newsreader'),document.fonts.load('italic 500 48px Newsreader')]);
+  if(!roman.length||!italic.length)throw Error('Newsreader unavailable');
+  const points=readMap(map),popularity=readPop(pop);
+  if(points.length!==3*popularity.length)throw Error('Map and popularity row counts differ');
+  return {points,popularity};
 }
 
-const ink = '#182430';
-const gold = '#ebc885';
-const palette = ['#d67f66','#e0c998','#87bdb6','#ac9bc2','#b9bc99','#90a7bf'];
-const cloth = ['#843e39','#315d60','#5d4c63','#78603b','#364e69'];
-const titles: Record<string,string> = shelf.titles;
-
-// Draw the spine at print resolution so that the brass rules and lettering stay crisp.
-function lettering(title: string, index: number, spine: boolean) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024; canvas.height = spine ? 138 : 132;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = spine ? cloth[index % cloth.length] : ink;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = gold;
-  for (const x of [12,21,1001,1010]) ctx.fillRect(x, 3, 3, canvas.height-6);
-  ctx.font = 'italic 40px Georgia'; ctx.fillText(String(index+1).padStart(2,'0'), 40, 82);
-  ctx.fillStyle = '#fff2d5'; ctx.font = '54px Georgia';
-  ctx.fillText(title, 122, 85, 846);
-  const tex = new T.CanvasTexture(canvas); tex.colorSpace = T.SRGBColorSpace;
-  return tex;
-}
-
-export function createScene(canvas: HTMLCanvasElement, data: Awaited<ReturnType<typeof loadData>>) {
-  const renderer = new T.WebGLRenderer({canvas, antialias:true});
-  renderer.setClearColor('#101c26');
-  const scene = new T.Scene();
-  const camera = new T.OrthographicCamera(-8,8,5,-5,.1,100);
-  camera.position.z=18;
-  const cloud = new T.Group(); scene.add(cloud);
-  const count=data.points.length/3;
-  const positions=new Float32Array(count*3), colors=new Float32Array(count*3);
-  function position(id:number) {
-    const x=data.points[3*id]/65535-.5, y=data.points[3*id+1]/65535-.5;
-    return new T.Vector3(x*15,y*10,Math.sin(x*9+y*4)*.38);
-  }
-  for(let i=0;i<count;i++) {
-    // A coprime stride puts a fixed sample across the catalogue at every draw range.
-    const id=(i*7919+149)%count, cluster=data.points[3*id+2];
-    position(id).toArray(positions,i*3);
-    new T.Color(palette[cluster%palette.length]).toArray(colors,i*3);
+const titles:Record<string,string>=shelf.titles;
+const palette=['#ef964b','#4cc2bf','#df745f','#80a5f0','#c3ab63','#79c59b','#b59de9','#edba6a'];
+export function createScene(canvas:HTMLCanvasElement,data:Awaited<ReturnType<typeof loadData>>){
+  const renderer=new T.WebGLRenderer({canvas,antialias:true});renderer.setClearColor('#101c26');
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera(36,1,.1,120);
+  scene.fog=new T.FogExp2('#101c26',.021);
+  scene.add(new T.HemisphereLight(0xd0dfea,0x323d47,1.25));
+  const key=new T.DirectionalLight(0xffdeaf,2.85);key.position.set(-4,7,8);scene.add(key);
+  const rim=new T.DirectionalLight(0x85d6ff,2.35);rim.position.set(4,4,-4);scene.add(rim);
+  const table=plank(40,true);table.scale.z=15;table.position.set(0,-4.1,-3);scene.add(table);
+  const cloud=new T.Group();scene.add(cloud);
+  const relief=mapRelief(data.points),paint=bindAtlas(cloud,relief),count=data.popularity.length;
+  const positions=new Float32Array(count*3),colors=new Float32Array(count*3),importance=new Float32Array(count),ridges=new Float32Array(count);
+  const mapRow=(id:number)=>{
+    const x=(data.points[id*3]/65535-.5)*15,y=(data.points[id*3+1]/65535-.5)*10,p=data.popularity[id]/65535;
+    return {x,y,p,r:relief(x,y)+.045+.18*p};
+  };
+  const tones=palette.map(c=>new T.Color(c));
+  for(let i=0;i<count;i++){
+    const id=(i*7919+149)%count,{x,y,p,r}=mapRow(id);
+    positions.set([x,y,leafHeight(x)+.018],3*i);tones[data.points[id*3+2]%tones.length].toArray(colors,3*i);importance[i]=p;ridges[i]=r;
   }
   const geo=new T.BufferGeometry();
-  geo.setAttribute('position',new T.BufferAttribute(positions,3));
-  geo.setAttribute('color',new T.BufferAttribute(colors,3));
-  const dust=new T.PointsMaterial({size:.037,vertexColors:true,transparent:true,depthWrite:false,blending:T.AdditiveBlending});
-  cloud.add(new T.Points(geo,dust));
-  const labels=shelf.labels.map((cluster,i)=>{
-    const mat=new T.SpriteMaterial({map:lettering(cluster.label,i,false),transparent:true,depthTest:false});
-    const sprite=new T.Sprite(mat); sprite.scale.set(2.7,.35,1);
-    sprite.position.set((cluster.center[0]/65535-.5)*15,(cluster.center[1]/65535-.5)*10,.6);
-    cloud.add(sprite);return sprite;
+  geo.setAttribute('position',new T.BufferAttribute(positions,3));geo.setAttribute('ink',new T.BufferAttribute(colors,3));geo.setAttribute('popularity',new T.BufferAttribute(importance,1));geo.setAttribute('ridge',new T.BufferAttribute(ridges,1));
+  const dust=starInk(),halo=starInk(true);cloud.add(new T.Points(geo,dust),new T.Points(geo,halo));
+  const regions=shelf.labels.map(c=>{
+    const x=(c.center[0]/65535-.5)*15,y=(c.center[1]/65535-.5)*10,name=italicLabel(c.label);
+    scene.add(name.sprite,name.line);return {x,y,r:relief(x,y)+.17,name};
   });
-  const firstReason = shelf.output[0].reasons[0];
-  const connection = firstReason.kind === 'text' ? 'Similar to ' : 'Often read with ';
-  const reason = new T.Sprite(new T.SpriteMaterial({
-    map: lettering(connection + titles[firstReason.book], 0, false), transparent:true, depthTest:false
-  }));
-  reason.scale.set(5.7,.72,1); reason.position.set(3.12,-2.38,2); scene.add(reason);
-  const boards=[-1,1].map(side=>{
-    const board=new T.Mesh(new T.BoxGeometry(5.9,.12,.32),new T.MeshBasicMaterial({color:'#b39770'}));
-    board.position.set(side*3.12,-1.8,1.8);scene.add(board);return board;
+  const shelves=[shelf.input,shelf.output].map((source,bank)=>{
+    const board=plank(bank?4.48:4.9);scene.add(board);
+    const books=source.map((b,i)=>{
+      const book=boundBook(titles[b.id],i+bank*5),shadow=contactShadow();scene.add(book.group,shadow);
+      return {...book,id:b.id,shadow,origin:mapRow(b.id)};
+    });return {board,books};
   });
-  const books=[shelf.input,shelf.output].flatMap((group,bank)=>group.map((book,i)=>{
-    const width=5.45-i*.12, height=.55;
-    const mat=new T.MeshBasicMaterial({map:lettering(titles[book.id],i+bank*5,true)});
-    const edge=new T.MeshBasicMaterial({color:'#d2bd96'});
-    const mesh=new T.Mesh(new T.BoxGeometry(width,height,.36),[edge,edge,edge,edge,mat,edge]);scene.add(mesh);
-    const target=new T.Vector3((bank?1:-1)*3.12+(i%2)*.09,-1.45+i*.58,2);
-    return {mesh,book,bank,i,target};
-  }));
-  const slips=shelf.output.map(()=>{const m=new T.Mesh(new T.PlaneGeometry(.44,.2),new T.MeshBasicMaterial({color:gold,side:T.DoubleSide}));scene.add(m);return m});
-  return {
-    seek(seconds:number) {
-      const s=timeline(seconds);
-      reason.visible=s.reason>.01; reason.material.opacity=s.reason;
-      cloud.rotation.set(.78*(1-s.glide),-.18+.27*s.glide,-.12+.16*s.glide);
-      cloud.scale.setScalar(1.48-.52*s.glide);
-      cloud.position.set(.55-.75*s.glide,.15+.45*s.glide,-2);
-      cloud.updateMatrixWorld();
-      dust.opacity=(.035+.42*(1-s.shelf))*s.light;
-      labels.forEach(label=>{label.material.opacity=s.light*(1-s.shelf);label.visible=label.material.opacity>.03});
-      boards.forEach((b,i)=>{const f=i?s.picks:s.shelf;b.scale.x=Math.max(.001,f);b.visible=f>.04});
-      for(const {mesh,book,bank,i,target} of books) {
-        const f=bank?s.picks:s.shelf, start=cloud.localToWorld(position(book.id));
-        mesh.position.copy(start).lerp(target,f);mesh.position.y+=Math.sin(Math.PI*f)*(.6+i*.12);
-        mesh.rotation.set(.18*(1-f),-.25*(1-f),.27*(1-f));
-        mesh.scale.setScalar(.017+.983*f);mesh.visible=f>.005;
-      }
-      slips.forEach((slip,i)=>{
-        const u=Math.max(0,Math.min(1,s.search*1.35-i*.1));
-        slip.position.copy(books[i].target).lerp(cloud.localToWorld(position(shelf.output[i].id)),u);
-        slip.position.y+=Math.sin(Math.PI*u)*2;slip.position.z+=.5;
-        slip.rotation.z=.7-u*1.3;slip.scale.setScalar(s.paper);slip.visible=s.paper>.03;
+  let width=1,height=1,detail=1;
+  const focus=new T.Vector3();
+  function seek(seconds:number){
+    const s=timeline(seconds),portrait=width/height<.85,fold=.92*(1-s.light),rise=.08+.92*s.light;
+    cloud.rotation.set(-1.03+.57*s.glide,-.14+.21*s.glide,-.12+.10*s.glide);
+    cloud.position.set(0,-.1,-2.7);cloud.updateMatrixWorld();
+    camera.position.set(-2.25+3.25*s.glide,1.05+2.45*s.glide,(portrait?6.2:7.0)+(portrait?17:8)*s.glide);
+    focus.set(-1.1+1.05*s.glide,.45-(portrait?2.5:.5)*s.glide,-1.3);
+    camera.position.lerp(new T.Vector3(.65,3.1,portrait?14.4:11.6),s.shelf);
+    focus.lerp(new T.Vector3(0,portrait?-.4:.12,.55),s.shelf);
+    camera.lookAt(focus);camera.updateMatrixWorld();
+    paint(1-s.shelf,fold,rise);dust.uniforms.fold.value=fold;dust.uniforms.rise.value=rise;dust.uniforms.glide.value=s.light;dust.uniforms.strength.value=1.9-1.25*s.shelf;
+    for(const k of Object.keys(dust.uniforms))if(k!=="halo")halo.uniforms[k].value=dust.uniforms[k].value;
+    const occupied:{x:number,y:number,w:number,h:number}[]=[];
+    regions.forEach((r,i)=>placeLabel(r.name,cloud.localToWorld(onLeaf(r.x,r.y,r.r,fold,rise)),camera,width,height,i>1&&detail<.5?0:s.labels[i]*(1-s.shelf),occupied));
+    for(const [bank,row] of shelves.entries()){
+      const f=bank?s.picks:s.shelf;
+      const x=portrait?0:(bank?2.52:-2.58),y=portrait?(bank?-2.48:.82):-1.45;
+      row.board.position.set(x,y,.48);row.board.scale.set(Math.max(.001,f),1,Math.max(.001,f));row.board.visible=f>.03;
+      let cursor=x-row.books.reduce((v,b)=>v+b.width+.11,0)/2-.25;
+      row.books.forEach((b,i)=>{
+        const hero=i===row.books.length-1,landing=cursor+b.width/2+(hero?.49:0);cursor+=b.width+.11;
+        const destination=new T.Vector3(landing,y+.11+b.height/2,.53+(hero?.16:0));
+        const a=b.origin,start=cloud.localToWorld(onLeaf(a.x,a.y,a.r,fold,rise));b.group.position.copy(start).lerp(destination,f);
+        b.group.position.y+=Math.sin(Math.PI*f)*1.65;b.group.rotation.set(.18*(1-f),hero?-.79:-.12+.04*(i%3),hero?-.045:.025*(i%3-1));
+        b.group.scale.setScalar(.006+.994*f);b.group.visible=f>.002;
+        b.shadow.position.set(landing,y+.115,destination.z);b.shadow.scale.set(b.width*2.4,b.depth*1.16,1);b.shadow.visible=f>.93;
       });
-      renderer.render(scene,camera);
-    },
-    resize(w:number,h:number){const aspect=w/h, half=Math.max(3.8,6.7/aspect);
-      camera.top=half;camera.bottom=-half;camera.left=-half*aspect;camera.right=half*aspect;camera.updateProjectionMatrix();renderer.setSize(w,h,false)},
-    setQuality(q:{pixelRatio:number,detail:number}){renderer.setPixelRatio(q.pixelRatio);geo.setDrawRange(0,q.detail<1?25000:count)},
-    dispose(){const materials=new Set<T.Material>();scene.traverse(obj=>{
-      if(obj instanceof T.Mesh || obj instanceof T.Points || obj instanceof T.Sprite){
-        if(!(obj instanceof T.Sprite))obj.geometry.dispose();
-        for(const m of [obj.material].flat())materials.add(m);
-      }
-    });for(const m of materials){if('map' in m && m.map instanceof T.Texture)m.map.dispose();m.dispose()}renderer.dispose()}
+    }
+    renderer.render(scene,camera);
+  }
+  return {seek,resize(w:number,h:number){width=w;height=h;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);
+    dust.uniforms.pointWidth.value=renderer.getPixelRatio()*Math.max(1.6,Math.min(3.8,w/350));},
+    setQuality(q:{pixelRatio:number,detail:number}){detail=q.detail;renderer.setPixelRatio(q.pixelRatio);geo.setDrawRange(0,detail>=1?count:detail>=.5?40000:14000)},
+    dispose(){const geometry=new Set<T.BufferGeometry>(),materials=new Set<T.Material>(),textures=new Set<T.Texture>();
+      scene.traverse(o=>{if(o instanceof T.Mesh || o instanceof T.Points || o instanceof T.Line || o instanceof T.Sprite){if(!(o instanceof T.Sprite))geometry.add(o.geometry);for(const m of [o.material].flat())materials.add(m)}});
+      for(const m of materials){for(const v of Object.values(m))if(v instanceof T.Texture)textures.add(v);m.dispose()}for(const t of textures)t.dispose();for(const g of geometry)g.dispose();renderer.dispose();}
   };
 }

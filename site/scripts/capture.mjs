@@ -17,13 +17,14 @@ await withBrowser(async(origin,browser)=>{
   await page.waitForFunction(()=>window.__film);
   const art=page.locator('.film-art');
   await art.evaluate(el=>{
+    document.body.append(el);
     Object.assign(el.style,{position:'fixed',inset:'0',height:'100vh',width:'100vw',zIndex:'20',minHeight:'0'});
-    el.parentElement.style.isolation='auto';
+    el.style.background='#101c26';
   });
   async function size(width,height){await page.setViewportSize({width,height});await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))}
   async function frame(t){
     await page.evaluate(async t=>{await window.__film.seek(t);if(document.querySelector('#film').dataset.tier!=='scene')throw Error('Capture requires the real scene')},t);
-    return page.locator('.film-art canvas').screenshot({timeout:10000});
+    return art.screenshot({timeout:10000});
   }
   if(mode==='stills'){
     await mkdir(join(dir,'film'),{recursive:true});
@@ -32,7 +33,10 @@ await withBrowser(async(origin,browser)=>{
       const dest=join(dir,path);await sharp(await frame(t)).toFile(dest);
       if(dir===resolve('public')){await mkdir('dist/film',{recursive:true});await copyFile(dest,join('dist',path))}
     }
-    for(const c of film.chapters)await save(c.start,1200,750,'film/'+c.id+'.webp');
+    for(const [i,c] of film.chapters.entries()){
+      const next=film.chapters[i+1]?.start ?? film.duration;
+      await save(c.start+(next-c.start)*.68,1200,750,'film/'+c.id+'.webp');
+    }
     await save(film.poster.wide,1440,900,'film/wide.webp');await save(film.poster.tall,640,720,'film/tall.webp');
     await save(film.poster.og,1200,630,'og.png');
   }else if(mode==='sheet'){

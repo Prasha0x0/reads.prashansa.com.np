@@ -35,7 +35,7 @@ export async function scoreShelf() {
     .sort((a,b) => counts.get(b.id) - counts.get(a.id))
     .slice(0,3).map(c => ({id:c.id, label:cleanLabel(c.label), center:c.center}));
   return { command: 'node scripts/film-shelf.mjs', built: manifest.built, version,
-    map: files.map[0].path, labels, seed: 17, input, settings, output, titles };
+    popularity: files.pop[0].path, map: files.map[0].path, labels, seed: 17, input, settings, output, titles };
 }
 if (import.meta.main) await writeFile(new URL('../src/data/film-shelf.json', import.meta.url),
   JSON.stringify(await scoreShelf(), null, 2) + '\n');

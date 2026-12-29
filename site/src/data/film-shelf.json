@@ -2,6 +2,7 @@
   "command": "node scripts/film-shelf.mjs",
   "built": "2026-12-18T21:23:04.238353+00:00",
   "version": "goodreads",
+  "popularity": "shared/pop.b1bc1955aa.bin",
   "map": "goodreads/map.486f5c8f09.bin",
   "labels": [
     {
