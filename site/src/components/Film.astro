@@ -1,0 +1,27 @@
+---
+import config from '../../site.config.mjs';
+import '../styles/film.css';
+const {film} = config;
+---
+<a class="skip-picks" href="#book-search">Skip to the picks</a>
+<section id="film" aria-labelledby="film-title" tabindex="0">
+<div class="film-screen">
+  <div class="film-art" aria-hidden="true">
+    <picture><source media="(max-width: 650px)" srcset="/film/tall.webp"/><img src="/film/wide.webp" width="1200" height="750" alt="" fetchpriority="high"/></picture>
+    <div class="film-stills"></div>
+  </div>
+  <div class="film-copy"><p class="eyebrow">From shelf to shelf</p><h2 id="film-title">{config.name}</h2>
+    {film.chapters.map((c,i)=><div class="film-cue" hidden={i!==0}><h2>{c.title}</h2><p>{c.detail}</p></div>)}
+  </div>
+</div>
+<div class="transport">
+  <button type="button" data-play aria-label="Pause film">Pause</button>
+  <div class="scrub"><label for="film-time">Film position</label>
+  <input type="range" id="film-time" min="0" max={film.duration} step=".01" value="0" aria-valuetext={'0 seconds, '+film.chapters[0].label}/>
+  <div class="marks" aria-hidden="true">{film.chapters.map(c=><span data-time={c.start}></span>)}</div></div>
+  <output for="film-time">{film.chapters[0].label}</output>
+  <a href="/map/">Explore the map</a>
+</div>
+<details class="transcript"><summary>Read the film</summary>{film.chapters.map(c=><section><h2>{c.title}</h2><p>{c.detail} {c.reading}</p></section>)}</details>
+</section>
+<script>import '../scripts/film';</script>

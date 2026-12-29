@@ -11,6 +11,12 @@ export let latest: Result | null = null;
 export { storageMode, exportJSON } from '../lib/profile.ts';
 
 export function emit(name: string, detail?: unknown) {
+  if (name === 'profile-changed') {
+    try {
+      if (profile.books.length) localStorage.setItem('pustak-has-books', '1');
+      else localStorage.removeItem('pustak-has-books');
+    } catch {}
+  }
   document.dispatchEvent(new CustomEvent(`pustak:${name}`, { detail }));
 }
 

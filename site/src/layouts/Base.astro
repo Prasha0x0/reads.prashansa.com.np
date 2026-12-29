@@ -35,6 +35,9 @@ const current = (href: string) => Astro.url.pathname === href ? 'page' : undefin
     <link rel="manifest" href="/manifest.webmanifest" />
     <script is:inline>
       try {
+        if (!location.search.includes('film=') && (localStorage.getItem('pustak-has-books') || localStorage.getItem('pustak-film') === 'paused')) {
+          document.documentElement.dataset.shortFilm = 'true';
+        }
         const theme = localStorage.getItem('pustak-theme');
         if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
       } catch {}

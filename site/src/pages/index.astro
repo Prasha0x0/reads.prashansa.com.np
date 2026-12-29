@@ -1,4 +1,5 @@
 ---
+import Film from '../components/Film.astro';
 import Base from '../layouts/Base.astro';
 import { cardTitle, formatYear } from '../lib/book-display.ts';
 import { coverColour, typographicCover } from '../lib/cover.ts';
@@ -34,6 +35,7 @@ for (const file of files) {
 const openings = shelves.map(shelf => shelf.ids.slice(0, 6).filter(id => books.has(id)));
 ---
 <Base title="Book picks" description="Find your next book through your own reading or a starting shelf. Your library stays in your browser.">
+  <Film />
   <div class="home">
     <header class="home-head">
       <div class="reader-line">

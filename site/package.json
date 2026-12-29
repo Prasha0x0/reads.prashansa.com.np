@@ -17,7 +17,11 @@
     "verify": "astro check && npm run build && node scripts/check-links.mjs",
     "test": "node --test tests/unit/",
     "test:e2e": "playwright test",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "card": "node scripts/capture.mjs card",
+    "stills": "node scripts/capture.mjs stills",
+    "sheet": "node scripts/capture.mjs sheet",
+    "audit": "node scripts/audit.mjs"
   },
   "dependencies": {
     "@huggingface/tokenizers": "0.2.0",
