@@ -18,7 +18,7 @@ export async function readSharedJSON<T>(file: SharedFile, pinned?: Manifest): Pr
 }
 
 function unpack([id, work, title, authors, year, coverId, lang, subjects, wikipedia]: PackedRow): CatalogueRow {
-  return { id, work, title, authors, year, coverId, lang, subjects, wikipedia };
+  return { id, work, title, authors, year, coverId, lang, subjects, wikipedia, displayTitle: wikipedia };
 }
 
 const releases = new WeakMap<Manifest, Map<string, Promise<CatalogueRow[]>>>();

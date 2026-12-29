@@ -45,6 +45,7 @@ export interface Pick {
 }
 
 export interface CatalogueRow {
+  displayTitle?: string | null;
   id: number;
   work: string;
   title: string;

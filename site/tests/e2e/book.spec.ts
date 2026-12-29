@@ -145,3 +145,12 @@ test.describe('with the catalogue', () => {
     });
   }
 });
+
+test('the starting shelf and detail heading use the same English catalogue title', async ({page}) => {
+  await page.goto('/lab/');
+  const link = page.getByRole('link', {name:'The Namesake', exact:true}).first();
+  const href = await link.getAttribute('href');
+  await page.goto(href!);
+  await expect(page.getByRole('heading',{name:'The Namesake',level:1})).toBeVisible();
+  await expect(page.locator('[data-alternate-title]')).toContainText('El Buen Nombre');
+});

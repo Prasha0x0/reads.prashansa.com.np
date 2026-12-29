@@ -224,6 +224,12 @@ class PustakSearch extends HTMLElement {
     input.addEventListener('input', search, { signal });
     this.querySelector('form')!.addEventListener('submit', event => {
       event.preventDefault();
+      if (!input.value.trim()) {
+        close();
+        status.textContent = 'Enter a book title or describe a mood.';
+        input.focus();
+        return;
+      }
       if (list.childElementCount) choose(active < 0 ? 0 : active);
       else search();
     }, { signal });

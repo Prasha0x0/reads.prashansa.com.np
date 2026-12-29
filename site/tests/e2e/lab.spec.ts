@@ -4,6 +4,9 @@ import {expect, test} from '@playwright/test';
 test('a long paste and replaced queries leave the shelf lab searchable', async ({page}) => {
   await page.goto('/lab/');
   const input = page.getByRole('combobox', {name: 'Search by book or mood'});
+  await input.fill('     ');
+  await input.press('Enter');
+  await expect(page.locator('pustak-search [role=status]')).toHaveText('Enter a book title or describe a mood.');
   await input.fill('imaginary '.repeat(752));
   expect((await input.inputValue()).length).toBeLessThanOrEqual(160);
   await input.evaluate((el: HTMLInputElement) => {

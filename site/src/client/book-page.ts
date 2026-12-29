@@ -1,4 +1,4 @@
-import { displaySubjects, neighbourShelves, pickLine, previewOrder, repeats, subjectLabel } from '../lib/book-display.ts';
+import { cardTitle, displaySubjects, neighbourShelves, pickLine, previewOrder, repeats, subjectLabel } from '../lib/book-display.ts';
 import { coverColour, coverUrl, typographicCover } from '../lib/cover.ts';
 import { loadManifest } from '../lib/manifest.ts';
 import type { CatalogueRow, Settings, Shelf } from '../lib/types.ts';
@@ -87,7 +87,7 @@ class PustakBook extends HTMLElement {
     const status = this.field('status');
     this.dataset.state = 'lookup';
     this.querySelector('[data-read-edition]')?.remove();
-    for (const field of ['actions', 'jacket', 'description', 'search-link', 'subject-group', 'facts', 'wiki', 'why']) {
+    for (const field of ['alternate-title', 'actions', 'jacket', 'description', 'search-link', 'subject-group', 'facts', 'wiki', 'why']) {
       this.field(field).hidden = true;
     }
     this.about = this.summary = undefined;
@@ -126,8 +126,12 @@ class PustakBook extends HTMLElement {
       if (!row) { empty('This book could not be found in the catalogue.'); return; }
       this.built = built;
       this.dataset.work = row.work;
-      this.field('title').textContent = row.title;
-      document.title = `${row.title} | Pustak`;
+      const title = cardTitle(row);
+      this.field('title').textContent = title;
+      document.title = `${title} | Pustak`;
+      const alternate = this.field('alternate-title');
+      alternate.textContent = title !== row.title ? 'Also catalogued as ' + row.title : '';
+      alternate.hidden = !alternate.textContent;
       this.field('byline').textContent = row.authors ?? '';
       const why = this.field('why');
       why.textContent = pickLine(fragment.get('why') ?? '');
@@ -242,9 +246,10 @@ class PustakBook extends HTMLElement {
 
   private showCover(row: CatalogueRow, local: boolean, signal: AbortSignal) {
     const box = this.field('cover');
-    box.style.backgroundColor = coverColour(row.title);
+    const title = cardTitle(row);
+    box.style.backgroundColor = coverColour(title);
     const image = box.querySelector('img')!;
-    image.src = typographicCover(row.title, row.authors);
+    image.src = typographicCover(title, row.authors);
     if (local || !row.coverId || row.coverId <= 0) return;
     const rendition = new Image();
     rendition.referrerPolicy = 'no-referrer';
