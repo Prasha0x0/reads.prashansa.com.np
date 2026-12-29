@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import socket
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -30,7 +29,7 @@ def test_run_roundtrip(tmp_path: Path) -> None:
     record = load_run(directory / "run.json")
     assert {
         "id", "kind", "track", "model", "role", "config", "config_sha256",
-        "git_commit", "git_dirty", "host", "data_versions", "split_sha256",
+        "git_commit", "git_dirty", "data_versions", "split_sha256",
         "seeds", "started", "finished", "duration_s", "metrics",
     } <= record.keys()
     assert record["metrics"] == {"users": 3, "ndcg@20": 0.1}
@@ -54,13 +53,9 @@ def test_run_refuses_overwrite(tmp_path: Path) -> None:
     assert path.read_bytes() == original
 
 
-def test_host_is_hashed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    hostname = "synthetic-test-machine"
-    monkeypatch.setattr(socket, "gethostname", lambda: hostname)
+def test_run_omits_machine_identity(tmp_path: Path) -> None:
     run = start_run("site", "open", "browser", "measure", {}, runs_dir=tmp_path)
-    text = (run.finish() / "run.json").read_text(encoding="utf-8")
-    assert hostname not in text
-    assert json.loads(text)["host"] == hashlib.sha256(hostname.encode("utf-8")).hexdigest()[:12]
+    assert "host" not in load_run(run.finish())
 
 
 def test_run_ids_and_config_hash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

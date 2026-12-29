@@ -466,9 +466,9 @@ def _site(e: Evidence, t: dict) -> Decision:
                 checks.append((False, f"{key} ours {_fmt(_metrics(run).get(key))}, "
                                f"reference {_fmt(_metrics(reference).get(key))}"))
         if run and reference:
-            for key in ("host", "day", "script"):
+            for key in ("pair", "day", "script"):
                 def source(r: Record, key: str = key) -> Any:
-                    defaults = {"host": r["host"], "day": r["started"][:10], "script": None}
+                    defaults = {"pair": None, "day": r["started"][:10], "script": None}
                     return r["config"].get(key, defaults[key])
 
                 a, b = source(run), source(reference)

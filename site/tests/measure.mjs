@@ -1,6 +1,5 @@
-import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { hostname, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
@@ -424,8 +423,9 @@ async function main() {
   const { values } = parseArgs({ options: {
     url: { type: 'string' }, runs: { type: 'string', default: '5' }, out: { type: 'string' },
     reference: { type: 'boolean', default: false }, lighthouse: { type: 'boolean' },
-    flow: { type: 'string' },
+    flow: { type: 'string' }, pair: { type: 'string' },
   } });
+  if (values.pair && !/^pair-[0-9]{1,8}$/.test(values.pair)) throw Error('Use an anonymous label such as --pair pair-1.');
   const baseURL = siteURL(values.url);
   const runs = Number(values.runs);
   if (!Number.isSafeInteger(runs) || runs < 1) throw new Error('--runs must be a positive integer.');
@@ -452,7 +452,7 @@ async function main() {
   const output = {
     script: 'site/tests/measure.mjs', url: baseURL, reference: values.reference,
     measured_at: measuredAt,
-    host: createHash('sha256').update(hostname(), 'utf8').digest('hex').slice(0, 12),
+    pair: values.pair,
     profile, runs, metrics, samples,
   };
   await mkdir(dirname(values.out), { recursive: true });

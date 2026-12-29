@@ -57,7 +57,7 @@ Both versions use the same mood search. A static encoder turns your phrase into 
 
 NDCG gives more weight to a withheld book when it appears near the top of the list. Recall at cutoff `k` is `hits / min(k, relevant)`, where `relevant` counts the reader's eligible withheld books. Long-tail share measures how often the model picks books outside the most popular group. Each interval gives the paired difference in NDCG from the best eligible tuned baseline on that track.
 
-The frozen candidate sets contain 94,756 works on `open` and 94,923 on `goodreads`. Both exceed the [EASE limit of 30,000 works](config/acceptance.json). On `open`, SANSA uses a resumable 30-trial search. On `goodreads`, the SANSA run records a memory limit at about 49 GB while forming the matrix product `XᵀX`. The tables give the available test results.
+The frozen candidate sets contain 94,756 works on `open` and 94,923 on `goodreads`. Both exceed the [EASE limit of 30,000 works](config/acceptance.json). On `open`, SANSA uses a resumable 30-trial search. On `goodreads`, the public records contain no completed SANSA test or peak-memory measurement. The tables give the available test results.
 
 ### Open
 
@@ -96,7 +96,7 @@ Three [targets](SCOREBOARD.md#targets) remain unmet. M1 shows no proven ranking 
 
 M4 uses `open` to compare the shipped mood encoder with its teacher on English subject queries. See the [query results](SCOREBOARD.md#queries) and [M4 decision](SCOREBOARD.md#targets).
 
-The S8 figures for 18 December 2026 use `site/tests/measure.mjs` on the same host with the same browser settings for both sites. See the [S8 measurements and limits](SCOREBOARD.md#site).
+The S8 figures for 19 December 2026 (UTC) use `site/tests/measure.mjs` on the same host with the same browser settings for both sites. See the [S8 measurements and limits](SCOREBOARD.md#site).
 
 | Site | Time to first pick with an empty cache (ms) | Compressed first-load bytes |
 | --- | ---: | ---: |

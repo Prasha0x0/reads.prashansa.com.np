@@ -33,7 +33,7 @@ For the hybrid, use validation to choose between `rating` and `binary` profile w
 | `open` | EASE | No test result. The split has 94,756 candidates. The [EASE limit](../config/acceptance.json) is 30,000 works. |
 | `goodreads` | EASE | No test result. The split has 94,923 candidates. The same limit applies. |
 | `open` | SANSA | The resumable 30-trial search stores completed trials in its journal. See the `open` scoreboard for test coverage. |
-| `goodreads` | SANSA | No test result. The run records a memory limit at about 49 GB while forming `XᵀX`. |
+| `goodreads` | SANSA | No test result. The public records contain no completed test or peak-memory measurement. |
 | `goodreads` | SASRec | The [track table](../SCOREBOARD.md#goodreads) gives the test seed count. M1 requires three distinct seeds. |
 
 Fix the best settings before opening the test histories. Use `pustak evaluate` for baseline tests. Fit those settings on the full training set. Record the tuning run id in each test run. Use the same model, track, split digest and winning parameters. Record each seed separately. Repeat neural evaluations with distinct seeds.
@@ -82,7 +82,7 @@ The [acceptance file](../config/acceptance.json) gives the exact cutoffs, budget
 | S5 | Check the largest build file, largest model part, file count and total bytes. Omit `route`, `routes`, `custom_domain` and `run_worker_first` from the site configuration. Keep model files out of the Git index. |
 | S6 | Check the request log during import, recommendations, map use and query search. Allow only the configured cover and redirect hosts, and Wikipedia on a book page. With external requests off, the browser must contact no third-party hosts. |
 | S7 | After a visit, the scripted session must work offline. |
-| S8 | Measure both sites with the same script on the same host and day. Pustak must use fewer first-load bytes and take less time to give the first recommendation. |
+| S8 | Measure both sites with the same script on the same host and UTC day. Pass the same anonymous comparison label (for example, `--pair pair-1`) to both invocations of `site/tests/measure.mjs`. Use a new label when changing machines. Pustak must use fewer first-load bytes and take less time to give the first recommendation. |
 | R1 | Save evidence that fine-tuning finishes within the notebook time limit on the specified free runtime. Also save evidence that quickstart finishes on its specified free runtime. |
 | R2 | Save evidence of a working Deploy button copy. If deployment fails, record the failure and give the manual procedure in the README. |
 | R3 | Check metric claims in the configured documents, cards, deck sources and site data against the report or run metrics at the published precision. Review claims the script cannot read. |

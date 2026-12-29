@@ -16,7 +16,7 @@ from pustak import runs, scoreboard, sitemeasure
         (2000, 15001, 15002, 101, {}, False, True),
         (2000, 15000, 15000, 101, {}, True, False),
         (2000, 15000, 15001, 100, {}, True, False),
-        (2000, 15000, 15001, 101, {"host": "second-machine"}, True, False),
+        (2000, 15000, 15001, 101, {"pair": "pair-2"}, True, False),
         (2000, 15000, 15001, 101, {"script": "different.mjs"}, True, False),
         (2000, 15000, 15001, 101, {"measured_at": "2026-12-17T00:00:00Z"}, True, False),
     ],
@@ -38,7 +38,7 @@ def test_site_decisions(
         "profile": {"cpu_throttling_rate": 4},
         "runs": 1,
         "script": "site/tests/measure.mjs",
-        "host": "first-machine",
+        "pair": "pair-1",
         "measured_at": "2026-12-17T00:15:00+01:00",
     }
     ours = {
@@ -71,7 +71,7 @@ def test_site_decisions(
     assert record["config"] == {
         "url": "https://site.invalid",
         "script": common["script"],
-        "host": common["host"],
+        "pair": common["pair"],
         "profile": common["profile"],
         "runs": 1,
         "day": "2026-12-16",

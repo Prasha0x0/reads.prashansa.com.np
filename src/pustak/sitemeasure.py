@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -28,10 +29,10 @@ def cli_sitemeasure(argv: list[str]) -> int:
             raise ValueError("metrics must be a nonempty object")
         config = {key: data[key] for key in ("url", "script", "profile", "runs")}
         config["day"] = timestamp.astimezone(UTC).date().isoformat()
-        if "host" in data:
-            if not isinstance(data["host"], str) or not data["host"].strip():
-                raise ValueError("host must identify the measurement machine")
-            config["host"] = data["host"]
+        if "pair" in data:
+            if not isinstance(data["pair"], str) or not re.fullmatch(r"pair-[0-9]{1,8}", data["pair"]):
+                raise ValueError("pair must be an anonymous comparison label such as pair-1")
+            config["pair"] = data["pair"]
         model = "reference" if data["reference"] else "measure"
         with start_run("site", "site", model, "measure", config, runs_dir=args.runs) as run:
             run.log(**data["metrics"])

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import socket
 import subprocess
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -151,7 +150,6 @@ def start_run(
         "config_sha256": digest,
         "git_commit": commit.decode("ascii", errors="replace") if commit else None,
         "git_dirty": bool(status) if status is not None else None,
-        "host": hashlib.sha256(socket.gethostname().encode("utf-8")).hexdigest()[:12],
         "data_versions": json.loads(json.dumps(data_versions or {}, default=_scalar)),
         "split_sha256": split_sha256,
         "seeds": json.loads(json.dumps({} if seeds is None else seeds, default=_scalar)),
