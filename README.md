@@ -138,7 +138,18 @@ For the `q3` mood student, follow the [query build and evaluation procedure](doc
 
 Button deployment verification is pending. If the copy lacks `package.json` or the site sources, use the [full repository procedure](docs/DEPLOY.md#deploy-from-your-computer).
 
-For manual deployment, use Node.js 26. Start in the root of the full repository.
+To open the site locally, use Node.js 26. Start in the root of the full repository.
+
+```sh
+cd site
+npm ci
+npm run build
+npm run preview -- --local
+```
+
+Open the local address printed by Wrangler (usually `http://localhost:8787`). Press Ctrl+C to stop the preview.
+
+For manual deployment, start again in the repository root.
 
 ```sh
 cd site && npm ci && npm run build && npx wrangler deploy
