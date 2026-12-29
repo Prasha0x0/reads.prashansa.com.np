@@ -20,7 +20,7 @@ const work=Object.keys(manifest.reader.books)[0];
 const locations={'/':'/?film=3.35','/book/':'/book/?w='+work,'/read/':'/read/#w='+work,'/map/':'/map/?book=5'};
 
 await withBrowser(async (origin, browser) => {
-  for (const route of (values.route ? selected(values.route,routes,'a route') : routes.filter(r=>!['/404','/list/'].includes(r)))) {
+  for (const route of (values.route ? selected(values.route,routes,'a route') : routes.filter(r=>!['/404','/list/','/how/'].includes(r)))) {
     for (const preset of selected(values.preset, Object.keys(presets), 'a preset')) {
       for (const theme of selected(values.theme, themes, 'a theme')) {
         const page = await browser.newPage({ viewport: presets[preset], colorScheme: theme });

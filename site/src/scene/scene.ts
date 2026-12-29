@@ -38,7 +38,9 @@ const palette = [
   '#b59de9',
   '#edba6a',
 ];
-export function createScene(canvas: HTMLCanvasElement, data: Awaited<ReturnType<typeof loadData>>) {
+const nextFrame = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+
+export async function createScene(canvas: HTMLCanvasElement, data: Awaited<ReturnType<typeof loadData>>) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true });
   renderer.setClearColor('#101c26');
   const scene = new T.Scene(),
@@ -51,6 +53,7 @@ export function createScene(canvas: HTMLCanvasElement, data: Awaited<ReturnType<
   const rim = new T.DirectionalLight(0x85d6ff, 2.35);
   rim.position.set(4, 4, -4);
   scene.add(rim);
+  await nextFrame();
   const table = plank(40, true);
   table.scale.z = 15;
   table.position.set(0, -4.1, -3);
@@ -72,6 +75,7 @@ export function createScene(canvas: HTMLCanvasElement, data: Awaited<ReturnType<
   };
   const tones = palette.map((c) => new T.Color(c));
   for (let i = 0; i < count; i++) {
+    if (i % 12000 === 0) await nextFrame();
     const id = (i * 7919 + 149) % count,
       { x, y, p, r } = mapRow(id);
     positions.set([x, y, leafHeight(x) + 0.018], 3 * i);
@@ -94,17 +98,21 @@ export function createScene(canvas: HTMLCanvasElement, data: Awaited<ReturnType<
     scene.add(name.sprite, name.line);
     return { x, y, r: relief(x, y) + 0.17, name };
   });
-  const shelves = [shelf.input, shelf.output].map((source, bank) => {
+  type FilmBook = ReturnType<typeof boundBook> & { id: number; shadow: ReturnType<typeof contactShadow>; origin: ReturnType<typeof mapRow> };
+  const shelves: { board: ReturnType<typeof plank>; books: FilmBook[] }[] = [];
+  for (const [bank, source] of [shelf.input, shelf.output].entries()) {
     const board = plank(bank ? 4.48 : 4.9);
     scene.add(board);
-    const books = source.map((b, i) => {
+    const books = [];
+    for (const [i, b] of source.entries()) {
+      await nextFrame();
       const book = boundBook(titles[b.id], i + bank * 5),
         shadow = contactShadow();
       scene.add(book.group, shadow);
-      return { ...book, id: b.id, shadow, origin: mapRow(b.id) };
-    });
-    return { board, books };
-  });
+      books.push({ ...book, id: b.id, shadow, origin: mapRow(b.id) });
+    }
+    shelves.push({ board, books });
+  }
   const strongest = Math.max(...shelf.output.map((p) => p.reasons[0].amount));
   const paths = shelf.output.map((p) => {
     const reason = p.reasons[0],
@@ -141,11 +149,14 @@ export function createScene(canvas: HTMLCanvasElement, data: Awaited<ReturnType<
       (portrait ? 6.8 : 7.2) - 2.3 * enter + (portrait ? 19 : 10.7) * reveal,
     );
     focus.set(-1.1 + 1.05 * s.glide, 0.45 - (portrait ? 2.5 : 0.5) * s.glide, -1.3);
+    // Pull back just for the portrait search so the four real endpoints fit.
+    const tracing = ease(10, 11.8, s.t) * (1 - ease(16.8, 18.9, s.t));
+    const panorama = Math.min(1, Math.max(0, (camera.aspect - 1.15) / 0.45));
     camera.position.lerp(
-      new T.Vector3(0.65, 3.1, portrait ? Math.max(13.8, 8.25 / camera.aspect) : 11.6),
+      new T.Vector3(0.65 - 2 * panorama, 3.1, portrait ? Math.max(13.8, (8.25 + 8 * tracing) / camera.aspect) : 11.6 + 2.2 * panorama),
       s.shelf,
     );
-    focus.lerp(new T.Vector3(0, portrait ? 0.55 - 0.99 * s.picks : 0.12, 0.55), s.shelf);
+    focus.lerp(new T.Vector3(-2.85 * panorama, portrait ? 0.36 - 1.65 * s.picks : -0.32, 0.55), s.shelf);
     key.position.x = -4 + 2.5 * Math.sin(s.shelf * Math.PI * 0.8 + s.picks * 0.55);
     camera.lookAt(focus);
     camera.updateMatrixWorld();
@@ -164,7 +175,7 @@ export function createScene(canvas: HTMLCanvasElement, data: Awaited<ReturnType<
         camera,
         width,
         height,
-        i > 1 && detail < 0.5 ? 0 : s.labels[i] * (1 - ease(4.5, 5.6, s.t)),
+        i > 1 && (portrait || detail < 0.5) ? 0 : s.labels[i] * (1 - ease(4.5, 5.6, s.t)),
         occupied,
       ),
     );

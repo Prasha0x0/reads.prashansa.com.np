@@ -35,7 +35,7 @@ function updateCopy(){
     cues.forEach((cue,j)=>cue.hidden=j!==i);
     label.textContent=chapters[i].label;
   }
-  for(const img of stills.querySelectorAll('img')) img.classList.toggle('current', img.dataset.chapter === String(i));
+  if(fallback) for(const img of stills.querySelectorAll('img')) img.classList.toggle('current', img.dataset.chapter === String(i));
   range.value=String(time);
   range.setAttribute('aria-valuetext',time.toFixed(1)+' seconds, '+chapters[i].label);
 }
@@ -70,6 +70,17 @@ function configure(){
     scene.resize(art.clientWidth||1,art.clientHeight||1); scene.setTheme?.(dark()); draw();
   }catch{useStills()}
 }
+async function hardwareAvailable() {
+  if (!window.Worker || !window.OffscreenCanvas) return true;
+  const probe = new Worker(new URL('../workers/graphics.ts', import.meta.url), { type: 'module' });
+  try {
+    return await new Promise<boolean>(resolve => {
+      probe.onmessage = ({data}) => resolve(data === true);
+      probe.onerror = () => resolve(true);
+      probe.postMessage(null);
+    });
+  } finally { probe.terminate(); }
+}
 async function build(){
   const ticket=generation;
   building=true;
@@ -77,6 +88,8 @@ async function build(){
   let replacement:Scene|undefined;
   let gl:WebGL2RenderingContext|null=null;
   try{
+    if(!capture && !(await hardwareAvailable()))throw Error('Use chapter stills');
+    if(ticket!==generation || !active())return;
     gl=fresh.getContext('webgl2',{antialias:true,failIfMajorPerformanceCaveat:!capture});
     if(!gl)throw Error('WebGL unavailable');
     const info=gl.getExtension('WEBGL_debug_renderer_info');
@@ -110,7 +123,7 @@ function animate(now:number){
       samples=0;sampleTotal=0;
     }
   }
-  const interval=fallback ? 250 : tier<3 ? 0 : 32;
+  const interval=fallback ? 250 : tier<3 ? 1000 / 30 : 50;
   if(now-lastDraw>=interval){draw();lastDraw=now}
   raf=requestAnimationFrame(animate);
 }

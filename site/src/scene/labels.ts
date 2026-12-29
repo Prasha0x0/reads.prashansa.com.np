@@ -8,7 +8,11 @@ export function italicLabel(text: string) {
   c.height = 90;
   ctx.font = 'italic 500 62px Newsreader';
   ctx.shadowColor = '#101619';
-  ctx.shadowBlur = 6;
+  ctx.shadowBlur = 4;
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#12222b';
+  ctx.strokeText(text, 10, 62);
   ctx.fillStyle = '#fff1ce';
   ctx.fillText(text, 10, 62);
   const map = new T.CanvasTexture(c);
@@ -46,7 +50,7 @@ export function placeLabel(
   if (Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1 || ndc.z > 1) return;
   const x = ((1 + ndc.x) * width) / 2,
     y = ((1 - ndc.y) * height) / 2;
-  const h = width < 650 ? 24 : 34,
+  const h = width < 650 ? 26 : 35,
     w = h * label.aspect;
   const unit =
     (2 *
@@ -61,12 +65,13 @@ export function placeLabel(
     [-w - 12, -22],
     [-w - 12, 29],
     [16, -61],
+    [-w / 2, 28],
   ]) {
     const r = { x: x + dx, y: y + dy - h / 2, w, h };
     if (
-      r.x < 8 ||
+      r.x < 20 ||
       r.y < 8 ||
-      r.x + w > width - 8 ||
+      r.x + w > width - 20 ||
       r.y + h > height - 8 ||
       occupied.some(
         (a) => r.x < a.x + a.w + 8 && r.x + w + 8 > a.x && r.y < a.y + a.h + 5 && r.y + h + 5 > a.y,

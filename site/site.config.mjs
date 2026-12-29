@@ -3,7 +3,7 @@ const titles = books => books.map(b => shelf.titles[b.id]).join(' · ');
 const first = shelf.output[0];
 const reason = first.reasons[0];
 const clue = reason.kind === 'cf' ? 'reading patterns' : 'similar book descriptions';
-export const routes = ['/', '/paper/', '/about/', '/how/', '/map/', '/shelves/', '/list/', '/book/', '/read/'];
+export const routes = ['/', '/lab/', '/paper/', '/about/', '/how/', '/map/', '/shelves/', '/list/', '/book/', '/read/'];
 export default {
   name: 'The night library', slug: 'pustak', pages: {story: false},
   film: { duration: 24, chapters: [
@@ -11,5 +11,5 @@ export default {
     {id:'shelf', start:5, label:'Shelf', title:'Five books on one shelf', detail:titles(shelf.input), reading:'For this chosen example I gave each book five stars and asked the browser for four picks.'},
     {id:'neighbours', start:11, label:'Neighbours', title:'What belongs beside them?', detail:titles(shelf.output), reading:'Each fan of light traces the largest recorded contribution to one pick. Its brightness follows that contribution. Map distance illustrates shared taste. The scorer combines reading patterns, descriptions and popularity to choose the second shelf.'},
     {id:'reason', start:19, label:'Reason', title:shelf.titles[first.id], detail:'One clue: '+clue+' connect it to '+shelf.titles[reason.book]+'.', reading:'The two shelves settle back into the map. Try a different starting shelf to see what changes.'}
-  ], poster:{wide:3.35,tall:2.8,og:5.85,card:5.85},loop:{start:1.25,length:7} }
+  ], poster:{wide:3.35,tall:2.8,og:7.15,card:7.15},loop:{start:1.25,length:7} }
 };

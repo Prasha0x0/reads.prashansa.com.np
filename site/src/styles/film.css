@@ -54,3 +54,20 @@ main:has(#film) > .home { width: min(calc(100% - 2 * var(--gutter)), var(--wide)
 @font-face{font-family:Newsreader;src:url('/fonts/newsreader-latin-wght-normal.woff2') format('woff2');font-style:normal;font-weight:200 800;font-display:swap}
 @font-face{font-family:Newsreader;src:url('/fonts/newsreader-latin-wght-italic.woff2') format('woff2');font-style:italic;font-weight:200 800;font-display:swap}
 #film { --display: Newsreader, Georgia, serif; }
+
+body:has(#film) .site-head {
+  color-scheme: dark;
+  color: #fff4df;
+  background: #101c26;
+  border-color: #34434b;
+}
+@media (min-width: 651px) {
+  .film-copy { max-width: min(38rem, 39vw); }
+  .film-screen::before {
+    background: linear-gradient(0deg,#101c26 1%,transparent 30%),
+      linear-gradient(90deg,rgb(16 28 38 / 94%),rgb(16 28 38 / 80%) 28%,transparent 58%);
+  }
+}
+@media (max-aspect-ratio: 1/1) {
+  .film-art :is(picture img,.film-stills img) { object-fit: contain; background: #101c26; }
+}

@@ -26,19 +26,26 @@ const cloth = [
 ];
 function clothFace(w: number, h: number, index: number) {
   const c = surface(w, h);
-  c.fillStyle = cloth[index % cloth.length];
-  c.fillRect(0, 0, w, h);
-  const pixels = c.getImageData(0, 0, w, h);
+  // Weave repeats across the binding. Stamp one dyed swatch beneath the full-resolution foil.
+  const size = 60;
+  const swatch = surface(size, size);
+  swatch.fillStyle = cloth[index % cloth.length];
+  swatch.fillRect(0, 0, size, size);
+  const pixels = swatch.getImageData(0, 0, size, size);
   let seed = index + 71;
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      const grain = (seed / 4294967296 - 0.5) * 8 + (x % 3 === 0 ? 4 : -1) + (y % 3 === 0 ? 3 : -1);
-      const corner = Math.max(0, 1 - Math.min(x, w - x, y, h - y) / 9);
-      const i = (y * w + x) * 4;
-      for (let ch = 0; ch < 3; ch++) pixels.data[i + ch] += grain + corner * (seed % 17);
+      const grain = (seed / 4294967296 - 0.5) * 8 + (x % 3 ? -1 : 4) + (y % 3 ? -1 : 3);
+      for (let ch = 0; ch < 3; ch++) pixels.data[(y * size + x) * 4 + ch] += grain;
     }
-  c.putImageData(pixels, 0, 0);
+  }
+  swatch.putImageData(pixels, 0, 0);
+  c.fillStyle = c.createPattern(swatch.canvas, 'repeat')!;
+  c.fillRect(0, 0, w, h);
+  c.strokeStyle = 'rgba(225,199,160,.22)';
+  c.lineWidth = 3;
+  c.strokeRect(1, 1, w - 2, h - 2);
   return c;
 }
 function foilMaterial(ctx: CanvasRenderingContext2D, foil: CanvasRenderingContext2D) {
