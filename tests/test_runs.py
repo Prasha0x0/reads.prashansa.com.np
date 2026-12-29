@@ -54,6 +54,14 @@ def test_run_refuses_overwrite(tmp_path: Path) -> None:
     assert path.read_bytes() == original
 
 
+def test_release_records_use_portable_paths() -> None:
+    records = Path(__file__).resolve().parents[1] / "measurements" / "runs"
+    private_root = re.compile(r"(?:/(?:home|Users)/|[A-Za-z]:[\\/]+Users[\\/]+)", re.I)
+    for path in records.glob("*/run.json"):
+        if private_root.search(path.read_text(encoding="utf-8")):
+            pytest.fail(f"Private filesystem path in {path.relative_to(records.parent.parent)}")
+
+
 def test_run_omits_machine_identity(tmp_path: Path) -> None:
     run = start_run("site", "open", "browser", "measure", {}, runs_dir=tmp_path)
     assert "host" not in load_run(run.finish())
