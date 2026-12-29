@@ -22,12 +22,17 @@ const signed = (n:number) => (n > 0 ? '+' : '') + n.toFixed(4);
 <tbody>{rows.map(r=><tr><th scope="row">{r.model}</th><td>{r.ndcg.toFixed(4)}</td><td>{signed(r.delta)} [{r.low.toFixed(4)}, {r.high.toFixed(4)}]</td><td>{r.recall.toFixed(4)}</td></tr>)}</tbody></table></div></figure>)}
 <p>The hybrid ranks a little lower on open and a little higher on Goodreads. Both paired intervals cross zero. Neither track shows a proven ranking gain over its best tuned baseline.</p></section>
 <section><h2>Beyond the first twenty places</h2>
-<p>On both tracks, moving the hidden-gems control toward the long tail met the measured target for increasing exposure to less popular books within the allowed loss in ranking quality. Better exposure in a test list still leaves a question for readers: did they actually want to read that book?</p>
+<p>The hidden-gems control roughly doubled the share of less popular books (the long tail) among the first fifty picks on both tracks. Relative NDCG@20 fell 2.4% on Open and 14.9% on Goodreads. The target allowed a loss of up to 25%.</p>
 <h2>What we could establish</h2>
 <p>The public Goodreads records contain no completed SANSA test or measured peak memory. SASRec has fewer than the three independent training runs required for comparison. The project also has no recorded run of the Colab notebook or of the Deploy button.</p>
 <p>The open ratings sample favours popular books. Its source row order can only approximate time. The Goodreads histories and per-reader test scores cannot be redistributed, so the public checkout cannot reconstruct those paired intervals independently.</p>
 <h2>Repeat the comparison</h2>
-<p>Follow the <a href={repo+'/docs/DATA.md'}>data and frozen split procedure</a>. Tune on validation readers with <code>uv run pustak tune</code>, then evaluate fixed settings on the test split with <code>uv run pustak evaluate</code>. The <a href={repo+'/docs/EVALUATION.md'}>evaluation protocol</a> describes seeds and eligible baselines. Each row in the <a href={repo+'/SCOREBOARD.md'}>published scoreboard</a> identifies its run.</p>
+<p>From the repository root, install the Python environment and prepare the <a href={repo+'/docs/DATA.md#audit-and-freeze-the-split'}>frozen Open split</a> in <code>data/proc/split-open/</code>. To repeat the item-neighbour baseline with its published settings, use the saved tuning run on the test readers.</p>
+<pre><code>{String.raw`uv run pustak evaluate --model itemknn --track open \
+  --part test --tune-run tune-open-itemknn-20261217T1910-5e434e7`}</code></pre>
+<p>To repeat the search itself, run the command below. It chooses settings on validation readers, then records a test evaluation linked to the new tuning run.</p>
+<pre><code>uv run pustak tune --model itemknn --track open</code></pre>
+<p>The <a href={repo+'/docs/EVALUATION.md'}>evaluation protocol</a> and <a href={repo+'/SCOREBOARD.md'}>scoreboard</a> document the comparison. To try a sample shelf, open the <a href="https://colab.research.google.com/github/Prasha0x0/reads.prashansa.com.np/blob/main/notebooks/quickstart.ipynb">Colab quickstart</a>. A hosted run has yet to be recorded.</p>
 <h2>Sources and slides</h2>
 <p><a href="https://github.com/zygmuntz/goodbooks-10k">Zajac, goodbooks-10k</a> · <a href="https://mengtingwan.github.io/data/goodreads.html">Wan and McAuley, Goodreads Book Graph</a></p>
 <p><a href={repo+'/decks/explainer.pdf'}>Explainer deck</a> · <a href={repo+'/decks/showcase.pdf'}>Showcase deck</a></p></section>
@@ -35,6 +40,7 @@ const signed = (n:number) => (n > 0 ? '+' : '') + n.toFixed(4);
 <style>
 .paper{max-width:48rem;margin:auto;padding-block:2rem}.paper header{border-bottom:3px double var(--edge);padding-bottom:1.4rem}.paper h1{font:normal clamp(2.5rem,7vw,4rem)/1.05 var(--display)}
 figure{margin:1rem 0 2rem}figcaption{margin-bottom:.5rem}.scroll-table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.87rem;font-variant-numeric:tabular-nums}th,td{border-bottom:1px solid var(--line);padding:.4rem;text-align:right;white-space:nowrap}th:first-child{text-align:left}
+.paper pre{max-width:100%;overflow-x:auto;font-size:.86em;padding:.6rem}
 @page{size:A4;margin:18mm}
 @media print{ :global(.site-head),:global(footer),:global(.skip),.download{display:none}.paper{font:11pt/1.45 Georgia,serif;max-width:none;padding:0}.paper h1{font-size:32pt}.paper h2{font-size:17pt}.paper header{padding:0}.paper .results,.results+section{break-before:page}.paper table{font-size:9.5pt}.paper figure{break-inside:avoid}.paper p{max-width:none}.paper a{color:inherit}}
 </style>
