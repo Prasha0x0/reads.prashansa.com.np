@@ -18,3 +18,8 @@
 [data-short-film] .film-copy #film-title{font-size:1.4rem;margin:0}
 [data-short-film] .film-cue,[data-short-film] .film-copy .eyebrow{display:none}
 @media(max-width:650px){.film-screen{min-height:0}.film-copy #film-title{font-size:2.55rem;margin:.15em 0}.film-copy{padding:16px}.film-art{height:24svh;min-height:155px}}
+[data-short-film] #film{display:flex;align-items:center;gap:.6rem;border-block:1px solid var(--line);padding:.3rem 0}
+[data-short-film] .film-screen{flex:1;height:52px;min-width:0;grid-template-columns:1fr 1fr}
+[data-short-film] .film-art{height:52px}
+[data-short-film] .transport{border:0;padding:0}
+[data-short-film] :is(.scrub,.transport output,.transport a,.transcript){display:none}

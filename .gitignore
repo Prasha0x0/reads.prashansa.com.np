@@ -28,3 +28,5 @@ decks/node_modules/
 .env/
 .dev.vars
 *.log
+site/reports/
+site/test-results/

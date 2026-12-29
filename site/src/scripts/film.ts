@@ -123,6 +123,14 @@ function sync(){
     await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
   }};
 }
+document.addEventListener('pustak:profile-changed', event => {
+  if (!capture && (event as CustomEvent).detail.books.length) {
+    document.documentElement.dataset.shortFilm = 'true';
+    held = true;
+    release();
+    sync();
+  }
+});
 function toggle(){
   const play=!playing();
   if(play) delete document.documentElement.dataset.shortFilm;paused=!play;held=false;
@@ -155,3 +163,10 @@ function afterLoad(){requestAnimationFrame(()=>requestAnimationFrame(()=>{
 }))}
 if(document.readyState==='complete')afterLoad();else window.addEventListener('load',afterLoad,{once:true});
 sync();
+document.addEventListener('keydown',event=>{
+  if(event.key!=='/' || event.ctrlKey || event.metaKey || event.altKey ||
+     (event.target instanceof HTMLElement && (event.target.isContentEditable ||
+       event.target.closest('input,textarea,select'))))return;
+  const search=document.getElementById('book-search');
+  if(search){event.preventDefault();search.focus()}
+});

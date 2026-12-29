@@ -46,7 +46,7 @@ export function createScene(canvas: HTMLCanvasElement, data: Awaited<ReturnType<
   const positions=new Float32Array(count*3), colors=new Float32Array(count*3);
   const counts=new Map<number,number>();
   function position(id:number) {
-    const x=data.points[3*id]/65535-.5, y=.5-data.points[3*id+1]/65535;
+    const x=data.points[3*id]/65535-.5, y=data.points[3*id+1]/65535-.5;
     return new T.Vector3(x*15,y*10,Math.sin(x*9+y*4)*.38);
   }
   for(let i=0;i<count;i++) {
@@ -65,9 +65,15 @@ export function createScene(canvas: HTMLCanvasElement, data: Awaited<ReturnType<
   const labels=names.map((cluster,i)=>{
     const mat=new T.SpriteMaterial({map:lettering(cleanLabel(cluster.label),i,false),transparent:true,depthTest:false});
     const sprite=new T.Sprite(mat); sprite.scale.set(2.7,.35,1);
-    sprite.position.set((cluster.center[0]/65535-.5)*15,(.5-cluster.center[1]/65535)*10,.6);
+    sprite.position.set((cluster.center[0]/65535-.5)*15,(cluster.center[1]/65535-.5)*10,.6);
     cloud.add(sprite);return sprite;
   });
+  const firstReason = shelf.output[0].reasons[0];
+  const connection = firstReason.kind === 'text' ? 'Similar to ' : 'Often read with ';
+  const reason = new T.Sprite(new T.SpriteMaterial({
+    map: lettering(connection + titles[firstReason.book], 0, false), transparent:true, depthTest:false
+  }));
+  reason.scale.set(5.7,.72,1); reason.position.set(3.12,-2.38,2); scene.add(reason);
   const boards=[-1,1].map(side=>{
     const board=new T.Mesh(new T.BoxGeometry(5.9,.12,.32),new T.MeshBasicMaterial({color:'#b39770'}));
     board.position.set(side*3.12,-1.8,1.8);scene.add(board);return board;
@@ -84,11 +90,12 @@ export function createScene(canvas: HTMLCanvasElement, data: Awaited<ReturnType<
   return {
     seek(seconds:number) {
       const s=timeline(seconds);
-      cloud.rotation.set(.47*(1-s.glide),-.18+.27*s.glide,-.12+.16*s.glide);
-      cloud.scale.setScalar(1.18-.22*s.glide);
+      reason.visible=s.reason>.01; reason.material.opacity=s.reason;
+      cloud.rotation.set(.78*(1-s.glide),-.18+.27*s.glide,-.12+.16*s.glide);
+      cloud.scale.setScalar(1.48-.52*s.glide);
       cloud.position.set(.55-.75*s.glide,.15+.45*s.glide,-2);
       cloud.updateMatrixWorld();
-      dust.opacity=(.14+.62*(1-s.shelf))*s.light;
+      dust.opacity=(.035+.42*(1-s.shelf))*s.light;
       labels.forEach(label=>{label.material.opacity=s.light*(1-s.shelf);label.visible=label.material.opacity>.03});
       boards.forEach((b,i)=>{const f=i?s.picks:s.shelf;b.scale.x=Math.max(.001,f);b.visible=f>.04});
       for(const {mesh,book,bank,i,target} of books) {
