@@ -35,10 +35,7 @@ function updateCopy(){
     cues.forEach((cue,j)=>cue.hidden=j!==i);
     label.textContent=chapters[i].label;
   }
-  // The HTML poster already shows the first chapter when its capture times match.
-  const posterTime=matchMedia('(max-width: 650px)').matches?config.film.poster.tall:config.film.poster.wide;
-  const usePoster=i===0 && posterTime===chapters[0].start;
-  for(const [j,img] of [...stills.children].entries()) img.classList.toggle('current',!usePoster && j===i);
+  for(const img of stills.querySelectorAll('img')) img.classList.toggle('current', img.dataset.chapter === String(i));
   range.value=String(time);
   range.setAttribute('aria-valuetext',time.toFixed(1)+' seconds, '+chapters[i].label);
 }
@@ -51,8 +48,9 @@ function release(){
 }
 function useStills(){
   fallback=true;
-  if(!stills.childElementCount) for(const chapter of chapters){
-    const img=new Image(); img.alt=''; img.src='/film/'+chapter.id+'.webp'; stills.append(img);
+  if(!stills.childElementCount) for(const [index,chapter] of chapters.entries()){
+    if(index===0)continue; // Keep the responsive poster for the opening chapter.
+    const img=new Image(); img.alt=''; img.decoding='async'; img.dataset.chapter=String(index); img.src='/film/'+chapter.id+'.webp'; stills.append(img);
   }
   release();root.dataset.tier='stills';updateCopy();
 }
@@ -72,8 +70,9 @@ async function build(){
   building=true;
   const fresh=document.createElement('canvas');
   let replacement:Scene|undefined;
+  let gl:WebGL2RenderingContext|null=null;
   try{
-    const gl=fresh.getContext('webgl2',{antialias:true});
+    gl=fresh.getContext('webgl2',{antialias:true,failIfMajorPerformanceCaveat:!capture});
     if(!gl)throw Error('WebGL unavailable');
     const info=gl.getExtension('WEBGL_debug_renderer_info');
     if(!capture && /swiftshader|llvmpipe|software|softpipe|basic render/i.test(String(gl.getParameter(info?.UNMASKED_RENDERER_WEBGL??gl.RENDERER))))throw Error('Software renderer');
@@ -87,7 +86,7 @@ async function build(){
     root.dataset.tier='scene';configure();
   }catch{if(ticket===generation)useStills()}
   finally{
-    if(canvas!==fresh){replacement?.dispose();fresh.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext()}
+    if(canvas!==fresh){replacement?.dispose();gl?.getExtension('WEBGL_lose_context')?.loseContext()}
     building=false;sync();
   }
 }
@@ -106,7 +105,8 @@ function animate(now:number){
       samples=0;sampleTotal=0;
     }
   }
-  if(tier<3 || now-lastDraw>=32){draw();lastDraw=now}
+  const interval=fallback ? 250 : tier<3 ? 0 : 32;
+  if(now-lastDraw>=interval){draw();lastDraw=now}
   raf=requestAnimationFrame(animate);
 }
 function sync(){
