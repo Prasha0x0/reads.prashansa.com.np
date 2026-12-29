@@ -36,6 +36,7 @@ jobs:
           cache: npm
           cache-dependency-path: site/package-lock.json
       - run: npm ci
+      - run: npm run models
       - run: npm test
       - run: npm run verify
       - name: Check for a model release

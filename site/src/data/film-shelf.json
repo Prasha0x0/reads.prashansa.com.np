@@ -1,0 +1,142 @@
+{
+  "command": "node scripts/film-shelf.mjs",
+  "built": "2026-12-18T21:23:04.238353+00:00",
+  "version": "goodreads",
+  "map": "goodreads/map.486f5c8f09.bin",
+  "clusters": "goodreads/clusters.a5198f8f42.json",
+  "seed": 17,
+  "input": [
+    {
+      "id": 1,
+      "source": "pick",
+      "shelf": "read",
+      "rating": 5
+    },
+    {
+      "id": 7,
+      "source": "pick",
+      "shelf": "read",
+      "rating": 5
+    },
+    {
+      "id": 15,
+      "source": "pick",
+      "shelf": "read",
+      "rating": 5
+    },
+    {
+      "id": 17,
+      "source": "pick",
+      "shelf": "read",
+      "rating": 5
+    },
+    {
+      "id": 29,
+      "source": "pick",
+      "shelf": "read",
+      "rating": 5
+    }
+  ],
+  "settings": {
+    "gems": 0,
+    "varied": 0,
+    "k": 4
+  },
+  "output": [
+    {
+      "id": 27,
+      "score": 9.244351387023926,
+      "reasons": [
+        {
+          "book": 7,
+          "kind": "text",
+          "amount": 2.691148816396495
+        },
+        {
+          "book": 1,
+          "kind": "text",
+          "amount": 2.6903288630397713
+        },
+        {
+          "book": 15,
+          "kind": "text",
+          "amount": 2.684027064615132
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "score": 9.241337776184082,
+      "reasons": [
+        {
+          "book": 7,
+          "kind": "text",
+          "amount": 2.756566321578329
+        },
+        {
+          "book": 1,
+          "kind": "text",
+          "amount": 2.727560016439896
+        },
+        {
+          "book": 15,
+          "kind": "text",
+          "amount": 2.694728418225541
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "score": 9.208028793334961,
+      "reasons": [
+        {
+          "book": 7,
+          "kind": "text",
+          "amount": 2.7504523027022905
+        },
+        {
+          "book": 15,
+          "kind": "text",
+          "amount": 2.715291405821362
+        },
+        {
+          "book": 1,
+          "kind": "text",
+          "amount": 2.701303650027967
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "score": 9.144930839538574,
+      "reasons": [
+        {
+          "book": 7,
+          "kind": "text",
+          "amount": 2.699836958244392
+        },
+        {
+          "book": 1,
+          "kind": "text",
+          "amount": 2.682148228799218
+        },
+        {
+          "book": 15,
+          "kind": "text",
+          "amount": 2.6781800637491067
+        }
+      ]
+    }
+  ],
+  "titles": {
+    "1": "Nineteen Eighty-Four",
+    "3": "To Kill a Mockingbird",
+    "7": "Animal Farm",
+    "11": "The Great Gatsby",
+    "15": "Fahrenheit 451",
+    "17": "Brave New World",
+    "25": "The Catcher in the Rye",
+    "27": "Lord of the Flies",
+    "29": "The Handmaid's Tale"
+  }
+}
