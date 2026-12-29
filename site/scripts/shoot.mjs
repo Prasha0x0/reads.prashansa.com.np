@@ -37,6 +37,7 @@ await withBrowser(async (origin, browser) => {
             await page.evaluate(()=>window.__film.seek(3.35));
           }
           if(route==='/map/')await page.waitForFunction(()=>window.__pustakMap?.count);
+          if(route==='/shelves/')await page.locator('.my-shelves li').first().waitFor();
           if(route==='/read/')await page.locator('#reader-pages').waitFor();
           if(route==='/book/')await page.locator('pustak-book[data-state="ready"]').waitFor();
           await page.evaluate(async () => {
