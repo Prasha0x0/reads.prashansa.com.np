@@ -10,6 +10,7 @@ const repo = 'https://github.com/Prasha0x0/reads.prashansa.com.np';
     <h1>About Pustak</h1>
     <p>Pustak means “book” in Nepali. It brings a public book catalogue to your browser
       so you can find your next read.</p>
+    <p id="second-address" hidden>Pustak also lives at <a href="https://pustak.prashansa.com.np/">pustak.prashansa.com.np</a>. Your shelves stay with the address where you made them. Export your library here and import it there to move it.</p>
     <section>
       <h2>Your library stays on this device</h2>
       <p>Your browser reads your import and makes your picks. Your library file, shelf edits,
@@ -122,6 +123,7 @@ const repo = 'https://github.com/Prasha0x0/reads.prashansa.com.np';
 <script>
   import { ready, settings, storageMode, updateSettings } from '../../client/store.ts';
 
+  if (location.hostname === 'reads.prashansa.com.np') document.getElementById('second-address')!.hidden = false;
   const external = document.querySelector<HTMLInputElement>('#about-external-requests')!;
   const state = document.querySelector<HTMLElement>('#request-state')!;
   function sync() {

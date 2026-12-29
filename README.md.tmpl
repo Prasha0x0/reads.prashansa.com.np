@@ -3,7 +3,7 @@
 <p align="center">Find your next book from the books you love.</p>
 
 <p align="center">
-  <a href="https://reads.prashansa.com.np"><img src="https://img.shields.io/badge/site-read%20with%20Pustak-285943" alt="Open the live site"></a>
+  <a href="https://pustak.prashansa.com.np"><img src="https://img.shields.io/badge/site-read%20with%20Pustak-285943" alt="Open the live site"></a>
   <a href="https://colab.research.google.com/github/Prasha0x0/reads.prashansa.com.np/blob/main/notebooks/quickstart.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open the quickstart in Colab"></a>
   <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/Prasha0x0/reads.prashansa.com.np/tree/main/site"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare"></a>
   <a href="https://github.com/Prasha0x0/reads.prashansa.com.np/actions/workflows/ci.yml"><img src="https://github.com/Prasha0x0/reads.prashansa.com.np/actions/workflows/ci.yml/badge.svg" alt="CI workflow status"></a>
@@ -13,7 +13,7 @@
 Button deployment verification is pending. If the copy lacks `package.json` or the site sources, use the [full repository procedure](docs/DEPLOY.md#deploy-from-your-computer).
 
 <p align="center">
-  <a href="https://reads.prashansa.com.np">
+  <a href="https://pustak.prashansa.com.np">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.webp">
       <img src="assets/hero-light.webp" alt="Book covers in the picks view, with reasons based on the reader's shelf.">
@@ -35,11 +35,11 @@ Pustak means “book” in Nepali. It uses your shelf to find books you might li
 
 ## Try it
 
-Open [Pustak](https://reads.prashansa.com.np) and select **Import your library**. Choose an export from Goodreads, StoryGraph, LibraryThing or Open Library. You can review unmatched entries after a reload if browser storage is available. You can also select **Pick a few books** to start without a file.
+Open [Pustak](https://pustak.prashansa.com.np) and select **Import your library**. Choose an export from Goodreads, StoryGraph, LibraryThing or Open Library. You can review unmatched entries after a reload if browser storage is available. You can also select **Pick a few books** to start without a file.
 
 Describe a mood to see matching books. Open a book to read about it. If Wikipedia repeats the catalogue description, the page shows the Wikipedia summary once. Each related shelf shows at most one entry per work.
 
-The site starts with `goodreads`. Its entry in the [deployed manifest](https://reads.prashansa.com.np/models/manifest.json) has `default` set to `true`. Both versions share the starting shelves. Each book shows why it qualifies. For the South Asian shelf, the home page checks the title and first author's name for Devanagari. It also accepts books with specified regional subjects. The [catalogue selection rule](docs/DATA.md#select-the-catalogue) uses different evidence. On the taste map, short labels describe each cluster of books. The map leaves out terms that appear in a majority of clusters.
+The site starts with `goodreads`. Its entry in the [deployed manifest](https://pustak.prashansa.com.np/models/manifest.json) has `default` set to `true`. Both versions share the starting shelves. Each book shows why it qualifies. For the South Asian shelf, the home page checks the title and first author's name for Devanagari. It also accepts books with specified regional subjects. The [catalogue selection rule](docs/DATA.md#select-the-catalogue) uses different evidence. On the taste map, short labels describe each cluster of books. The map leaves out terms that appear in a majority of clusters.
 
 Try the [quickstart in Colab](https://colab.research.google.com/github/Prasha0x0/reads.prashansa.com.np/blob/main/notebooks/quickstart.ipynb) to get picks from a sample shelf, change the controls and explore the taste map. Free-runtime verification is pending.
 

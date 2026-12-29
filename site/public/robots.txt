@@ -1,2 +1,3 @@
 User-agent: *
 Allow: /
+Sitemap: https://pustak.prashansa.com.np/sitemap.xml

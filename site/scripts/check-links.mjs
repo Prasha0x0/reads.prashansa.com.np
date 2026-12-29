@@ -3,7 +3,8 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
-const origin = 'https://reads.prashansa.com.np';
+const origin = 'https://pustak.prashansa.com.np';
+const ownOrigins = new Set([origin, 'https://reads.prashansa.com.np']);
 const ids = new Map();
 const errors = [];
 
@@ -35,7 +36,7 @@ for await (const file of glob('**/*.html', { cwd: dist })) {
         : [value];
       for (const ref of refs) {
         const url = new URL(ref.replaceAll('&amp;', '&'), new URL(page, origin));
-        if (url.origin !== origin) continue;
+        if (!ownOrigins.has(url.origin)) continue;
         const target = await resolveFile(url.pathname);
         // A fragment with '=' carries page state (/read/#w=OL1W), not an element id.
         const anchor = url.hash.slice(1);

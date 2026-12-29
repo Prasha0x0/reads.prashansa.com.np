@@ -22,6 +22,14 @@ const current = (href: string) => Astro.url.pathname === href ? 'page' : undefin
     <meta name="color-scheme" content="light dark" />
     <title>{title} | Pustak</title>
     <meta name="description" content={description} />
+    <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
+    <meta property="og:url" content={new URL(Astro.url.pathname, Astro.site).href} />
+    <meta property="og:title" content={title + ' | Pustak'} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={new URL('/og.png', Astro.site).href} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
     {noindex && <meta name="robots" content="noindex" />}
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -91,7 +99,7 @@ const current = (href: string) => Astro.url.pathname === href ? 'page' : undefin
     <main id="main" class="wrap" tabindex="-1"><slot /></main>
     <footer>
       <div class="wrap">
-        <div class="footer-links"><a class="brand" href="/">Pustak</a><a href="/about/">Privacy and credits</a></div>
+        <div class="footer-links"><a class="brand" href="/">Pustak</a><a href="/about/">Privacy and credits</a><a href="/paper/">Paper</a><a href="https://prashansa.com.np">Portfolio</a><a href="https://wia.prashansa.com.np">Project hub</a><a href="https://github.com/Prasha0x0/reads.prashansa.com.np">Repository</a></div>
         <div class="credits">
           <p>Book data comes from <a href="https://openlibrary.org/">Open Library</a> (no rights asserted,
             contributions under CC0) and <a href="https://www.wikidata.org/">Wikidata</a>{" "}
