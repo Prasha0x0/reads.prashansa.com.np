@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -48,6 +49,25 @@ def _scalar(value: Any) -> Any:
     if isinstance(value, np.generic):
         return value.item()
     raise TypeError(f"{type(value).__name__} cannot be stored in JSON")
+
+
+def _public_paths(value: Any) -> Any:
+    roots = ((paths.ROOT.resolve(), "."), (Path.home(), "~"))
+    prefixes = [(str(root), label) for root, label in roots if root != Path(root.anchor)]
+
+    def clean(item: Any) -> Any:
+        if isinstance(item, str):
+            for prefix, label in prefixes:
+                if item == prefix:
+                    return label
+                item = item.replace(prefix + os.sep, label + os.sep)
+        elif isinstance(item, dict):
+            return {key: clean(val) for key, val in item.items()}
+        elif isinstance(item, list):
+            return [clean(val) for val in item]
+        return item
+
+    return clean(value)
 
 
 class Run:
@@ -97,7 +117,7 @@ class Run:
             with NamedTemporaryFile(dir=self.dir, delete=False) as tmp:
                 staging = Path(tmp.name)
             try:
-                payload = json.dumps(record, indent=2, ensure_ascii=False, allow_nan=False)
+                payload = json.dumps(_public_paths(record), indent=2, ensure_ascii=False, allow_nan=False)
                 staging.write_text(payload + "\n", encoding="utf-8")
                 staging.replace(self.dir / "run.json")
             finally:
@@ -135,7 +155,8 @@ def start_run(
 ) -> Run:
     for component in (kind, track, model):
         _component(component)
-    canonical = json.dumps(config, sort_keys=True, separators=(",", ":"), default=str)
+    public_config = _public_paths(json.loads(json.dumps(config, default=str)))
+    canonical = json.dumps(public_config, sort_keys=True, separators=(",", ":"))
     digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     started = datetime.now(UTC)
     base = f"{kind}-{track}-{model}-{started:%Y%m%dT%H%M}-{digest[:7]}"
@@ -146,7 +167,7 @@ def start_run(
         "track": track,
         "model": model,
         "role": role,
-        "config": json.loads(canonical),
+        "config": public_config,
         "config_sha256": digest,
         "git_commit": commit.decode("ascii", errors="replace") if commit else None,
         "git_dirty": bool(status) if status is not None else None,

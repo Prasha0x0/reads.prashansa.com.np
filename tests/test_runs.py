@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -55,6 +57,23 @@ def test_run_refuses_overwrite(tmp_path: Path) -> None:
 def test_run_omits_machine_identity(tmp_path: Path) -> None:
     run = start_run("site", "open", "browser", "measure", {}, runs_dir=tmp_path)
     assert "host" not in load_run(run.finish())
+
+
+def test_public_paths_match_recorded_config_digest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(paths, "ROOT", tmp_path)
+    local = tmp_path / "site" / "dist"
+    personal = Path.home() / "books.csv"
+    with pytest.raises(FileNotFoundError):
+        with start_run("site", "site", "measure", "measure", {"dist": local},
+                       runs_dir=tmp_path / "runs") as run:
+            run.log(problems=[f"Missing {personal}"])
+            raise FileNotFoundError(f"Missing {local}")
+    saved = load_run(run.dir)
+    assert saved["config"] == {"dist": f".{os.sep}site{os.sep}dist"}
+    canonical = json.dumps(saved["config"], sort_keys=True, separators=(",", ":"))
+    assert saved["config_sha256"] == hashlib.sha256(canonical.encode()).hexdigest()
+    assert saved["metrics"]["problems"] == [f"Missing ~{os.sep}books.csv"]
+    assert str(tmp_path) not in saved["error"]
 
 
 def test_run_ids_and_config_hash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
