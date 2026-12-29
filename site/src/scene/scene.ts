@@ -157,15 +157,18 @@ export async function createScene(canvas: HTMLCanvasElement, data: Awaited<Retur
     const panorama = Math.min(1, Math.max(0, (camera.aspect - 1.15) / 0.45));
     // Reserve the left column for the story and the top of the portrait for controls.
     // Distance varies with the canvas aspect so the outer cover boards stay in frame.
-    const portraitRest = Math.max(12, 7.7 / camera.aspect);
+    // Fit both shelves inside the space between Skip and the two-line caption.
+    const usableHeight = Math.max(height * 0.36, height - 228);
+    const viewSlope = 2 * Math.tan(T.MathUtils.degToRad(camera.fov / 2));
+    const portraitRest = Math.max(8.95 / camera.aspect, 2.3 + 7.4 * height / (usableHeight * viewSlope));
     const distance = portrait
-      ? T.MathUtils.lerp(portraitRest, Math.max(13, 8.7 / camera.aspect), tracing)
+      ? portraitRest + 0.65 * tracing
       : Math.max(12.4, 23.5 / camera.aspect + 3.6);
     camera.position.lerp(
       new T.Vector3(0.65 - 2 * panorama, 3.1, distance),
       s.shelf,
     );
-    focus.lerp(new T.Vector3(portrait ? -0.45 * tracing : -2.85 * panorama, portrait ? -0.58 - 0.22 * s.picks : -0.32, 0.55), s.shelf);
+    focus.lerp(new T.Vector3(portrait ? -0.12 * tracing : -2.85 * panorama, portrait ? 0.35 : -0.32, 0.55), s.shelf);
     if (plate) {
       // The poster has no headline column. Fit both landed shelves edge to edge.
       camera.position.set(0.45, 2.6, 1.8 + 11.35 / (0.65 * camera.aspect));
