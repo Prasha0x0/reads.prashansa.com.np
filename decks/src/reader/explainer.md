@@ -28,9 +28,9 @@
 
 ## Slide 5: The wait lasts until a book appears
 
-**New to this?** A heading can appear while a reader is still waiting for a recommendation. The reference took {{sb:reference.ttfr_ms}} ms to show a pick in the matched test.
+**New to this?** A heading can appear while a reader is still waiting for a recommendation. The reference took 2767 ms to show a pick in the matched test.
 
-**For engineers.** Pustak took {{sb:site.s8.ttfr_ms}} ms on the same host and day. The clock includes startup, transfer and processing. It cannot isolate server wake time. Reference run {{run:reference}}. Pustak run {{run:site.s8}}.
+**For engineers.** Pustak took 1976 ms on the same host and day. The clock includes startup, transfer and processing. It cannot isolate server wake time. Reference run site-site-reference-20261219T0159-cb4c0e5. Pustak run site-site-measure-20261219T0159-74fc2aa.
 
 ## Slide 6: Books can match in different ways
 
@@ -66,7 +66,7 @@
 
 **New to this?** Books can share readers even when their descriptions sound different. The shelf encoder learns from pairs of books on training shelves.
 
-**For engineers.** Each track ships a text encoder trained on a small budget. Open cold recall is {{sb:open.base.cold_recall@50}} for base and {{sb:open.finetuned.cold_recall@50}} for tuned. Goodreads gives {{sb:goodreads.base.cold_recall@50}} and {{sb:goodreads.finetuned.cold_recall@50}}, respectively. Check the lower endpoint of the paired recall difference before claiming improvement.
+**For engineers.** Each track ships a text encoder trained on a small budget. Open cold recall is 0.0072 for base and 0.0901 for tuned. Goodreads gives 0.0077 and 0.1188, respectively. Check the lower endpoint of the paired recall difference before claiming improvement.
 
 ## Slide 12: Each signal contributes to one score
 
@@ -96,7 +96,7 @@
 
 **New to this?** In the simulation a book earns a hit when it appears among the hidden likes. Compare no update, greedy and sampling within each track.
 
-**For engineers.** All policies use the same checkpoint and feedback rule. The published finding is {{sb:m5.finding}}. A simulated hit measures recovery of a recorded like. Open run {{run:open.m5}}. Goodreads run {{run:goodreads.m5}}.
+**For engineers.** All policies use the same checkpoint and feedback rule. The published finding is M5 (open): PASS hit@10 thompson 0.347 (required >= none 0.337). M5 (goodreads): PASS hit@10 thompson 0.3265 (required >= none 0.324). A simulated hit measures recovery of a recorded like. Open run bandit-open-bandit-20261218T0928-a624a1d. Goodreads run bandit-goodreads-bandit-20261218T1041-9ac3964.
 
 ## Slide 17: The browser loads files as needed
 
@@ -114,7 +114,7 @@
 
 **New to this?** Compare the wait in milliseconds, then the first download in kilobytes. These tell a reader how long they waited and how much data the page used.
 
-**For engineers.** Pustak transferred {{sb:site.s8.first_load_kb}} kB on first load. The reference transferred {{sb:reference.first_load_kb}} kB. The matched test used the same script, host and day. The separate cold-import fixture has its own clock and network settings.
+**For engineers.** Pustak transferred 310.8 kB on first load. The reference transferred 1142.3 kB. The matched test used the same script, host and day. The separate cold-import fixture has its own clock and network settings.
 
 ## Slide 20: Each model gets the same hidden shelf
 
@@ -126,11 +126,11 @@
 
 **New to this?** Read across one track's row. The last cell gives the difference between the hybrid and the best eligible tuned baseline, followed by an interval for that difference.
 
-**For engineers.** Average seeds within reader and resample paired differences. The differences and intervals are {{sb:open.gain_ci}} on open and {{sb:goodreads.gain_ci}} on Goodreads. The open interval crosses zero. On Goodreads the hybrid is slightly ahead of ials. Its interval also crosses zero. M1 records SASRec seed coverage. SANSA exceeded memory on Goodreads. Both candidate sets exceeded the EASE limit.
+**For engineers.** Average seeds within reader and resample paired differences. The differences and intervals are -0.0016 [-0.0058, 0.0025] on open and +0.0012 [-0.0003, 0.0028] on Goodreads. The open interval crosses zero. On Goodreads the hybrid is slightly ahead of ials. Its interval also crosses zero. M1 records SASRec seed coverage. SANSA exceeded memory on Goodreads. Both candidate sets exceeded the EASE limit.
 
 ## Slide 22: The scoreboard records the remaining gaps
 
-**New to this?** The current list of unmet targets is {{sb:not_met_list}}. Read the target line to see whether the result missed a goal or the measurement is pending.
+**New to this?** The current list of unmet targets is M1, R1, R2. Read the target line to see whether the result missed a goal or the measurement is pending.
 
 **For engineers.** Inspect deferred lines as well as failures. A successful check can include a recorded deferral. The published ranking test uses a fixed candidate set.
 
@@ -186,7 +186,7 @@
 
 **New to this?** Check the largest file and the whole download separately. A collection of small parts can still add up to a large release.
 
-**For engineers.** Compare the observations with the home-code, font, per-file, model-part, file-count and total-byte limits in `docs/EVALUATION.md`. The compressed home-code measure excludes images. Build run {{run:site.budget}}.
+**For engineers.** Compare the observations with the home-code, font, per-file, model-part, file-count and total-byte limits in `docs/EVALUATION.md`. The compressed home-code measure excludes images. Build run site-site-check-site-20261219T0128-2c3ed23.
 
 ## Slide 32: Feedback adds a learned correction
 

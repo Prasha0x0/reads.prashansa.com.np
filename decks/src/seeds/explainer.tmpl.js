@@ -301,7 +301,7 @@ module.exports = {
           ],
           caption: takeaway("The open interval crosses zero. On Goodreads the hybrid is slightly ahead of ials. Its interval also crosses zero."),
           notes: notes("Read one row. The baseline score rewards hits near the top. The last cell gives the change with the hybrid and an interval for that difference.",
-            "Average seeds within reader, then resample paired reader differences. SASRec has a Goodreads evaluation. Check M1 for seed coverage. SANSA exceeded memory on Goodreads. Both candidate sets exceeded the EASE limit.",
+            "Average seeds within reader, then resample paired reader differences. Goodreads has no recorded SASRec test seed. SANSA exceeded memory on Goodreads. Both candidate sets exceeded the EASE limit.",
             "Open comparison {{run:open.gain_ci}}. Goodreads comparison {{run:goodreads.gain_ci}}."),
         },
         {

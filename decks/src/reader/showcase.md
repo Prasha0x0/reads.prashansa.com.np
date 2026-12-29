@@ -10,9 +10,9 @@
 
 ## Slide 2: What it takes to get a useful pick
 
-**New to this?** On Goodreads the hybrid's ranking score changed by {{sb:goodreads.gain_vs_best_baseline}}% relative to the best tuned baseline. The fixed cold import took {{sb:site.s3a.cold_ms}} ms to show picks. The first page download was {{sb:site.s8.first_load_kb}} kB.
+**New to this?** On Goodreads the hybrid's ranking score changed by 1.2% relative to the best tuned baseline. The fixed cold import took 1976 ms to show picks. The first page download was 310.8 kB.
 
-**For engineers.** The absolute NDCG difference and its paired interval are {{sb:goodreads.gain_ci}}. The cold-import time comes from the throttled fixture. Download size comes from the matched site comparison. Ranking {{run:goodreads.gain_ci}}. Import {{run:site.s3a}}. Download {{run:site.s8}}.
+**For engineers.** The absolute NDCG difference and its paired interval are +0.0012 [-0.0003, 0.0028]. The cold-import time comes from the throttled fixture. Download size comes from the matched site comparison. Ranking eval-goodreads-pustak-hybrid-20261218T1037-bbc3a7d, eval-goodreads-ials-20261217T1958-92ba9e9. Import site-site-measure-20261219T0159-74fc2aa. Download site-site-measure-20261219T0159-74fc2aa.
 
 ## Slide 3: Mira can check why a book appeared
 
@@ -36,7 +36,7 @@
 
 **New to this?** Each method sees the same part of a test reader's shelf. A hidden like near the top earns more credit. The open result leaves room for a gain or a loss. On Goodreads the hybrid is slightly ahead of ials. Its interval also crosses zero.
 
-**For engineers.** The best eligible tuned baselines are {{sb:open.best_baseline.name}} on open and {{sb:goodreads.best_baseline.name}} on Goodreads. Average seeds within reader and bootstrap paired differences. The gain rule requires a positive lower endpoint. Open comparison {{run:open.gain_ci}}. Goodreads comparison {{run:goodreads.gain_ci}}.
+**For engineers.** The best eligible tuned baselines are sansa on open and ials on Goodreads. Average seeds within reader and bootstrap paired differences. The gain rule requires a positive lower endpoint. Open comparison eval-open-pustak-hybrid-20261218T0926-adab429, eval-open-sansa-20261218T1336-2314335. Goodreads comparison eval-goodreads-pustak-hybrid-20261218T1037-bbc3a7d, eval-goodreads-ials-20261217T1958-92ba9e9.
 
 ## Slide 7: Find books that fewer people read
 
@@ -46,9 +46,9 @@
 
 ## Slide 8: Both sites face the same clock
 
-**New to this?** Pustak took {{sb:site.s8.ttfr_ms}} ms to show a pick. The reference took {{sb:reference.ttfr_ms}} ms. Their first downloads were {{sb:site.s8.first_load_kb}} kB and {{sb:reference.first_load_kb}} kB, respectively.
+**New to this?** Pustak took 1976 ms to show a pick. The reference took 2767 ms. Their first downloads were 310.8 kB and 1142.3 kB, respectively.
 
-**For engineers.** Both sites used the same host, script and day. The opening cold-import time comes from a separate test with a fixed shelf. Matched runs {{run:site.s8}} and {{run:reference}}.
+**For engineers.** Both sites used the same host, script and day. The opening cold-import time comes from a separate test with a fixed shelf. Matched runs site-site-measure-20261219T0159-74fc2aa and site-site-reference-20261219T0159-cb4c0e5.
 
 ## Slide 9: Keep your own reading shelves
 

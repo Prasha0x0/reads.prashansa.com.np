@@ -132,7 +132,7 @@ module.exports = {
         },
         {
           type: "image", title: "Read a classic in your browser",
-          image: "assets/shot-reader.webp", alt: "A chapter of an available public-domain edition open in the Pustak reader.",
+          image: "assets/app/reader.png", alt: "A chapter of an available public-domain edition open in the Pustak reader.",
           side: ["Open a book page.", "Choose the reader when a text is available.", "Read the edition credits and licence.", "Return offline after the browser saves the text."],
           caption: takeaway(site),
           notes: notes("Pustak serves selected Standard Ebooks and Project Gutenberg texts from its own domain. These works are in the US public domain. Outside the US, check local copyright law.",
