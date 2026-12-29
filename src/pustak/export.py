@@ -684,8 +684,8 @@ def _version(
     return {
         "default": False, "dim": v.shape[1], "params": hp, "pop_max": maximum,
         "runs": list(dict.fromkeys(ids)), "files": dict(writer.groups),
-        "card": options.get("card", f"https://github.com/Prasha0x0/"
-                            f"reads.prashansa.com.np/blob/main/models/cards/encoder-{track}.md"),
+        "card": options.get("card", "https://github.com/Prasha0x0/"
+                            "reads.prashansa.com.np/blob/main/docs/MODELS.md#book-text-encoder"),
     }
 
 

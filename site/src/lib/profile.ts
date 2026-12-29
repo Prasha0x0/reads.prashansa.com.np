@@ -5,7 +5,7 @@ export interface Unmatched { title: string; author: string; reason: string }
 export interface ImportSummary { matched: number; unmatched: Unmatched[] }
 
 export const defaultSettings: Readonly<Settings> = Object.freeze({
-  gems: 0, varied: 0, version: null, noExternal: false, theme: 'system',
+  gems: 0, varied: 0, version: null, noExternal: true, theme: 'system',
 });
 
 export function emptyProfile(): Profile {

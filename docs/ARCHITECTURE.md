@@ -97,4 +97,4 @@ The import Worker drops reviews and private notes. IndexedDB holds the profile, 
 
 Pick links carry the reason in `#why=...`. Shared list fragments contain only the selected public work keys. Anyone with the list link can read the selection. Browsers omit fragments from HTTP requests. A `why` value in a query string reaches the host on the initial request. The book page then moves it into the fragment.
 
-When external requests are on, loading a cover can send its id to Open Library and follow a redirect to the Internet Archive. A book page can request a Wikipedia summary by article title. **No external requests** disables both. Opening a reader edition uses only site files. Following an external link, including an edition or source commit link, opens that destination.
+External requests start turned off. When enabled, loading a cover can send its id to Open Library and follow a redirect to the Internet Archive. A book page can request a Wikipedia summary by article title. **No external requests** disables both. Opening a reader edition uses only site files. Following an external link, including an edition or source commit link, opens that destination.

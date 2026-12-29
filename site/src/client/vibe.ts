@@ -1,3 +1,4 @@
+import { validSearch } from '../lib/search-input.ts';
 import '../styles/vibe.css';
 import { bookCard } from './book-card.ts';
 import { lookup } from './catalogue.ts';
@@ -170,6 +171,11 @@ export class PustakVibe extends HTMLElement {
     const { signal } = this.run;
     const status = this.querySelector<HTMLElement>('[role=status]')!;
     this.clearResults();
+    if (!validSearch(text)) {
+      this.hidden = false;
+      status.textContent = 'Try a shorter mood, up to 160 characters and 16 words.';
+      return;
+    }
     this.setHeading(text.trim());
     this.hidden = false;
     status.textContent = 'Finding books for this mood.';

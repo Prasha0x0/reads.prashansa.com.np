@@ -99,6 +99,7 @@ function project(format: Format, get: Column): ImportRow {
 
 function parseExport(input: string): { rows: ImportRow[]; format: Format } {
   const text = input.replace(/^\uFEFF/, "");
+  if (!text.trim()) throw new Error("This file is empty. Choose an export containing at least one book.");
   const newline = text.search(/[\r\n]/);
   const firstLine = text.slice(0, newline < 0 ? text.length : newline);
   const rows: ImportRow[] = [];
@@ -111,7 +112,7 @@ function parseExport(input: string): { rows: ImportRow[]; format: Format } {
       if (errors.length) throw new Error("Check the quotation marks in the export.");
       if (format === null) {
         format = detectFormat(data);
-        if (format === null) throw new Error("Unrecognized library export header.");
+        if (format === null) throw new Error("Unsupported columns. Choose an original Goodreads, StoryGraph, LibraryThing or Open Library export with its header row.");
         data.forEach((field, i) => columns.set(headerName(field), i));
         return;
       }
@@ -119,7 +120,8 @@ function parseExport(input: string): { rows: ImportRow[]; format: Format } {
       rows.push(structuredClone(project(format, name => (data[columns.get(name) ?? -1] ?? "").trim())));
     },
   });
-  if (!format) throw new Error("The export has no header.");
+  if (!format) throw new Error("This file is empty. Choose an export with a header and at least one book.");
+  if (!rows.length) throw new Error("This export contains only a header. Add at least one book and export it again.");
   return { rows, format };
 }
 
@@ -211,12 +213,12 @@ if (typeof self !== "undefined" && typeof document === "undefined") {
     if (data?.type !== "import") return;
     let projected: ReturnType<typeof parseExport>;
     const failed = () => self.postMessage({
-      type: "error", what: "Could not read the library export or its catalogue.",
+      type: "error", what: "The catalogue could not load. Check your connection and import the file again.",
     });
     try {
       projected = parseExport(data.text);
-    } catch {
-      failed();
+    } catch (error) {
+      self.postMessage({ type: "error", what: error instanceof Error ? error.message : "Check the export format." });
       return;
     } finally {
       data.text = "";

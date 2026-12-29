@@ -3,6 +3,8 @@ import type { CatalogueRow } from '../lib/types.ts';
 import type { SearchReply } from '../workers/search.ts';
 import type { PustakVibe } from './vibe.ts';
 
+import { searchLimit, validSearch } from '../lib/search-input.ts';
+
 let nextId = 0;
 
 class PustakSearch extends HTMLElement {
@@ -20,6 +22,7 @@ class PustakSearch extends HTMLElement {
         </form><p role="status"></p><ul hidden></ul>`;
     }
     const input = this.querySelector('input')!;
+    input.maxLength = searchLimit;
     const list = this.querySelector('ul')!;
     const status = this.querySelector<HTMLElement>('[role=status]')!;
     const mood = this.hasAttribute('data-mood');
@@ -50,10 +53,13 @@ class PustakSearch extends HTMLElement {
     let worker: Worker | undefined;
     let revision = 0;
     let searching = false;
+    let timer: number | undefined;
     let partial = '';
     let offer = false;
 
     function close() {
+      clearTimeout(timer);
+      if (searching) worker?.postMessage({ type: 'cancel' });
       searching = false;
       revision++;
       active = -1;
@@ -173,10 +179,18 @@ class PustakSearch extends HTMLElement {
       actions.hidden = true;
       status.textContent = '';
       if (!input.value.trim()) return;
+      if (!validSearch(input.value)) {
+        status.textContent = 'Try a shorter title or mood, up to 160 characters and 16 words.';
+        return;
+      }
       if (this.dataset.available === 'false') {
         status.textContent = 'Search will open with the first catalogue.';
         return;
       }
+      timer = window.setTimeout(start, 120);
+    };
+    const start = () => {
+      if (signal.aborted) return;
       searching = true;
       try {
         if (!worker) {
@@ -190,7 +204,6 @@ class PustakSearch extends HTMLElement {
         }
         status.textContent = 'Looking for matching titles.';
         worker.postMessage({ type: 'init' });
-        ask();
       } catch {
         status.textContent = 'Search could not open. Try again.';
       }

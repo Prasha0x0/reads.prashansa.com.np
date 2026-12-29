@@ -10,7 +10,7 @@ export function appendReaderLink(
   link.dataset.action = 'read';
   link.dataset.astroPrefetch = 'false';
   link.href = `/read/#w=${encodeURIComponent(work)}`;
-  link.setAttribute('aria-label', `Read ${title} online`);
+  link.setAttribute('aria-label', `Read online · ${title}`);
   link.textContent = 'Read online';
   caption.append(link);
 }

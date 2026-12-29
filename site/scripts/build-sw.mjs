@@ -20,7 +20,7 @@ function attribute(tag, name) {
     ?.slice(1).find(value => value !== undefined);
 }
 
-for (const page of ['/', '/book/', '/read/', '/map/', '/how/', '/about/', '/404.html']) {
+for (const page of ['/', '/lab/', '/book/', '/read/', '/map/', '/how/', '/about/', '/404.html']) {
   const file = join(dist, page.endsWith('/') ? `${page}index.html` : page);
   files.set(page, file);
   const html = await readFile(file, 'utf8');

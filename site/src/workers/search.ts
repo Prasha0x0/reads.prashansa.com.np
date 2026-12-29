@@ -1,3 +1,4 @@
+import { validSearch } from '../lib/search-input.ts';
 import MiniSearch from 'minisearch';
 import type { CatalogueRow } from '../lib/types.ts';
 import type { getShelves } from '../lib/catalogue.ts';
@@ -11,11 +12,11 @@ export function createSearchIndex() {
     fields: ['title', 'authors'],
     tokenize: text => text.normalize('NFKC').split(/[\s\p{P}]+/u).filter(Boolean),
     processTerm: term => term.normalize('NFKC').toLowerCase(),
-    searchOptions: { prefix: true, fuzzy: 0.2, boost: { title: 2 } },
+    searchOptions: { prefix: term => term.length >= 2, fuzzy: term => term.length >= 4 && term.length <= 24 ? 1 : false, boost: { title: 2 } },
   });
 }
 
-export type SearchRequest = { type: 'init' } | { type: 'query'; q: string; limit: number };
+export type SearchRequest = { type: 'init' | 'cancel' } | { type: 'query'; q: string; limit: number };
 export type SearchReply =
   | { type: 'ready'; level: 'top' | 'full' }
   | { type: 'results'; q: string; hits: Hit[] }
@@ -116,7 +117,9 @@ if (typeof self !== 'undefined' && typeof document === 'undefined') {
     switch (data.type) {
       case 'lookup': void lookup(data); break;
       case 'init': init(); break;
+      case 'cancel': pendingQuery = undefined; break;
       case 'query':
+        if (!validSearch(data.q)) { send({ type: 'results', q: data.q, hits: [] }); break; }
         if (level) query(data);
         else pendingQuery = data;
         break;

@@ -22,6 +22,6 @@ const {film} = config;
   <a href="/map/">Explore the map</a>
 </div>
 </div>
-<details class="transcript"><summary>Read the film</summary>{film.chapters.map(c=><section><h2>{c.title}</h2><p>{c.detail} {c.reading}</p></section>)}</details>
+<details class="transcript"><summary>Read the film</summary>{film.chapters.map(c=><section><h2>{c.title}</h2><p>{c.detail} {c.reading}</p></section>)}<p><a href="/lab/">Try your shelf in the lab</a></p></details>
 </section>
 <script>import '../scripts/film';</script>

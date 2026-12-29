@@ -1,3 +1,4 @@
+import { validSearch } from '../lib/search-input.ts';
 import { readPca, readQueryTable, readVec, readVecScale } from '../lib/artifacts.ts';
 import { subjectLabel } from '../lib/book-display.ts';
 import { fetchVerified, loadManifest, ManifestChanged } from '../lib/manifest.ts';
@@ -246,7 +247,7 @@ self.addEventListener('message', async ({ data }: MessageEvent) => {
     const { version, text } = data;
     const k = data.k ?? 20;
     const exclude: unknown = data.exclude ?? [];
-    if ((version !== 'open' && version !== 'goodreads') || typeof text !== 'string' ||
+    if ((version !== 'open' && version !== 'goodreads') || typeof text !== 'string' || !validSearch(text) ||
         !Number.isSafeInteger(k) || k < 1 || k > 1000 || !Array.isArray(exclude) ||
         !exclude.every(id => Number.isSafeInteger(id))) {
       throw new Error('Invalid mood search request.');

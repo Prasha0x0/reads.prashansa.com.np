@@ -1,16 +1,15 @@
 ---
 import Base from '../../layouts/Base.astro';
-import scoreboard from '../../data/scoreboard.json';
+import tables from '../../data/paper-tables.json';
 import '../../styles/pages.css';
 
 const repo = 'https://github.com/Prasha0x0/reads.prashansa.com.np';
-const tracks: Record<string, { hybrid?: Record<string, number | null>; baseline?: Record<string, number | null> }> = scoreboard.tracks;
-const metric = 'ndcg@20';
-const published = Object.entries(tracks).filter(([, track]) =>
-  Number.isFinite(track.hybrid?.[metric]) || Number.isFinite(track.baseline?.[metric]));
-function display(value: unknown) {
-  return typeof value === 'number' && Number.isFinite(value) ? String(value) : 'No result yet';
-}
+const metric = 'NDCG@20';
+const published = Object.entries(tables).map(([name, rows]) => {
+  const hybrid = rows.find(row => row.model === 'pustak-hybrid')!;
+  const baseline = rows.find(row => row.model === hybrid.reference)!;
+  return { name, hybrid, baseline };
+});
 ---
 <Base title="How it works" description="Follow a sample shelf from books you like to a new pick, and see how Pustak evaluates its recommendations.">
   <article class="prose">
@@ -87,17 +86,18 @@ function display(value: unknown) {
       <p>We hide some books from each test reader's shelf. A method scores higher when it puts
         those books near the top of the list. We tune each method using a separate group of readers.</p>
       {published.length > 0 ? (
-        <table>
+        <table class="scores">
           <caption>Published test results for {metric.toUpperCase()}</caption>
-          <thead><tr><th scope="col">Version</th><th scope="col">Pustak</th><th scope="col">Best tuned baseline</th></tr></thead>
+          <thead><tr><th scope="col">Version</th><th scope="col">Pustak</th><th scope="col">Best tuned baseline</th><th scope="col">Difference [95% interval]</th></tr></thead>
           <tbody>
-            {published.map(([name, track]) => (
-              <tr><th scope="row">{name}</th><td>{display(track.hybrid?.[metric])}</td>
-                <td>{display(track.baseline?.[metric])}</td></tr>
+            {published.map(({name, hybrid, baseline}) => (
+              <tr><th scope="row">{name}</th><td>{hybrid.ndcg.toFixed(4)}</td>
+                <td>{baseline.ndcg.toFixed(4)}</td><td>{hybrid.delta.toFixed(4)} [{hybrid.low.toFixed(4)}, {hybrid.high.toFixed(4)}]</td></tr>
             ))}
           </tbody>
         </table>
       ) : <p>This build has no published test scores.</p>}
+      <p>The open hybrid scores a little lower and the Goodreads hybrid a little higher. Both intervals include zero, so neither comparison establishes a ranking gain.</p>
       <a href={`${repo}/blob/main/SCOREBOARD.md`}>Scoreboard</a>
     </section>
     <section>
@@ -106,10 +106,16 @@ function display(value: unknown) {
         more on its text. A short or missing description gives fewer clues.</p>
       <div class="actions">
         <a href={repo}>Source code<svg class="icon" aria-hidden="true"><use href="#icon-external"/></svg></a>
-        <a href={`${repo}/tree/main/models/cards`}>Model cards</a>
-        <a href={`${repo}/blob/main/data/card.md`}>Dataset card</a>
+        <a href={`${repo}/blob/main/docs/MODELS.md`}>Model documentation</a>
+        <a href={`${repo}/blob/main/docs/DATA.md`}>Data sources and licences</a>
         <a href={`${repo}/tree/main/decks`}>Talks</a>
       </div>
     </section>
   </article>
 </Base>
+
+<style>
+  .scores { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .scores :is(td,th) { padding: .4rem .25rem; border-bottom: 1px solid var(--line); text-align: left; }
+  @media(max-width: 400px) { .scores { font-size: .85rem; } }
+</style>

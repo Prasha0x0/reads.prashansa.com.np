@@ -25,7 +25,7 @@ Button deployment verification is pending. If the copy lacks `package.json` or t
 
 Pustak means “book” in Nepali. It uses your shelf to find books you might like. Move the controls to find hidden gems or to get a wider mix of books. Give a pick a thumbs up or down to change the order during your visit.
 
-- **Private.** Your library, ratings, votes, searches and filters stay in your browser. Pustak serves the pages, catalogue, models and reader files. You can turn off external cover and summary requests. See [Privacy](docs/ARCHITECTURE.md#privacy) for the request details.
+- **Private.** Your library, ratings, votes, searches and filters stay in your browser. Pustak serves the pages, catalogue, models and reader files. External covers and summaries stay off until you enable them. See [Privacy](docs/ARCHITECTURE.md#privacy) for the request details.
 - **My shelves.** Move books between Want to read, Currently reading and Read. Set or clear a rating, remove a book, or undo your last edit. Download your shelves as a Goodreads CSV.
 - **Adjust picks.** Filter by available edition language, year or genre. Switch between Covers and List.
 - **Share a list.** Choose up to 10 picks and copy the link. Only their public work keys appear after `#`. Anyone with the link can see your selection. The browser omits the fragment from server requests.
