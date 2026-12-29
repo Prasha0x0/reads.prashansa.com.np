@@ -164,7 +164,7 @@ export function createScene(canvas: HTMLCanvasElement, data: Awaited<ReturnType<
         camera,
         width,
         height,
-        i > 1 && detail < 0.5 ? 0 : s.labels[i] * (1 - s.shelf),
+        i > 1 && detail < 0.5 ? 0 : s.labels[i] * (1 - ease(4.5, 5.6, s.t)),
         occupied,
       ),
     );
@@ -206,9 +206,9 @@ export function createScene(canvas: HTMLCanvasElement, data: Awaited<ReturnType<
     }
     paths.forEach(({ pair, source, target }, i) => {
       const pulse = signal(s.t, i);
-      source.hinge.rotation.y = Math.min(source.hinge.rotation.y, -0.48 * pulse.strength);
-      const emitter = source.group.localToWorld(
-        new T.Vector3(source.width / 2 + 0.04, 0.25, -source.depth * 0.43),
+      source.hinge.rotation.y = Math.min(source.hinge.rotation.y, -0.8 * pulse.strength);
+      const emitter = source.hinge.localToWorld(
+        new T.Vector3(0.045, source.height * 0.44, -source.depth * 0.68),
       );
       pair.update(
         emitter,
@@ -221,7 +221,7 @@ export function createScene(canvas: HTMLCanvasElement, data: Awaited<ReturnType<
     });
     const firstBook = shelves[1].books[0];
     const clueAnchor = firstBook.group.position.clone();
-    clueAnchor.y = shelves[1].board.position.y - 0.16;
+    clueAnchor.y = shelves[1].board.position.y - 0.68;
     clueAnchor.z += firstBook.depth * 0.54;
     placeLabel(clue, clueAnchor, camera, width, height, s.reason, occupied);
     renderer.render(scene, camera);

@@ -22,6 +22,7 @@ export function lightFan(color: T.Color, weight: number) {
     side: T.DoubleSide,
     transparent: true,
     depthWrite: false,
+    depthTest: false,
     blending: T.AdditiveBlending,
     uniforms: { tint: { value: color }, amplitude: { value: 0 }, head: { value: 0 } },
     vertexShader: `
@@ -33,8 +34,8 @@ export function lightFan(color: T.Color, weight: number) {
       void main(){
         float edge=1.-smoothstep(.12,1.,abs(filmUV.y*2.-1.));
         float packet=exp(-11.*abs(filmUV.x-head));
-        float tail=.24*smoothstep(-.035,0.,head-filmUV.x);
-        gl_FragColor=vec4(tint,edge*(packet+tail)*amplitude);
+        float tail=.53*smoothstep(-.035,0.,head-filmUV.x);
+        gl_FragColor=vec4(mix(tint,vec3(1.,.79,.41),.24),edge*(packet+tail)*amplitude);
         #include <colorspace_fragment>
       }`,
   });
@@ -42,8 +43,14 @@ export function lightFan(color: T.Color, weight: number) {
   fan.frustumCulled = false;
   fan.renderOrder = 3;
   const ring = new T.Mesh(
-    new T.RingGeometry(0.155, 0.19, 40),
-    new T.MeshBasicMaterial({ color, transparent: true, depthWrite: false, side: T.DoubleSide }),
+    new T.RingGeometry(0.23, 0.29, 40),
+    new T.MeshBasicMaterial({
+      color,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      side: T.DoubleSide,
+    }),
   );
   ring.renderOrder = 3;
   return {
@@ -75,9 +82,9 @@ export function lightFan(color: T.Color, weight: number) {
       for (let i = 0; i <= steps; i++) {
         const t = i / steps;
         p.copy(source).lerp(target, t);
-        p.y += Math.sin(t * Math.PI) * 0.77;
-        p.z += Math.sin(t * Math.PI) * 0.56;
-        const spread = (0.035 + 0.27 * (1 - t)) * (0.55 + 0.45 * weight);
+        p.y += Math.sin(t * Math.PI) * 1.55;
+        p.z += Math.sin(t * Math.PI) * 1.1;
+        const spread = (0.08 + 0.42 * (1 - t)) * (0.55 + 0.45 * weight);
         a.setXYZ(i * 2, p.x - across.x * spread, p.y - across.y * spread, p.z - across.z * spread);
         a.setXYZ(
           i * 2 + 1,

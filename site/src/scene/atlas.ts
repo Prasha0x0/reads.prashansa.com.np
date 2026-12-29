@@ -56,18 +56,29 @@ export function bindAtlas(cloud: T.Group, relief: (x: number, y: number) => numb
     geo.setAttribute('color', new T.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
     // Morph the normals too. The new ridgelines catch the moving key light.
-    geo.morphAttributes.normal = geo.morphAttributes.position.map(delta => {
+    geo.morphAttributes.normal = geo.morphAttributes.position.map((delta) => {
       const raised = new T.BufferGeometry();
       raised.setIndex(geo.index);
       const vertices = p.clone();
-      for (let i=0;i<p.count;i++) vertices.setXYZ(i,p.getX(i)+delta.getX(i),p.getY(i)+delta.getY(i),p.getZ(i)+delta.getZ(i));
-      raised.setAttribute('position',vertices);
+      for (let i = 0; i < p.count; i++)
+        vertices.setXYZ(
+          i,
+          p.getX(i) + delta.getX(i),
+          p.getY(i) + delta.getY(i),
+          p.getZ(i) + delta.getZ(i),
+        );
+      raised.setAttribute('position', vertices);
       raised.computeVertexNormals();
-      const n=raised.attributes.normal,base=geo.attributes.normal;
-      const change=new Float32Array(p.count*3);
-      for(let i=0;i<p.count;i++) change.set([n.getX(i)-base.getX(i),n.getY(i)-base.getY(i),n.getZ(i)-base.getZ(i)],3*i);
+      const n = raised.attributes.normal,
+        base = geo.attributes.normal;
+      const change = new Float32Array(p.count * 3);
+      for (let i = 0; i < p.count; i++)
+        change.set(
+          [n.getX(i) - base.getX(i), n.getY(i) - base.getY(i), n.getZ(i) - base.getZ(i)],
+          3 * i,
+        );
       raised.dispose();
-      return new T.Float32BufferAttribute(change,3);
+      return new T.Float32BufferAttribute(change, 3);
     });
     const mat = new T.MeshStandardMaterial({
       color,
@@ -85,13 +96,15 @@ export function bindAtlas(cloud: T.Group, relief: (x: number, y: number) => numb
   leaf(16.53, 10.96, -0.43, '#59392c');
   for (let i = 0; i < 8; i++) leaf(16.2, 10.65, -0.36 + i * 0.045, i % 2 ? '#ab8c60' : '#dfc89c');
   leaf(16.22, 10.67, -0.018, '#203945', true);
+  const pigments = layers.map((mesh) => mesh.material.color.clone());
   return (opacity: number, fold: number, rise: number) => {
-    leaves.visible = opacity > 0.015;
-    layers.forEach((mesh) => {
+    leaves.position.z = -0.45 * (1 - opacity);
+    layers.forEach((mesh, i) => {
       mesh.morphTargetInfluences![0] = fold;
       mesh.morphTargetInfluences![1] = rise;
-      mesh.material.opacity = opacity;
-      mesh.material.depthWrite = opacity > 0.85;
+      mesh.material.color.copy(pigments[i]).multiplyScalar(0.018 + 0.982 * opacity);
+      mesh.material.transparent = false;
+      mesh.material.depthWrite = true;
     });
   };
 }
@@ -121,10 +134,10 @@ export function starInk(halo = false) {
         gl_Position=projectionMatrix*eye;
         float hot=pow(popularity,3.0);
         float sweep=exp(-6.*abs(abs(position.x)*.135-glide));
-        gl_PointSize=clamp(pointWidth*(.68+hot*3.6)*(1.+2.*halo)*15./max(3.,-eye.z),1.,24.);
+        gl_PointSize=clamp(pointWidth*(.68+hot*3.6)*(1.+2.*halo)*15./max(3.,-eye.z),1.,mix(9.,16.,halo));
         flux=(.64+hot*1.8+sweep*.24)/(1.+ridge*ridge*.38);
-        if(halo>.5)flux*=hot*.48/(1.+ridge*ridge);
-        tint=mix(ink,ink*1.35,hot);
+        if(halo>.5)flux*=smoothstep(.74,.97,popularity)*.14/(1.+3.*ridge*ridge);
+        tint=mix(ink*.82,ink*1.06,hot);
       }`,
     fragmentShader: `
       varying vec3 tint; varying float flux; uniform float strength;
