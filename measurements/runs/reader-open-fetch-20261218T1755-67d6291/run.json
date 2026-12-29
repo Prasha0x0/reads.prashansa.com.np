@@ -16,7 +16,7 @@
   "started": "2026-12-18T17:55:11.944736+00:00",
   "metrics": {},
   "id": "reader-open-fetch-20261218T1755-67d6291",
-  "error": "FileNotFoundError: [Errno 2] No such file or directory: '/home/ubuntu/reads/data/proc/reader-editions.parquet'",
+  "error": "FileNotFoundError: [Errno 2] No such file or directory: '~/reads/data/proc/reader-editions.parquet'",
   "finished": "2026-12-18T17:55:11.956230+00:00",
   "duration_s": 0.011494
 }

@@ -4,8 +4,8 @@
   "model": "wikidata-enrich",
   "role": "data",
   "config": {
-    "out": "/home/ubuntu/reads/data/proc/catalogue.parquet",
-    "path": "/home/ubuntu/reads/data/proc/catalogue.parquet"
+    "out": "~/reads/data/proc/catalogue.parquet",
+    "path": "~/reads/data/proc/catalogue.parquet"
   },
   "config_sha256": "a12184420a16dae4e15ce3c82396ec4514f436cf68fba1598d5324ecc1118670",
   "git_commit": null,

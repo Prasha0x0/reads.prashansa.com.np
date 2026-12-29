@@ -16,7 +16,7 @@
   "started": "2026-12-18T19:27:59.036948+00:00",
   "metrics": {},
   "id": "reader-open-build-20261218T1927-67d6291",
-  "error": "FileNotFoundError: [Errno 2] No such file or directory: '/home/ubuntu/reads/data/proc/reader-gutenberg-pins.json'",
+  "error": "FileNotFoundError: [Errno 2] No such file or directory: '~/reads/data/proc/reader-gutenberg-pins.json'",
   "finished": "2026-12-18T19:27:59.129255+00:00",
   "duration_s": 0.092307
 }

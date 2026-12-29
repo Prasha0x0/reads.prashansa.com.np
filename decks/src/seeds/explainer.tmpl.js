@@ -299,7 +299,7 @@ module.exports = {
             ["Open", "{{sb:open.best_baseline.name}}", "{{sb:open.best_baseline.ndcg@20}}", "{{sb:open.gain_ci}}"],
             ["Goodreads", "{{sb:goodreads.best_baseline.name}}", "{{sb:goodreads.best_baseline.ndcg@20}}", "{{sb:goodreads.gain_ci}}"],
           ],
-          caption: takeaway("The open interval crosses zero. On Goodreads the hybrid scores below ials."),
+          caption: takeaway("The open interval crosses zero. On Goodreads the hybrid is slightly ahead of ials. Its interval also crosses zero."),
           notes: notes("Read one row. The baseline score rewards hits near the top. The last cell gives the change with the hybrid and an interval for that difference.",
             "Average seeds within reader, then resample paired reader differences. SASRec has a Goodreads evaluation. Check M1 for seed coverage. SANSA exceeded memory on Goodreads. Both candidate sets exceeded the EASE limit.",
             "Open comparison {{run:open.gain_ci}}. Goodreads comparison {{run:goodreads.gain_ci}}."),

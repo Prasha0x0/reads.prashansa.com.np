@@ -76,7 +76,9 @@ The best tuned baseline by NDCG is sansa. The hybrid's paired interval crosses z
 
 ### Goodreads
 
-The best tuned baseline by NDCG is ials. The hybrid scores below `ials`. The [M1 check](SCOREBOARD.md#targets) gives the status of the SASRec seeds.
+The best tuned baseline by NDCG is ials. The hybrid scores slightly higher. The paired difference and its 95% interval are +0.0012 [-0.0003, 0.0028]. The interval crosses zero, so the comparison shows no clear difference.
+
+Three [targets](SCOREBOARD.md#targets) remain unmet. M1 shows no proven ranking gain over the best tuned baseline. R1 has no recorded Colab run. R2 has no recorded run of the Deploy button.
 
 | Model | NDCG@20 | NDCG@20 difference (paired 95% interval) | Recall@50 | Long-tail share@50 |
 | --- | ---: | ---: | ---: | ---: |
@@ -103,7 +105,7 @@ The S8 figures for 18 December 2026 use `site/tests/measure.mjs` on the same hos
 
 **Unmet targets**
 
-M1, R1, R2
+M1, M2(goodreads), R1, R2
 
 ## Local setup
 

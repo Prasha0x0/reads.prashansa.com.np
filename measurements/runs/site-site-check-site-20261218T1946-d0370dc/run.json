@@ -4,8 +4,8 @@
   "model": "check-site",
   "role": "measure",
   "config": {
-    "dist": "/home/ubuntu/reads/site/dist",
-    "models": "/home/ubuntu/reads/site/public/models"
+    "dist": "~/reads/site/dist",
+    "models": "~/reads/site/public/models"
   },
   "config_sha256": "d0370dcceb4e8332a552bedc296098b1574be9a85cdf495200cc67baeaf17fbe",
   "git_commit": "36879c7a1dde1e9d50a431e6c2d7a66d8aeb94f4",
@@ -18,7 +18,7 @@
   "metrics": {
     "s5.ok": false,
     "s5.problems": [
-      "Missing dist directory /home/ubuntu/reads/site/dist"
+      "Missing dist directory ~/reads/site/dist"
     ],
     "s5.files": 0,
     "s5.bytes": 0,

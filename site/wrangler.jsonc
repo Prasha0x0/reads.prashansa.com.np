@@ -2,7 +2,7 @@
 // Keep this file free of `routes`, `route`, `custom_domain` and `run_worker_first`:
 // the "Deploy to Cloudflare" button copies this folder into other accounts, and a route on a zone
 // they do not own breaks their deploy. The owner deploys with:
-//   npx wrangler deploy --domain reads.prashansa.com.np
+//   npx wrangler deploy --domain reads.prashansa.com.np --domain pustak.prashansa.com.np
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "pustak",

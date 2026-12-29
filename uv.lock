@@ -1288,6 +1288,7 @@ release = [
 dev = [
     { name = "pytest" },
     { name = "ruff" },
+    { name = "tokenizers" },
 ]
 
 [package.metadata]
@@ -1322,6 +1323,7 @@ provides-extras = ["encoder", "release", "baselines"]
 dev = [
     { name = "pytest" },
     { name = "ruff" },
+    { name = "tokenizers" },
 ]
 
 [[package]]

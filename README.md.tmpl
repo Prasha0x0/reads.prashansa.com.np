@@ -76,7 +76,9 @@ The best tuned baseline by NDCG is {{sb:open.best_baseline.name}}. The hybrid's 
 
 ### Goodreads
 
-The best tuned baseline by NDCG is {{sb:goodreads.best_baseline.name}}. The hybrid scores below `ials`. The [M1 check](SCOREBOARD.md#targets) gives the status of the SASRec seeds.
+The best tuned baseline by NDCG is {{sb:goodreads.best_baseline.name}}. The hybrid scores slightly higher. The paired difference and its 95% interval are {{sb:goodreads.pustak-hybrid.delta_ci95}}. The interval crosses zero, so the comparison shows no clear difference.
+
+Three [targets](SCOREBOARD.md#targets) remain unmet. M1 shows no proven ranking gain over the best tuned baseline. R1 has no recorded Colab run. R2 has no recorded run of the Deploy button.
 
 | Model | NDCG@20 | NDCG@20 difference (paired 95% interval) | Recall@50 | Long-tail share@50 |
 | --- | ---: | ---: | ---: | ---: |

@@ -126,7 +126,7 @@
 
 **New to this?** Read across one track's row. The last cell gives the difference between the hybrid and the best eligible tuned baseline, followed by an interval for that difference.
 
-**For engineers.** Average seeds within reader and resample paired differences. The differences and intervals are {{sb:open.gain_ci}} on open and {{sb:goodreads.gain_ci}} on Goodreads. The open interval crosses zero. On Goodreads the hybrid scores below ials. M1 records SASRec seed coverage. SANSA exceeded memory on Goodreads. Both candidate sets exceeded the EASE limit.
+**For engineers.** Average seeds within reader and resample paired differences. The differences and intervals are {{sb:open.gain_ci}} on open and {{sb:goodreads.gain_ci}} on Goodreads. The open interval crosses zero. On Goodreads the hybrid is slightly ahead of ials. Its interval also crosses zero. M1 records SASRec seed coverage. SANSA exceeded memory on Goodreads. Both candidate sets exceeded the EASE limit.
 
 ## Slide 22: The scoreboard records the remaining gaps
 

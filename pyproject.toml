@@ -45,7 +45,7 @@ baselines = ["sansa>=1.1.0", "scikit-sparse<0.5"]
 pustak = "pustak.cli:app"
 
 [dependency-groups]
-dev = ["pytest", "ruff"]
+dev = ["pytest", "ruff", "tokenizers"]
 
 [build-system]
 requires = ["uv_build"]

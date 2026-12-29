@@ -4,8 +4,8 @@
   "model": "check-site",
   "role": "measure",
   "config": {
-    "dist": "/home/agent/reads/site/dist",
-    "models": "/home/agent/reads/site/public/models"
+    "dist": "~/reads/site/dist",
+    "models": "~/reads/site/public/models"
   },
   "config_sha256": "4448d068761597beeb3ccca1ca9e274fb74e8eac7c01ab1198991cf5a131b3d3",
   "git_commit": null,
@@ -18,11 +18,11 @@
   "metrics": {
     "s5.ok": false,
     "s5.problems": [
-      "Missing content hash in /home/agent/reads/site/dist/models/goodreads/map.f428d5cb7c.png",
-      "Missing content hash in /home/agent/reads/site/dist/models/open/map.27fd471312.png",
-      "Missing content hash in /home/agent/reads/site/public/models/goodreads/map.f428d5cb7c.png",
-      "Missing content hash in /home/agent/reads/site/public/models/open/map.27fd471312.png",
-      "Cannot check the Git index: Command '['git', '-C', '/home/agent/reads/site', 'rev-parse', '--show-toplevel']' returned non-zero exit status 128."
+      "Missing content hash in ~/reads/site/dist/models/goodreads/map.f428d5cb7c.png",
+      "Missing content hash in ~/reads/site/dist/models/open/map.27fd471312.png",
+      "Missing content hash in ~/reads/site/public/models/goodreads/map.f428d5cb7c.png",
+      "Missing content hash in ~/reads/site/public/models/open/map.27fd471312.png",
+      "Cannot check the Git index: Command '['git', '-C', '~/reads/site', 'rev-parse', '--show-toplevel']' returned non-zero exit status 128."
     ],
     "s5.files": 330,
     "s5.bytes": 233909187,

@@ -34,7 +34,7 @@
 
 ## Slide 6: How well did the test find hidden likes?
 
-**New to this?** Each method sees the same part of a test reader's shelf. A hidden like near the top earns more credit. The open result leaves room for a gain or a loss. On Goodreads the hybrid scores below ials.
+**New to this?** Each method sees the same part of a test reader's shelf. A hidden like near the top earns more credit. The open result leaves room for a gain or a loss. On Goodreads the hybrid is slightly ahead of ials. Its interval also crosses zero.
 
 **For engineers.** The best eligible tuned baselines are {{sb:open.best_baseline.name}} on open and {{sb:goodreads.best_baseline.name}} on Goodreads. Average seeds within reader and bootstrap paired differences. The gain rule requires a positive lower endpoint. Open comparison {{run:open.gain_ci}}. Goodreads comparison {{run:goodreads.gain_ci}}.
 

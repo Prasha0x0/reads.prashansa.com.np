@@ -4,4 +4,24 @@ exclude = [
   '^https?://localhost(?::[0-9]+)?(?:[/?#]|$)',
   '^https?://colab\.research\.google\.com(?:[/?#]|$)',
   '^https?://deploy\.workers\.cloudflare\.com(?:[/?#]|$)',
+  # ACM blocks automated DOI resolution.
+  '^https?://(?:[a-z0-9-]+\.)*doi\.org/10\.1145/',
+  # Reddit blocks crawler traffic.
+  '^https?://(?:[a-z0-9-]+\.)*reddit\.com(?:[/?#]|$)',
+  # Medium challenges automated clients.
+  '^https?://(?:[a-z0-9-]+\.)*medium\.com(?:[/?#]|$)',
+  # Goodreads rate-limits crawlers.
+  '^https?://(?:[a-z0-9-]+\.)*goodreads\.com(?:[/?#]|$)',
+  # LibraryThing blocks automated requests.
+  '^https?://(?:[a-z0-9-]+\.)*librarything\.com(?:[/?#]|$)',
+  # Literal challenges automated requests.
+  '^https?://(?:[a-z0-9-]+\.)*literal\.club(?:[/?#]|$)',
+  # Literature Map blocks crawlers.
+  '^https?://(?:[a-z0-9-]+\.)*literature\-map\.com(?:[/?#]|$)',
+  # The SPARQL service restricts automated probes.
+  '^https?://(?:[a-z0-9-]+\.)*query\.wikidata\.org(?:[/?#]|$)',
+  # USA Today challenges automated requests.
+  '^https?://(?:[a-z0-9-]+\.)*usatoday\.com(?:[/?#]|$)',
+  # ZeroRecs blocks automated clients.
+  '^https?://(?:[a-z0-9-]+\.)*zerorecs\.com(?:[/?#]|$)',
 ]

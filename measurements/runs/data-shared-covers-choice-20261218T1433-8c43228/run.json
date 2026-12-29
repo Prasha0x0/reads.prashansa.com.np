@@ -4,8 +4,8 @@
   "model": "covers-choice",
   "role": "data",
   "config": {
-    "catalogue": "/home/ubuntu/reads/data/proc/catalogue.parquet",
-    "editions": "/home/ubuntu/reads/data/proc/ol/editions.parquet",
+    "catalogue": "~/reads/data/proc/catalogue.parquet",
+    "editions": "~/reads/data/proc/ol/editions.parquet",
     "work_covers": true
   },
   "config_sha256": "8c43228a7b5a315f4bfaae0e28426b082577232559829b2961a3295474dbaae5",

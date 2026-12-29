@@ -79,7 +79,7 @@ module.exports = {
             ["Open", "sansa", "0.0831", "-0.0016 [-0.0058, 0.0025]"],
             ["Goodreads", "ials", "0.0992", "+0.0012 [-0.0003, 0.0028]"],
           ],
-          caption: takeaway("The open interval crosses zero. On Goodreads the hybrid scores below ials."),
+          caption: takeaway("The open interval crosses zero. On Goodreads the hybrid is slightly ahead of ials. Its interval also crosses zero."),
           notes: notes("Each method sees the same part of a test reader's shelf. A hidden favourite earns more credit when it appears early in the list.",
             "Freeze settings on validation readers. Select the best eligible tuned baseline by mean test NDCG. Average seeds within reader and resample paired differences. Check M1 for Goodreads SASRec seed coverage.",
             "Open eval-open-pustak-hybrid-20261218T0926-adab429, eval-open-sansa-20261218T1336-2314335. Goodreads eval-goodreads-pustak-hybrid-20261218T1037-bbc3a7d, eval-goodreads-ials-20261217T1958-92ba9e9."),
