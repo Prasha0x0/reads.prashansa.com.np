@@ -34,9 +34,14 @@
   "links": {
     "site": "https://pustak.prashansa.com.np/",
     "repo": "https://github.com/Prasha0x0/reads.prashansa.com.np",
-    "paper": "https://pustak.prashansa.com.np/paper/"
+    "paper": "https://pustak.prashansa.com.np/paper/",
+    "lab": "https://pustak.prashansa.com.np/lab/"
   },
-  "alt": "Clothbound books rise in front of blue and amber hills of light on the curved pages of an open atlas.",
+  "alt": "Two wooden shelves hold clothbound books in front of the glowing blue and amber hills of an open atlas.",
   "limits": "Neither track shows a proven ranking gain over its best tuned baseline, and the Colab and Deploy button runs remain unrecorded.",
-  "scores": null
+  "scores": {
+    "technical": 7,
+    "visual": 7,
+    "awe": 7
+  }
 }

@@ -17,13 +17,24 @@ class Shelves extends HTMLElement {
     }
     const firstGrid = this.querySelector('.cover-grid');
     if (!firstGrid) return;
-    const firstRowTop = firstGrid.firstElementChild?.getBoundingClientRect().top;
-    for (const item of firstGrid.children) {
-      const img = item.querySelector('img');
-      if (!img) continue;
-      const bounds = item.getBoundingClientRect();
-      img.loading = bounds.width && bounds.top === firstRowTop ? 'eager' : 'lazy';
-    }
+    const prioritizeFirstRow = () => {
+      const items = Array.from(firstGrid.children);
+      const bounds = items.map(item => item.getBoundingClientRect());
+      items.forEach((item, i) => {
+        const img = item.querySelector('img');
+        if (img) img.loading = bounds[i].width && bounds[i].top === bounds[0].top ? 'eager' : 'lazy';
+      });
+    };
+    if (document.querySelector('#film') && !document.documentElement.dataset.shortFilm) {
+      const observer = new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) {
+          prioritizeFirstRow();
+          observer.disconnect();
+        }
+      });
+      observer.observe(firstGrid);
+      signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+    } else prioritizeFirstRow();
 
     const pending = new Set<number>();
     this.addEventListener('click', async event => {

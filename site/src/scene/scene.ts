@@ -61,7 +61,7 @@ export async function createScene(canvas: HTMLCanvasElement, data: Awaited<Retur
   const cloud = new T.Group();
   scene.add(cloud);
   const relief = mapRelief(data.points),
-    paint = bindAtlas(cloud, relief),
+    paint = bindAtlas(cloud, relief, data.points, palette),
     count = data.popularity.length;
   const positions = new Float32Array(count * 3),
     colors = new Float32Array(count * 3),
@@ -133,13 +133,16 @@ export async function createScene(canvas: HTMLCanvasElement, data: Awaited<Retur
     height = 1,
     detail = 1;
   const focus = new T.Vector3();
-  function seek(seconds: number) {
+  function seek(seconds: number, plate = false) {
     const s = timeline(seconds),
       portrait = width / height < 1.05,
       fold = 0.92 * (1 - s.light),
       rise = 0.08 + 0.92 * s.light;
     cloud.rotation.set(-1.03 + 0.57 * s.glide, -0.14 + 0.21 * s.glide, -0.12 + 0.1 * s.glide);
-    cloud.position.set(0, -0.1, -2.7);
+    // Draw the map in toward the upright shelves during the portrait reveal.
+    // The light fans and books use this same transform for their map positions.
+    cloud.scale.setScalar(portrait ? 1 - 0.25 * s.shelf : 1);
+    cloud.position.set(0, -0.1 + 1.45 * s.shelf, -2.7);
     cloud.updateMatrixWorld();
     const enter = ease(0, 1.45, s.t) * (1 - ease(21, 24, s.t));
     const reveal = ease(1.25, 5.25, s.t) * (1 - ease(21, 24, s.t));
@@ -154,15 +157,22 @@ export async function createScene(canvas: HTMLCanvasElement, data: Awaited<Retur
     const panorama = Math.min(1, Math.max(0, (camera.aspect - 1.15) / 0.45));
     // Reserve the left column for the story and the top of the portrait for controls.
     // Distance varies with the canvas aspect so the outer cover boards stay in frame.
-    const portraitRest = Math.max(14.4, 8.8 / camera.aspect) + 5.4 * s.picks;
+    const portraitRest = Math.max(12, 7.7 / camera.aspect);
     const distance = portrait
-      ? T.MathUtils.lerp(portraitRest, Math.max(18, 12.3 / camera.aspect), tracing)
+      ? T.MathUtils.lerp(portraitRest, Math.max(13, 8.7 / camera.aspect), tracing)
       : Math.max(12.4, 23.5 / camera.aspect + 3.6);
     camera.position.lerp(
       new T.Vector3(0.65 - 2 * panorama, 3.1, distance),
       s.shelf,
     );
-    focus.lerp(new T.Vector3(portrait ? -0.45 * tracing : -2.85 * panorama, portrait ? 0.36 - 1.8 * s.picks : -0.32, 0.55), s.shelf);
+    focus.lerp(new T.Vector3(portrait ? -0.45 * tracing : -2.85 * panorama, portrait ? -0.58 - 0.22 * s.picks : -0.32, 0.55), s.shelf);
+    if (plate) {
+      // The poster has no headline column. Fit both landed shelves edge to edge.
+      camera.position.set(0.45, 2.6, 1.8 + 11.35 / (0.65 * camera.aspect));
+      focus.set(0, 0.65, 0.55);
+    }
+    key.intensity = 2.85 + (portrait ? 1.45 * s.shelf : 0);
+    rim.intensity = 2.35 + (portrait ? 0.9 * s.shelf : 0);
     key.position.x = -4 + 2.5 * Math.sin(s.shelf * Math.PI * 0.8 + s.picks * 0.55);
     camera.lookAt(focus);
     camera.updateMatrixWorld();
@@ -170,7 +180,7 @@ export async function createScene(canvas: HTMLCanvasElement, data: Awaited<Retur
     dust.uniforms.fold.value = fold;
     dust.uniforms.rise.value = rise;
     dust.uniforms.glide.value = s.light;
-    dust.uniforms.strength.value = 1.9 - 1.25 * s.shelf;
+    dust.uniforms.strength.value = 1.9 - 0.15 * s.shelf;
     for (const k of Object.keys(dust.uniforms))
       if (k !== 'halo') halo.uniforms[k].value = dust.uniforms[k].value;
     const occupied: { x: number; y: number; w: number; h: number }[] = [];
@@ -188,7 +198,7 @@ export async function createScene(canvas: HTMLCanvasElement, data: Awaited<Retur
     for (const [bank, row] of shelves.entries()) {
       const boardIn = bank ? s.picks : s.shelf;
       const x = portrait ? 0 : bank ? 2.52 : -2.58,
-        y = portrait ? (bank ? -2.48 : 0.82) : -1.45;
+        y = portrait ? (bank ? -2.45 : 1.18) : -1.45;
       row.board.position.set(x, y, 0.48);
       row.board.scale.set(Math.max(0.001, boardIn), 1, Math.max(0.001, boardIn));
       row.board.visible = boardIn > 0.03;
@@ -240,7 +250,7 @@ export async function createScene(canvas: HTMLCanvasElement, data: Awaited<Retur
     const clueAnchor = firstBook.group.position.clone();
     clueAnchor.y = shelves[1].board.position.y - 0.68;
     clueAnchor.z += firstBook.depth * 0.54;
-    placeLabel(clue, clueAnchor, camera, width, height, s.reason, occupied);
+    placeLabel(clue, clueAnchor, camera, width, height, portrait ? 0 : s.reason, occupied);
     renderer.render(scene, camera);
   }
   return {

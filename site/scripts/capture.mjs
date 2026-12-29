@@ -22,15 +22,16 @@ await withBrowser(async(origin,browser)=>{
     el.style.background='#101c26';
   });
   async function size(width,height){await page.setViewportSize({width,height});await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))}
-  async function frame(t){
-    await page.evaluate(async t=>{await window.__film.seek(t);if(document.querySelector('#film').dataset.tier!=='scene')throw Error('Capture requires the real scene')},t);
-    return art.screenshot({timeout:10000});
+  async function frame(t,plate=false){
+    await page.evaluate(async ({t,plate})=>{await window.__film.seek(t,plate);if(document.querySelector('#film').dataset.tier!=='scene')throw Error('Capture requires the real scene')},{t,plate});
+    // The detached art fills the viewport. Capture it without scrolling the live page.
+    return page.screenshot({timeout:60000});
   }
   if(mode==='stills'){
     await mkdir(join(dir,'film'),{recursive:true});
-    async function save(t,w,h,path){
+    async function save(t,w,h,path,plate=false){
       await size(w,h);
-      const dest=join(dir,path);await sharp(await frame(t)).toFile(dest);
+      const dest=join(dir,path);await sharp(await frame(t,plate)).toFile(dest);
       if(dir===resolve('public')){await mkdir('dist/film',{recursive:true});await copyFile(dest,join('dist',path))}
     }
     for(const [i,c] of film.chapters.entries()){
@@ -40,7 +41,7 @@ await withBrowser(async(origin,browser)=>{
       await save(at,480,980,'film/'+c.id+'-phone.webp');
     }
     await save(film.poster.wide,1440,900,'film/wide.webp');await save(film.poster.tall,480,980,'film/tall.webp');
-    await save(film.poster.og,1200,630,'og.png');
+    await save(film.poster.og,1200,630,'og.png',true);
   }else if(mode==='sheet'){
     await size(480,300);
     const tiles=[];
@@ -51,7 +52,7 @@ await withBrowser(async(origin,browser)=>{
     const {start,length}=film.loop;
     if(!(length>=6 && length<=8))throw Error('Card loop must last 6 to 8 seconds');
     await size(1600,1000);
-    await sharp(await frame(film.poster.card)).webp({quality:83}).toFile(join(dir,'poster.webp'));
+    await sharp(await frame(film.poster.card,true)).webp({quality:83}).toFile(join(dir,'poster.webp'));
     await size(960,600);
     const temp=await mkdtemp(join(tmpdir(),'film-frames-'));
     const fps=24;
@@ -61,7 +62,7 @@ await withBrowser(async(origin,browser)=>{
       // The return half of this closed cosine path visits the same instants.
       for(let i=0;i<=Math.floor(frames/2);i++){
         const phase=2*Math.PI*i/frames;
-        await writeFile(pathFor(i),await frame(start+length*(1-Math.cos(phase))/2));
+        await writeFile(pathFor(i),await frame(start+length*(1-Math.cos(phase))/2,true));
         if(i>0 && frames-i!==i) await copyFile(pathFor(i),pathFor(frames-i));
       }
       const input=['-y','-loglevel','error','-framerate',String(fps),'-i',join(temp,'%04d.png'),'-an'];

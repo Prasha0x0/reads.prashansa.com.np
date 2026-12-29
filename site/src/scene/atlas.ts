@@ -16,7 +16,54 @@ export function onLeaf(x: number, y: number, ridge: number, fold: number, rise: 
   );
 }
 
-export function bindAtlas(cloud: T.Group, relief: (x: number, y: number) => number) {
+// Tint the paper under each patch of the atlas with the colours of the books above it.
+function paperTexture(points: Uint16Array, palette: string[]) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 674;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#c8aa82';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const wash = document.createElement('canvas');
+  wash.width = 128;
+  wash.height = 84;
+  const ink = wash.getContext('2d')!;
+  ink.globalAlpha = 0.09;
+  for (let i = 0; i < points.length; i += 12) {
+    const x = ((points[i] / 65535 - 0.5) * 15 / 16.22 + 0.5) * wash.width;
+    const y = (0.5 - (points[i + 1] / 65535 - 0.5) * 10 / 10.67) * wash.height;
+    ink.fillStyle = palette[points[i + 2] % palette.length];
+    ink.fillRect(x, y, 2, 2);
+  }
+  ctx.globalAlpha = 0.72;
+  ctx.drawImage(wash, 0, 0, canvas.width, canvas.height);
+  ctx.globalAlpha = 1;
+  let seed = 173;
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  for (const colour of ['rgba(71,43,24,.17)', 'rgba(255,239,204,.32)']) {
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (let i = 0; i < 14500; i++) {
+      const x = random() * canvas.width, y = random() * canvas.height;
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + 1 + random() * 4, y + (random() - 0.5) * 2.5);
+    }
+    ctx.stroke();
+  }
+  const gutter = ctx.createLinearGradient(475, 0, 549, 0);
+  gutter.addColorStop(0, 'transparent');
+  gutter.addColorStop(0.5, 'rgba(48,28,19,.35)');
+  gutter.addColorStop(1, 'transparent');
+  ctx.fillStyle = gutter;
+  ctx.fillRect(475, 0, 74, canvas.height);
+  const texture = new T.CanvasTexture(canvas);
+  texture.colorSpace = T.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+export function bindAtlas(cloud: T.Group, relief: (x: number, y: number) => number, points: Uint16Array, palette: string[]) {
   const leaves = new T.Group();
   cloud.add(leaves);
   const layers: T.Mesh<T.PlaneGeometry, T.MeshStandardMaterial>[] = [];
@@ -42,9 +89,9 @@ export function bindAtlas(cloud: T.Group, relief: (x: number, y: number) => numb
       const contour = 0.86 + 0.14 * Math.cos(r * 42);
       lamp
         .setRGB(
-          patina * contour * (0.53 + r * 0.11),
-          patina * contour * (0.65 + r * 0.21),
-          patina * contour * (0.72 + r * 0.24),
+          patina * contour * (0.66 + r * 0.13),
+          patina * contour * (0.56 + r * 0.16),
+          patina * contour * (0.50 + r * 0.18),
         )
         .toArray(colors, i * 3);
     }
@@ -82,6 +129,7 @@ export function bindAtlas(cloud: T.Group, relief: (x: number, y: number) => numb
     });
     const mat = new T.MeshStandardMaterial({
       color,
+      map: face ? paperTexture(points, palette) : null,
       vertexColors: true,
       transparent: true,
       roughness: 0.94,
@@ -94,15 +142,17 @@ export function bindAtlas(cloud: T.Group, relief: (x: number, y: number) => numb
   }
   leaf(16.55, 10.98, -0.51, '#814d33');
   leaf(16.53, 10.96, -0.43, '#59392c');
-  for (let i = 0; i < 8; i++) leaf(16.2, 10.65, -0.36 + i * 0.045, i % 2 ? '#ab8c60' : '#dfc89c');
-  leaf(16.22, 10.67, -0.018, '#203945', true);
+  for (let i = 0; i < 8; i++) {
+    leaf(16.47 - i * 0.033, 10.89 - i * 0.027, -0.36 + i * 0.045, i % 2 ? '#9d7049' : '#eed1a3');
+  }
+  leaf(16.22, 10.67, -0.018, '#837466', true);
   const pigments = layers.map((mesh) => mesh.material.color.clone());
   return (opacity: number, fold: number, rise: number) => {
     leaves.position.z = -0.45 * (1 - opacity);
     layers.forEach((mesh, i) => {
       mesh.morphTargetInfluences![0] = fold;
       mesh.morphTargetInfluences![1] = rise;
-      mesh.material.color.copy(pigments[i]).multiplyScalar(0.018 + 0.982 * opacity);
+      mesh.material.color.copy(pigments[i]).multiplyScalar(0.32 + 0.68 * opacity);
       mesh.material.transparent = false;
       mesh.material.depthWrite = true;
     });

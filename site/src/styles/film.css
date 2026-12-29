@@ -2,6 +2,20 @@
 main.wrap:has(#film) { width: 100%; padding-top: 0; }
 main:has(#film) > .home { width: min(calc(100% - 2 * var(--gutter)), var(--wide)); margin: 1.5rem auto 0; }
 #film { background: var(--paper); }
+.film-feature { display:none; }
+@media (max-width:650px) and (orientation:portrait) {
+  :root:not([data-short-film]) #film:is([data-chapter="neighbours"],[data-chapter="reason"]) .film-copy { display:none; }
+  :root:not([data-short-film]) #film:is([data-chapter="neighbours"],[data-chapter="reason"]) .film-feature {
+    display:grid; gap:.15rem; padding:.35rem var(--gutter) .65rem; margin:0;
+    color:#fff5df; background:#101c26; border-inline-start:3px solid #dcaf65;
+  }
+  .film-feature strong { font:550 clamp(1.25rem,5.3vw,1.65rem)/1.12 var(--display); }
+  .film-feature span { color:#efd7ae; font-size:.95rem; }
+  #film:is([data-chapter="neighbours"],[data-chapter="reason"]) .film-screen::before {
+    background:linear-gradient(0deg,#101c26 2%,transparent 23%);
+  }
+}
+:root:not([data-short-film]) #film ~ .home .shelves-panel { content-visibility:auto; contain-intrinsic-block-size:auto 60rem; }
 .film-screen {
   position: relative; isolation: isolate; display: grid; align-content: end;
   min-height: calc(100svh - 58px); background: #101c26; color: #fff4df;

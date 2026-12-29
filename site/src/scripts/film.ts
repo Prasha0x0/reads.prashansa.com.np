@@ -1,10 +1,10 @@
 import config from '../../site.config.mjs';
 
 interface Scene {
-  seek(seconds:number):void; resize(w:number,h:number):void; dispose():void;
+  seek(seconds:number,plate?:boolean):void; resize(w:number,h:number):void; dispose():void;
   setTheme?(dark:boolean):void; setQuality?(q:{pixelRatio:number,detail:number}):void;
 }
-declare global { interface Window { __film?:{seek(seconds:number):Promise<void>} } }
+declare global { interface Window { __film?:{seek(seconds:number,plate?:boolean):Promise<void>} } }
 const root=document.querySelector<HTMLElement>('#film')!;
 const art=root.querySelector<HTMLElement>('.film-art')!;
 const stills=art.querySelector<HTMLElement>('.film-stills')!;
@@ -32,10 +32,15 @@ function updateCopy(){
   const i=chapters.findLastIndex(c=>time>=c.start);
   if(current!==i){
     current=i;
+    root.dataset.chapter=chapters[i].id;
     cues.forEach((cue,j)=>cue.hidden=j!==i);
     label.textContent=chapters[i].label;
   }
-  if(fallback) for(const img of stills.querySelectorAll('img')) img.classList.toggle('current', img.dataset.chapter === String(i));
+  if(fallback) for(const img of stills.querySelectorAll('img')) {
+    const selected=img.dataset.chapter===String(i);
+    if(selected && !img.hasAttribute('src'))img.src=stillPath(chapters[i].id);
+    img.classList.toggle('current',selected);
+  }
   range.value=String(time);
   range.setAttribute('aria-valuetext',time.toFixed(1)+' seconds, '+chapters[i].label);
 }
@@ -49,13 +54,13 @@ function release(){
 const portraitStills=matchMedia('(max-aspect-ratio: 1/1)');
 function stillPath(id:string) {return '/film/'+id+(portraitStills.matches?'-phone':'')+'.webp'}
 portraitStills.addEventListener('change',()=>{
-  for(const img of stills.querySelectorAll('img')) img.src=stillPath(chapters[Number(img.dataset.chapter)].id);
+  for(const img of stills.querySelectorAll<HTMLImageElement>('img[src]')) img.src=stillPath(chapters[Number(img.dataset.chapter)].id);
 });
 function useStills(){
   fallback=true;
-  if(!stills.childElementCount) for(const [index,chapter] of chapters.entries()){
+  if(!stills.childElementCount) for(const index of chapters.keys()){
     if(index===0)continue; // Keep the responsive poster for the opening chapter.
-    const img=new Image(); img.alt=''; img.decoding='async'; img.dataset.chapter=String(index); img.src=stillPath(chapter.id); stills.append(img);
+    const img=new Image(); img.alt=''; img.decoding='async'; img.dataset.chapter=String(index); stills.append(img);
   }
   release();root.dataset.tier='stills';updateCopy();
 }
@@ -129,15 +134,16 @@ function animate(now:number){
 }
 function sync(){
   const action=playing()?'Pause':'Play';
-  button.textContent=action;button.setAttribute('aria-label',action+' film');
+  if(button.textContent!==action)button.textContent=action;button.setAttribute('aria-label',action+' film');
   if(!active()||!playing()){cancelAnimationFrame(raf);raf=0;previous=0}
   if(!active() || (document.documentElement.dataset.shortFilm && !playing()))return;
   if(fallback && !stills.childElementCount)useStills();
   if(!fallback&&!scene&&!building){void build();return}
   if((scene||fallback)&&playing()&&!raf)raf=requestAnimationFrame(animate);
-  if(parameter!==null && (scene||fallback))window.__film={async seek(seconds){
+  if(parameter!==null && (scene||fallback))window.__film={async seek(seconds,plate=false){
     if(!Number.isFinite(seconds))throw Error('Expected finite seconds');
-    held=true;time=wrap(seconds);sync();draw();
+    held=true;time=wrap(seconds);sync();
+    if(plate && scene)scene.seek(time,true);else draw();
     await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
   }};
 }

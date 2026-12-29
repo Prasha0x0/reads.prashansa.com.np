@@ -13,6 +13,7 @@ const {film} = config;
   <div class="film-copy"><p class="eyebrow">From shelf to shelf</p><h2 id="film-title">{config.name}</h2>
     {film.chapters.map((c,i)=><div class="film-cue" hidden={i!==0}><h2>{c.title}</h2><p>{c.detail}</p></div>)}
   </div>
+<p class="film-feature"><strong>{film.featured.title}</strong><span>{film.featured.connection}</span></p>
 <div class="transport">
   <button type="button" data-play aria-label="Pause film">Pause</button>
   <div class="scrub"><label for="film-time">Film position</label>
