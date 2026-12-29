@@ -11,13 +11,14 @@ npm ci
 npm run build
 ```
 
-The build reads `models.lock.json`. It downloads missing or changed files into `public/models/` and checks each SHA-256 digest. A lock with no release builds the site shell. Astro writes the pages to `dist/`. The last build step writes `dist/_headers`.
+The build reads `models.lock.json`. It downloads missing or changed files into `public/models/` and checks each SHA-256 digest. A lock with no release builds the site shell. Astro writes the pages to `dist/`. The build writes the CSP to `dist/_headers` and the source commit to `dist/build.json`. For a copy outside Git, set `BUILD_COMMIT` to the full source commit. Git archives carry it in `source-revision`.
 
 Use `npm run dev` to edit the site. Use `npm run preview` to serve the last build with Cloudflare's local server.
 
 ## Test
 
 ```sh
+npm run models
 npm test
 npm run verify
 npx playwright install chromium
@@ -40,7 +41,7 @@ For Workers Builds, set the root directory to `site`, the build command to `npm 
 4. In `site/`, run `npm run models`. To check the local copies without a download, run `npm run models -- --offline`.
 5. Run `npm run verify` and the browser tests. Commit `models.lock.json`. Keep the model files out of git.
 
-For a local export, use `uv run pustak export-site --into site/public/models` from the project root. Rebuild the site after you add a manifest. The home page waits for an interaction before it requests model data.
+For a local export, use `uv run pustak export-site --into site/public/models` from the project root. Rebuild the site after you add a manifest. The opening loads its map after the first paint on supported GPUs. The picks tool loads ranking data when the reader interacts.
 
 ## Credits
 
