@@ -35,8 +35,17 @@ const current = (href: string) => Astro.url.pathname === href ? 'page' : undefin
     <link rel="manifest" href="/manifest.webmanifest" />
     <script is:inline>
       try {
-        if (!location.search.includes('film=') && (localStorage.getItem('pustak-has-books') || localStorage.getItem('pustak-film') === 'paused')) {
-          document.documentElement.dataset.shortFilm = 'true';
+        const root = document.documentElement;
+        const saved = localStorage.getItem('pustak-has-books');
+        if (location.pathname === '/' && !new URLSearchParams(location.search).has('film')) {
+          if (saved === '1' || localStorage.getItem('pustak-film') === 'paused') {
+            root.dataset.shortFilm = 'true';
+          } else if (saved === null && location.hostname === 'reads.prashansa.com.np') {
+            // Older libraries predate the synchronous shelf marker. Reveal the home
+            // content once the existing store has read it, with a bounded fallback.
+            root.dataset.checkShelf = 'true';
+            setTimeout(() => delete root.dataset.checkShelf, 1200);
+          }
         }
         const theme = localStorage.getItem('pustak-theme');
         if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;

@@ -20,3 +20,37 @@ test('the still player supports reduced motion, keyboard search and saved pause'
   await page.keyboard.press('/');
   await expect(page.locator('#book-search')).toBeFocused();
 });
+
+test('an existing library on the original address opens in the compact layout', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({serviceWorkers:'block'});
+  try {
+    const origin = 'https://reads.prashansa.com.np';
+    await context.route(origin+'/**', async route => {
+      const url = new URL(route.request().url());
+      const response = await route.fetch({url: new URL(url.pathname+url.search, baseURL).href});
+      await route.fulfill({response});
+    });
+    const page = await context.newPage();
+    await page.goto(origin+'/about/');
+    await page.evaluate(async () => {
+      await new Promise<void>((resolve,reject) => {
+        const request = indexedDB.open('pustak');
+        request.onupgradeneeded = () => request.result.createObjectStore('reader');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const db=request.result;
+          const tx=db.transaction('reader','readwrite');
+          tx.objectStore('reader').put({books:[{id:7,shelf:'read',rating:5,source:'pick'}],updated:''},'profile');
+          tx.oncomplete=()=>{db.close(); resolve()};
+          tx.onerror=()=>reject(tx.error);
+        };
+      });
+      localStorage.removeItem('pustak-has-books');
+    });
+    await page.goto(origin+'/');
+    await expect(page.locator('html')).toHaveAttribute('data-short-film','true');
+    await expect(page.locator('.skip-picks')).toBeVisible();
+    await expect(page.locator('#film .film-screen')).toHaveCSS('min-height','0px');
+    await expect(page).toHaveURL(origin+'/');
+  } finally { await context.close(); }
+});

@@ -1,3 +1,4 @@
+[data-check-shelf] :is(main,footer) { visibility: hidden; }
 main.wrap:has(#film) { width: 100%; padding-top: 0; }
 main:has(#film) > .home { width: min(calc(100% - 2 * var(--gutter)), var(--wide)); margin: 1.5rem auto 0; }
 #film { background: var(--paper); }

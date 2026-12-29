@@ -13,9 +13,13 @@ export { storageMode, exportJSON } from '../lib/profile.ts';
 export function emit(name: string, detail?: unknown) {
   if (name === 'profile-changed') {
     try {
-      if (profile.books.length) localStorage.setItem('pustak-has-books', '1');
-      else localStorage.removeItem('pustak-has-books');
+      localStorage.setItem('pustak-has-books', profile.books.length ? '1' : '0');
     } catch {}
+    const root = document.documentElement;
+    if (root.dataset.checkShelf) {
+      if (profile.books.length) root.dataset.shortFilm = 'true';
+      delete root.dataset.checkShelf;
+    }
   }
   document.dispatchEvent(new CustomEvent(`pustak:${name}`, { detail }));
 }
