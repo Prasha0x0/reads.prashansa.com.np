@@ -49,7 +49,12 @@ await withBrowser(async(origin,browser)=>{
     const temp=await mkdtemp(join(tmpdir(),'film-frames-'));
     const fps=24;
     try{
-      for(let i=0;i<Math.round(length*fps);i++)await sharp(await frame(start+i/fps)).png().toFile(join(temp,String(i).padStart(4,'0')+'.png'));
+      const frames=Math.round(length*fps);
+      for(let i=0;i<frames;i++){
+        const phase=2*Math.PI*i/frames;
+        const t=start+length*(1-Math.cos(phase))/2;
+        await sharp(await frame(t)).png().toFile(join(temp,String(i).padStart(4,'0')+'.png'));
+      }
       const input=['-y','-loglevel','error','-framerate',String(fps),'-i',join(temp,'%04d.png'),'-an'];
       execFileSync('ffmpeg',[...input,'-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart',join(dir,'loop.mp4')]);
       execFileSync('ffmpeg',[...input,'-vf','fps=12,scale=480:300','-c:v','libwebp_anim','-quality','65','-loop','0',join(dir,'loop.webp')]);
