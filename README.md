@@ -2,6 +2,8 @@
 
 <p align="center">Find your next book from the books you love.</p>
 
+<p align="center"><a href="https://pustak.prashansa.com.np">Live site</a> · <a href="https://wia.prashansa.com.np">Project hub</a> · <a href="https://prashansa.com.np">Portfolio</a></p>
+
 <p align="center">
   <a href="https://pustak.prashansa.com.np"><img src="https://img.shields.io/badge/site-read%20with%20Pustak-285943" alt="Open the live site"></a>
   <a href="https://colab.research.google.com/github/Prasha0x0/reads.prashansa.com.np/blob/main/notebooks/quickstart.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open the quickstart in Colab"></a>

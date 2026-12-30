@@ -4,7 +4,7 @@ Pustak serves static pages. The browser reads the catalogue and keeps library fi
 
 ## Build
 
-Use Node 26. Run these commands in `site/`. For the first setup, run `npm install --package-lock-only` and commit the lock file. Then install the locked packages and build the site.
+Use Node 26. Run these commands in `site/`. Install the locked packages and build the site.
 
 ```sh
 npm ci
@@ -31,7 +31,7 @@ The unit tests use a local HTTP server. The verification command checks types, b
 
 Build and test the site first. To publish a copy in your Cloudflare account, run `npm run deploy` from this folder. Use the address that Wrangler reports.
 
-For Workers Builds, set the root directory to `site`, the build command to `npm run build` and the deploy command to `npx wrangler deploy`. For the project owner's domain, use `npx wrangler deploy --domain reads.prashansa.com.np --domain pustak.prashansa.com.np` after the owner approves the first deployment.
+For Workers Builds, set the root directory to `site`, the build command to `npm run build` and the deploy command to `npx wrangler deploy`. For the project owner's domain, use `npx wrangler deploy --domain reads.prashansa.com.np --domain pustak.prashansa.com.np`.
 
 ## Change the model files
 

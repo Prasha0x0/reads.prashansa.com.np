@@ -906,7 +906,7 @@ Mark fictional data explicitly. For a roadmap, distinguish a proposed date from 
 
 ## Quality checks
 
-This revision has been reviewed at source level. The updated chart XML, arrowheads, table pagination and typography still require a fresh build and PowerPoint render.
+After a change to the builder, build the decks again and check the chart XML, arrowheads, table pagination and typography in a PowerPoint render.
 
 1. Build `sample` and the production seeds. Read every warning and table pagination notice.
 2. If the PowerPoint skill scripts are available, set `PPTX_SKILL_DIR` to their parent directory. The builder then runs `scripts/office/validate.py` and `scripts/slide_text.py` after applying the theme. Set `PYTHON` to a Python executable path if needed.
